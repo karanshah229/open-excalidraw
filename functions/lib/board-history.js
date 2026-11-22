@@ -6,6 +6,7 @@ import { defineBoolean, defineString } from 'firebase-functions/params';
 import { indexSceneAssets, validateSceneAssetResources } from './board-history-assets.js';
 import { canReadSpeakerNotes } from './asset-policy.js';
 import { authorizeScene } from './scene-access.js';
+import { assertBoardNotMigrated, boardMigratedError, sceneHeadRef } from './v2/rollout-gate.js';
 import { historyId, ancestorBranchPrefixes, eligibleVersion, versionExpired, assertContentWritable, publishContentVersion, } from './board-history-model.js';
 import { assembleScene, manifestDigest, paginateReferences } from './scene-codec.js';
 import { loadNoteSnapshot, writeNoteSnapshot } from './board-history-notes.js';
@@ -359,7 +360,9 @@ export const updateBoardContent = onCall({ region, enforceAppCheck: appCheck.val
 export async function restoreVersion(boardId, operationId, versionId, actor, expectedGeneration, expectedFence, options = {}) {
     const db = getFirestore(), root = `boardScenes/${boardId}`, headRef = db.doc(root), operationRef = db.doc(`${root}/restoreOperations/${operationId}`), leaseId = randomUUID();
     const operation = await db.runTransaction(async (tx) => {
-        const head = (await tx.get(headRef)).data(), existing = (await tx.get(operationRef)).data(), target = (await tx.get(db.doc(`${root}/versions/${versionId}`))).data();
+        const head = (await tx.get(headRef)).data(), existing = (await tx.get(operationRef)).data(), target = (await tx.get(db.doc(`${root}/versions/${versionId}`))).data(), 
+        // v2 rollout gate inside the transaction that locks the legacy head (serializes with migration).
+        migrated = (await tx.get(sceneHeadRef(boardId))).exists;
         if (!head)
             throw new HttpsError('not-found', 'Board not found.');
         if (existing && options.recovering && ['published', 'failed-unlock-pending'].includes(existing.state)) {
@@ -393,6 +396,8 @@ export async function restoreVersion(boardId, operationId, versionId, actor, exp
             tx.update(operationRef, { leaseId, leaseUntil: Timestamp.fromMillis(Date.now() + 120_000) });
             return { ...existing, leaseId };
         }
+        if (migrated)
+            throw boardMigratedError(boardId);
         assertContentWritable(head, expectedGeneration, expectedFence);
         if (!target || versionExpired(target) || !(await eligibleVersion(boardId, head, target, tx)))
             throw new HttpsError('not-found', 'Restore target is unavailable.');
@@ -687,6 +692,7 @@ async function finishFailedRestore(boardId, operationId, leaseId) {
 export const restoreBoardVersion = onCall({ region, enforceAppCheck: appCheck.value(), timeoutSeconds: 120, memory: '512MiB', concurrency: 4 }, async (request) => {
     if (!Number.isInteger(request.data.expectedGeneration) || !Number.isInteger(request.data.expectedFence))
         throw new HttpsError('invalid-argument', 'Restore generation and fence are required.');
+    await assertBoardNotMigrated(historyId(request.data.boardId));
     return restoreVersion(historyId(request.data.boardId), historyId(request.data.operationId), historyId(request.data.versionId), actorOf(request), request.data.expectedGeneration, request.data.expectedFence);
 });
 /** Accepts a complete local snapshot as history only. Intermediate offline saves never move the head. */
@@ -700,6 +706,7 @@ export const importBoardVersion = onCall({ region, enforceAppCheck: appCheck.val
         !Number.isInteger(branchSequence) ||
         branchSequence < 1)
         throw new HttpsError('invalid-argument', 'Invalid local history metadata.');
+    await assertBoardNotMigrated(boardId);
     const head = (await db.doc(root).get()).data(), candidate = (await db.doc(`${root}/uploads/${commitId}`).get()).data(), source = (await db
         .doc(`${root}/versions/${request.data.canonicalVersionId ? historyId(request.data.canonicalVersionId) : sourceBaseVersionId}`)
         .get()).data(), receipt = (await receiptRef.get()).data();

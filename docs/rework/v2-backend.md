@@ -1,6 +1,6 @@
 # v2 backend (ADR 008): checkpoints, cleanup, migration, rules
 
-Backend half of the simple board core from [ADR 008](../decisions/008-simple-board-core.md). Nothing here is deployed or wired into `functions/src/index.ts` yet; everything is verified on local emulators.
+Backend half of the simple board core from [ADR 008](../decisions/008-simple-board-core.md). The functions are exported from `functions/src/index.ts`, the rules are merged into the real rules files, and legacy writers are gated (see [Integration](#integration)). Nothing is deployed; everything is verified on local emulators.
 
 ## Modules (`functions/src/v2/`)
 
@@ -17,8 +17,9 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `legacy-reader.ts` | Read-only legacy access. Reuses `loadSceneRevision` (board-scenes.ts) and `reconcileElementsAndDeletionLedger`. |
 | `migrate-files.ts` | Copies legacy image bytes to `boards/{id}/files/{fileId}`, only from this board's own asset roots or embedded data URLs. |
 | `migrate.ts` | `migrateBoardToV2` callable and the shared `migrateBoard()` core. |
-| `migrate-all-admin.ts` | `migrateAllBoardsToV2()` for an operator script (not deployed). |
-| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`. |
+| `migrate-all-admin.ts` | `migrateAllBoardsToV2()` for the operator script `scripts/v2/migrate-all.mjs` (not deployed). |
+| `rollout-gate.ts` | `assertBoardNotMigrated()` / `isBoardMigrated()` used by legacy writers, the `board-migrated` error, and the RTDB fence `boards/{id}/migratedToV2`. |
+| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`; re-exported by `functions/src/index.ts`. |
 
 ## Data model
 
@@ -75,9 +76,9 @@ flowchart LR
 - **Fails closed.** If the head object is missing or corrupt, or a version's file references cannot be determined, the board throws. Its images and room records are not touched, and the run moves on to the next board.
 - Room records are removed only if the head wins LWW against them (lower version, or equal version with a nonce at least as high). Records newer than the head, or for elements the head lacks, are kept for the next client to merge and save.
 
-## Rules (`docs/rework/v2-rules/`)
+## Rules (`firestore.rules`, `storage.rules`, `database.rules.json`)
 
-Fragments, not complete files. `tests/v2-backend/assemble-rules.mjs` adds them to the current repository rules in a temp directory. Each file has a single access helper:
+The v2 rules live in the real rules files, after the legacy rules, which stay unchanged except for the rollout gate. `docs/rework/v2-rules/` holds the original fragments for history only; the files in the repository root are authoritative. Each file has a single v2 access helper:
 
 - Firestore and Storage use `v2Access()`. It reuses the base files' `readBoard` / `editBoard`, so the C2 member-email model is inherited. The private board metadata must be live; a `boardShares` binding must match; with no share, only the owner has access.
 - RTDB uses `access.read` / `access.edit`, verbatim copies of the current `boardAccess` / `projectAccess` mirror expressions.
@@ -89,10 +90,10 @@ Fragments, not complete files. `tests/v2-backend/assemble-rules.mjs` adds them t
 | `sceneHeads/{id}` update | Editors only. CAS: `revision == resource.revision + 1`. `objectPath` must match `^boards/{id}/scenes/{revision}-{uuid}.json.gz$`. `ownerId` and `projectId` are immutable. `updatedAt == request.time` and `updatedBy == auth.uid`. Reason must be `edit`, `restore`, `import` or `named` (`migrate` is server-only). `label` only on `named` writes; `lastCheckpointAt` must stay null; exact key set. |
 | `versions/*` | Read by board readers; writes denied. |
 | Storage scene objects | Read by readers. Create once by editors: `application/gzip`, ≤ 32 MiB, name pattern; optional `uploaderUid` metadata must equal the caller. Never updated. The uploader may delete its own object within 10 minutes, unless it is the head's object. |
-| Storage files | Read by readers. Create once by editors: `image/*`, ≤ 10 MiB, id pattern. Never updated or deleted by clients. |
+| Storage files | Read by readers. Create once by editors: `image/*`, ≤ 10 MiB, id pattern. Never updated or deleted by clients. `getMetadata` of a **missing** file answers "not found" (instead of denied) to board readers, and to any signed-in caller while the board has no head. |
 | Binding before the first head | The uploader declares `ownerId` / `projectId` in custom metadata, and `v2Access` checks the declaration against the real board documents. |
-| RTDB sessions | Readers may join. `uid == auth.uid`; only your own session can be changed or removed. |
-| RTDB presence | Only for a session you own. Typed fields, size limits, `https` avatar URLs only. |
+| RTDB sessions | Readers may join. `uid == auth.uid`; only your own session can be changed or removed. Removing a **missing** record is allowed, so a client can arm `onDisconnect().remove()` before its first write (B49). |
+| RTDB presence | Only for a session you own. Typed fields, size limits, `https` avatar URLs only. Removing a missing record is allowed (same reason). |
 | RTDB elements | Editors only. A write must win LWW against the stored record (higher version, or lower nonce on a tie). Integer version; `data` is a string ≤ 262,144 chars. Deletes allowed (the saver's version-checked cleanup). |
 
 ## Migration (`migrateBoardToV2({ boardId, projectId? })`)
@@ -120,10 +121,91 @@ node tests/v2-backend/run.mjs --skip-e2e  # phase A only
 node --test tests/v2-backend/format-contract.test.mjs   # no emulators
 ```
 
-- `run.mjs` builds `functions/src` with `tsc --outDir <temp>` and never touches `functions/lib`. It links `functions/node_modules` into the temp runtime with a junction and assembles the rules there. It then runs `firebase emulators:exec` with `v2-backend.firebase.json`: project `demo-v2-backend`, ports 9500–9599, UI off.
-- **Java.** It uses Android Studio's JBR if present (firebase-tools 15 needs Java 21+). It sets `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<drive>:\v2j`. The directory must be short: the user temp directory is too long and fails with "Unable to establish loopback connection". Override with `V2_JAVA_HOME` / `V2_JAVA_SOCKET_DIR`.
-- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract. Client requests use REST with unsigned emulator ID tokens.
+- `run.mjs` builds `functions/src` with `tsc --outDir <temp>` and never touches `functions/lib`. It links `functions/node_modules` into the temp runtime with a junction and copies the **real repository rules** there (`rules-files.mjs`). It then runs `firebase emulators:exec` with `v2-backend.firebase.json`: project `demo-v2-backend`, ports 9500–9599, UI off.
+- **Java and TMP.** It uses Android Studio's JBR if present (firebase-tools 15 needs Java 21+). On Windows it sets `TMP`/`TEMP` to a short runner-own directory, `.system_generated/tmp-v2-backend` (override with `OE_EMULATOR_TMP`): the Java emulators fail on long AF_UNIX paths, and the Storage emulator keeps blobs under TMP, so concurrent emulators must not share it. It does **not** set `JAVA_TOOL_OPTIONS` (that breaks the Storage rules runtime); `V2_JAVA_SOCKET_DIR` still opts into the old workaround. Override Java with `V2_JAVA_HOME`.
+- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract, integration (rollout gate, migration fence, merged-rules changes) and the operator script. Client requests use REST with unsigned emulator ID tokens.
 - **Phase B** starts the functions emulator with an entry that exports only the v2 functions. It runs `trigger.e2e.mjs`: the real trigger reacts to head writes, and the callable answers over HTTP.
+
+## Integration
+
+### What is wired
+
+| Piece | Where |
+|---|---|
+| Functions | `functions/src/index.ts`: `export * from './v2/index.js'` after `initializeApp()`. `functions/lib` is rebuilt and committed (`lib/v2` matches `src/v2`). |
+| Rules | v2 rules merged into `firestore.rules`, `storage.rules`, `database.rules.json` (one access helper per file, C2 model via `readBoard` / `editBoard`). Legacy rules intact apart from the gate below. |
+| Operator script | `scripts/v2/migrate-all.mjs` wraps `migrateAllBoardsToV2`. |
+| Client transport | `firebase-room-transport.ts` now arms `onDisconnect().remove()` before every session/presence write, with no write-then-arm fallback. |
+
+### Rollout gate
+
+Once `sceneHeads/{boardId}` exists, the board belongs to v2. Old bundles can no longer write the legacy store, so they cannot fork a migrated board. Callables refuse with `failed-precondition`, details `{ reason: 'board-migrated', boardId }`, and the message "Reload the app to continue".
+
+| Legacy writer | Gate |
+|---|---|
+| `beginBoardSceneUpload`, `stageBoardSceneChunk`, `stageBoardScenePage` | pre-check |
+| `commitBoardScene` | pre-check, plus a check inside the publishing transaction of `commitSceneCandidate` (untrusted actors) |
+| `ensureBoardScene` | pre-check (an old client opening a migrated board gets the reload error instead of re-registering legacy content) |
+| `createNamedBoardSceneVersion`, `repackBoardScene`, `prepareBoardSceneGenerationReset`, `fenceBoardSceneGenerationReset`, `publishBoardSceneGenerationReset` | pre-check |
+| `restoreBoardVersion` | pre-check, plus a check in the transaction that takes the restore lock |
+| `importBoardVersion` | pre-check |
+| `compactAbandonedCollaborationRoom`, `compactAbandonedGenerationRoom` (triggers) | return early for migrated boards |
+| Firestore rules: `scene` / `sceneId` on `boardShares` and `users/*/projects/*/boards/*`; client-created `boardScenes/*/uploads`, pages, chunks | `v2Migrated(boardId)` refuses them; renames (`boardName`, `name`) still work |
+| Storage rules: `boards/{id}/snapshots/*` writes | refused when migrated |
+| RTDB rules: `boards/$b/elements/$e`, `boards/$b/generations/$g/elements/$e` | refused when `boards/$b/migratedToV2 === true` |
+
+Not gated, on purpose:
+
+- **`updateBoardContent`** only renames (no scene write). For history-enabled boards it is the only rename path, so a migrated board must keep it.
+- **Reads** (`boardHistory`, read pins), `activateBoardSceneGenerationReset` (it only reopens admission), and the scheduled legacy cleanup and restore recovery.
+
+**`boards/{id}/migratedToV2`** is written only by the server, and the RTDB rules deny client writes. `migrateBoardToV2` sets it after the head exists and again on every later call for a migrated board, so a failed write heals on the next call. The batch script re-asserts it for `already-v2` boards. Legacy RTDB transactions on `boards/{id}` spread the current value, so they keep the flag.
+
+**Atomic switch (migration fence).** Legacy writers read `sceneHeads/{id}` inside their own transactions. The migration then re-reads the legacy head (`headRevisionId`, `generation`, `restoreOperationId`) and digests of the embedded scenes inside the transaction that creates the v2 head. If a legacy write landed while the migration was converting, the fence differs. The migration then deletes its uploads and starts over (3 attempts, then `aborted` with `reason: 'legacy-changed'`). Either the legacy write is in the migrated content, or it is refused.
+
+### Operator script
+
+```sh
+pnpm --filter @agentic-whiteboard/functions build
+gcloud auth application-default login
+node scripts/v2/migrate-all.mjs --project <id>                       # dry run: lists would-migrate / already-v2
+node scripts/v2/migrate-all.mjs --project <id> --apply --report r.json
+node scripts/v2/migrate-all.mjs --project <id> --apply --start-after <nextCursor> --limit 500
+```
+
+- `--project` is required, and there is no default.
+- `open-excalidraw-b2ab4` is refused unless `--i-understand-production` is also given.
+- Without `--apply`, nothing is written.
+- `--include-embedded` also walks private board documents for boards that were never chunked.
+- Exit code 1 means some boards failed. A re-run retries only those, because migrated boards are skipped.
+- The script has been run only against the `demo-v2-backend` emulators (`migrate-all-script.test.mjs`).
+
+### Deploy order (v2)
+
+```mermaid
+flowchart LR
+  P[0 C2 rollout done] --> R[1 Rules] --> F[2 Functions] --> H[3 Hosting, flag off] --> M[4 Batch migration] --> O[5 Flag on]
+```
+
+0. **Prerequisite.** The C2 rollout in [security-fixes.md](security-fixes.md) must be finished (share-view backfill done), because the same rules files carry the C2 changes.
+1. **Rules.** New paths (`sceneHeads`, `boards/*/scenes|files`, `rooms`) are unused, and every legacy gate depends on `sceneHeads` or `migratedToV2`, which do not exist yet. Old functions and clients behave exactly as before.
+2. **Functions** (build, then deploy). Adds `checkpointSceneHead`, `cleanupV2Scenes` and `migrateBoardToV2`, and adds the gate to legacy writers. The gate is a no-op until a head exists. Firestore `sceneHeads` triggers need `FIRESTORE_FUNCTION_REGION`.
+3. **Hosting with `VITE_BOARD_CORE` off.** The client keeps using v1.
+4. **Batch migration**: dry run first, then `--apply`. From this point v1 clients get "reload" errors on migrated boards, so keep the gap between steps 4 and 5 short, ideally one maintenance window.
+5. **Flag on** (hosting rebuild with `VITE_BOARD_CORE=v2`). Boards created or missed after step 4 are migrated lazily by `migrateBoardToV2` (client Request below), or by re-running the script with `--apply`.
+
+### Integration test results (2026-11-22, Windows, real merged rules)
+
+| Suite | Result |
+|---|---|
+| `node tests/v2-backend/run.mjs` (phase A + phase B trigger e2e) | 38/38 + phase B passed |
+| `node tests/v2-client/run-emulator-tests.mjs` (now on the real rules, arm-first transport) | 8/8 |
+| v2 client unit tests (merge, cloud store, session) | 33/33 |
+| `node tests/security-fixes/run.mjs` | MCP 13/13, backend 15/15 |
+| `scene-generation-transition`, `scene-backend`, `scene-rtdb-cleanup` (legacy scene backend on `integration.firebase.json`, ports 9800–9840, `demo-regression`) | 6/6, 19 checks, 3 checks |
+| `scene-rtdb-maintenance-fence` | not run: it hardcodes the regression auth port 49099, which the CI agent was using |
+
+Rollback before step 4 is a plain redeploy. After step 4, migrated boards can be edited only by v2 clients. Rolling back to v1 would need the `sceneHeads` documents and the `migratedToV2` flags deleted, and edits made in v2 would be lost to v1.
 
 ## Deviations from ADR 008
 
@@ -143,7 +225,9 @@ node --test tests/v2-backend/format-contract.test.mjs   # no emulators
 1. **Head creation by editors.** `firebase-cloud-backend.ts` currently sets `ownerId: uid` on create, so an editor creating the first head of a shared board is rejected. Rules require the board owner's id (B20). The client should pass the board's `ownerId` / `projectId`.
 2. **Upload metadata.** Before the first head exists, uploads must declare `ownerId` / `projectId` in custom metadata. `uploaderUid` is needed for the client's best-effort delete. `putObject` currently sends only `contentType`.
 3. **Private boards and RTDB.** Boards without a `boardShares` doc have no `boardAccess` mirror, so they cannot use rooms (same as today). Is that acceptable for solo boards (lazy collaboration only)?
-4. **Legacy writers after migration.** Old clients can keep writing `boardScenes` after a board migrates. A rollout gate (refuse legacy commits when `sceneHeads/{id}` exists) belongs in the legacy code or rules.
+4. ~~Legacy writers after migration.~~ Resolved by the rollout gate (see [Integration](#rollout-gate)).
 5. **Images uploaded and then offline for more than 1 day.** If a client uploads a file, goes offline and saves the scene more than a day later, the sweep may already have removed the file. The client should re-upload missing files on save, since it has the bytes locally.
 6. **Indexes.** Queries use single-field indexes only: `versions` by `revision`, `expiresAt` and `objectPath`; `boardScenes/*/versions` by `serverCreatedAt` and `kind`. No composite index is needed.
 7. **Deleted heads.** Objects of a board whose head document is deleted are never visited, because the sweep walks `sceneHeads`. Board deletion is soft today, so this does not happen yet.
+8. **New boards while legacy code runs.** `createProjectBoard` still calls the legacy `ensureScene`, so a board created after the functions deploy gets a `boardScenes` document. The v2 rules then refuse a client-created first head (`v2NoLegacyContent`). The v2 client must call `migrateBoardToV2` when `sceneHeads/{id}` is missing (it creates the head from whatever legacy content exists, or an empty one). It does not do this yet.
+9. **onDisconnect arming residual.** Allowing removal of a missing record lets a reader arm removal of a session id that does not exist yet. If a victim later writes under that exact id, the arming client's disconnect removes the victim's record. Session ids are random per instance, so this needs a guessed or reused id, and the effect is only that a session or presence entry disappears until the victim's next write.

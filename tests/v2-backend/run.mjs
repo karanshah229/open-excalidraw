@@ -6,7 +6,7 @@
  *
  * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
  *    and adds a tiny entry that exports only the v2 functions.
- * 2. Assembles current rules + docs/rework/v2-rules fragments into the temp dir.
+ * 2. Copies the REAL repository rules (legacy + v2) into the temp dir.
  * 3. Phase A: firestore, database, storage emulators (ports 9500–9599, project demo-v2-backend);
  *    runs tests/v2-backend/*.test.mjs sequentially (they share emulator state).
  * 4. Phase B: same plus the functions emulator; runs trigger.e2e.mjs against the deployed trigger.
@@ -15,9 +15,9 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, parse } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assembleRules } from './assemble-rules.mjs'
+import { copyRepositoryRules, emulatorTmpDir } from './rules-files.mjs'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -33,7 +33,9 @@ function run(command, commandArgs, options = {}) {
 }
 const quote = (value) => (isWindows ? `"${value}"` : `'${value}'`)
 
-const work = await mkdtemp(join(tmpdir(), 'oe-v2-backend-'))
+// Short runner-own TMP/TEMP (Windows AF_UNIX limit; Storage emulator blobs live under TMP).
+const emulatorTmp = await emulatorTmpDir('v2-backend')
+const work = await mkdtemp(join(isWindows ? emulatorTmp : tmpdir(), 'oe-v2-backend-'))
 const functionsDir = join(work, 'functions')
 const libDir = join(functionsDir, 'lib')
 console.log(`[v2] work dir ${work}`)
@@ -62,11 +64,15 @@ await writeFile(
 )
 
 // 2. Rules + config.
-await assembleRules(join(work, 'rules'))
+await copyRepositoryRules(join(work, 'rules'))
 await copyFile(join(repoRoot, 'v2-backend.firebase.json'), join(work, 'v2-backend.firebase.json'))
 const config = join(work, 'v2-backend.firebase.json')
 
 const env = { ...process.env, V2_BUILD_DIR: libDir, GCLOUD_PROJECT: PROJECT }
+if (isWindows) {
+  env.TMP = emulatorTmp
+  env.TEMP = emulatorTmp
+}
 // firebase-tools 15 needs Java 21+. Prefer V2_JAVA_HOME, else Android Studio's bundled JBR when
 // present (this machine's default Java 17 is rejected). The unixdomain tmpdir works around a
 // Windows NIO "Unable to establish loopback connection" failure in the Firestore emulator.
@@ -80,12 +86,12 @@ if (javaHome) {
   const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
   env[pathKey] = `${join(javaHome, 'bin')}${isWindows ? ';' : ':'}${env[pathKey] ?? ''}`
 }
-if (isWindows && !env.JAVA_TOOL_OPTIONS) {
-  // Must be SHORT: the user temp dir is too long for an AF_UNIX path and fails the same way.
-  const socketDir = process.env.V2_JAVA_SOCKET_DIR ?? join(parse(repoRoot).root, 'v2j')
-  await mkdir(socketDir, { recursive: true })
-  env.JAVA_TOOL_OPTIONS = `-Djdk.net.unixdomain.tmpdir=${socketDir}`
-}
+// JAVA_TOOL_OPTIONS is NOT set (Java echoes it on stderr and firebase-tools then treats the Storage
+// rules runtime as failed); the short TMP above is enough. V2_JAVA_SOCKET_DIR keeps the old opt-in.
+if (isWindows && process.env.V2_JAVA_SOCKET_DIR) {
+  await mkdir(process.env.V2_JAVA_SOCKET_DIR, { recursive: true })
+  env.JAVA_TOOL_OPTIONS = `-Djdk.net.unixdomain.tmpdir=${process.env.V2_JAVA_SOCKET_DIR}`
+} else delete env.JAVA_TOOL_OPTIONS
 const firebase = (only, script) =>
   run(quote(join(repoRoot, 'node_modules', '.bin', 'firebase')), ['emulators:exec', '--config', quote(config), '--project', PROJECT, '--only', only, quote(script)], { env, cwd: work })
 

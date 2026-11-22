@@ -14,6 +14,7 @@ import { indexSceneAssets, validateSceneAssetResources } from './board-history-a
 import { assertContentWritable, publishContentVersion } from './board-history-model.js'
 import { loadNoteSnapshot, writeNoteSnapshot } from './board-history-notes.js'
 import { authorizeScene, type SceneActor, type SceneBinding } from './scene-access.js'
+import { assertBoardNotMigrated, boardMigratedError, sceneHeadRef } from './v2/rollout-gate.js'
 import {
   compactFencedTombstones,
   observeSceneTombstones,
@@ -694,7 +695,10 @@ export async function commitSceneCandidate(
         latest = (await tx.get(headRef)).data(),
         upload = (await tx.get(candidateRef)).data(),
         jobRef = upload?.maintenanceJobId ? db.doc(`${root}/maintenanceJobs/${upload.maintenanceJobId}`) : null,
-        job = jobRef ? await tx.get(jobRef) : null
+        job = jobRef ? await tx.get(jobRef) : null,
+        // v2 rollout gate, read in the publishing transaction so it serializes with the
+        // migration's transaction (which re-reads this board's legacy head).
+        migrated = (await tx.get(sceneHeadRef(boardId))).exists
       if (!latest || !upload) dataError('Restage required.')
       const control = validateControl(controlData)
       assertControlOpen(control)
@@ -708,6 +712,7 @@ export async function commitSceneCandidate(
         candidate.expectedFence ?? 0,
       )
       if (upload.receipt) return upload.receipt
+      if (migrated && !actor.trusted) throw boardMigratedError(boardId)
       if (
         upload.maintenanceEpoch !== control.epoch ||
         upload.leaseId !== leaseId ||
@@ -1143,6 +1148,7 @@ export const beginBoardSceneUpload = onCall({ region, enforceAppCheck: appCheck.
   const expectedFence = request.data?.expectedFence
   const { generation, sceneFormatVersion, pageCount, chunkCount, newChunkCount, candidateDigest } = request.data ?? {}
   requireSceneProtocol(request.data?.sceneProtocolVersion)
+  await assertBoardNotMigrated(boardId)
   if (
     !Number.isSafeInteger(generation) ||
     generation < 1 ||
@@ -1226,6 +1232,7 @@ export const stageBoardSceneChunk = onCall({ region, enforceAppCheck: appCheck.v
     actor = actorOf(request)
   const { slot, payload, digest } = request.data ?? {}
   requireSceneProtocol(request.data?.sceneProtocolVersion)
+  await assertBoardNotMigrated(boardId)
   if (
     !Number.isSafeInteger(slot) ||
     slot < 0 ||
@@ -1295,6 +1302,7 @@ export const stageBoardScenePage = onCall({ region, enforceAppCheck: appCheck.va
     actor = actorOf(request)
   const { pageIndex, references } = request.data ?? {}
   requireSceneProtocol(request.data?.sceneProtocolVersion)
+  await assertBoardNotMigrated(boardId)
   if (
     !Number.isSafeInteger(pageIndex) ||
     pageIndex < 0 ||
@@ -1456,6 +1464,7 @@ export const createNamedBoardSceneVersion = onCall({ region, enforceAppCheck: ap
   const boardId = id(request.data?.boardId),
     name = typeof request.data?.name === 'string' ? request.data.name.trim() : ''
   if (!name || name.length > 120) throw new HttpsError('invalid-argument', 'Version name must be 1-120 characters.')
+  await assertBoardNotMigrated(boardId)
   const actor = actorOf(request),
     db = getFirestore(),
     root = `boardScenes/${boardId}`,
@@ -1519,6 +1528,7 @@ export const prepareBoardSceneGenerationReset = onCall(
       actor = actorOf(request),
       db = getFirestore(),
       root = `boardScenes/${boardId}`
+    await assertBoardNotMigrated(boardId)
     const headRef = db.doc(root),
       controlRef = controlRefFor(boardId),
       jobRef = db.doc(`${root}/maintenanceJobs/${operationId}`),
@@ -2052,6 +2062,8 @@ export const releaseBoardSceneReadPin = onCall({ region, enforceAppCheck: appChe
 export const ensureBoardScene = onCall(
   { region, enforceAppCheck: appCheck.value(), timeoutSeconds: 120, memory: '512MiB' },
   async (request) => {
+    // An old client opening a migrated board must not re-register or bootstrap legacy content.
+    await assertBoardNotMigrated(id(request.data?.boardId))
     const head = await ensureScene(
       id(request.data?.boardId),
       actorOf(request),
@@ -2080,6 +2092,7 @@ export const commitBoardScene = onCall(
   },
   async (request) => {
     requireSceneProtocol(request.data?.sceneProtocolVersion)
+    await assertBoardNotMigrated(id(request.data?.boardId))
     return commitSceneCandidate(id(request.data?.boardId), id(request.data?.commitId), actorOf(request))
   },
 )
@@ -2088,6 +2101,7 @@ export const repackBoardScene = onCall(
   { region, enforceAppCheck: appCheck.value(), timeoutSeconds: 120 },
   async (request) => {
     requireSceneProtocol(request.data?.sceneProtocolVersion)
+    await assertBoardNotMigrated(id(request.data?.boardId))
     return repackBoardSceneNow(id(request.data?.boardId), actorOf(request))
   },
 )

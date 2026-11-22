@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { defineBoolean, defineString } from 'firebase-functions/params';
 import { authorizeScene } from './scene-access.js';
+import { assertBoardNotMigrated } from './v2/rollout-gate.js';
 import { assembleScene, chunkDocumentBytes, digestString, manifestDigest, packScene, paginateReferences, SCENE_FORMAT_VERSION, SCENE_PROTOCOL_VERSION, } from './scene-codec.js';
 const region = defineString('SYNC_ACCESS_FUNCTION_REGION');
 const appCheck = defineBoolean('ASSET_ENFORCE_APP_CHECK', { default: true });
@@ -30,6 +31,7 @@ export const fenceBoardSceneGenerationReset = onCall({ region, enforceAppCheck: 
         throw new HttpsError('invalid-argument', 'A board and reset operation are required.');
     if (request.data?.sceneProtocolVersion !== SCENE_PROTOCOL_VERSION)
         throw new HttpsError('failed-precondition', 'This client cannot safely restore this board version.');
+    await assertBoardNotMigrated(boardId);
     const db = getFirestore(), rtdb = getDatabase(), root = `boardScenes/${boardId}`;
     const headRef = db.doc(root), controlRef = db.doc(`${root}/maintenance/control`), jobRef = db.doc(`${root}/maintenanceJobs/${operationId}`);
     const share = (await db.doc(`boardShares/${boardId}`).get()).data();
@@ -220,6 +222,7 @@ export const publishBoardSceneGenerationReset = onCall({
         throw new HttpsError('invalid-argument', 'A board and reset operation are required.');
     if (request.data?.sceneProtocolVersion !== SCENE_PROTOCOL_VERSION)
         throw new HttpsError('failed-precondition', 'This client cannot safely restore this board version.');
+    await assertBoardNotMigrated(boardId);
     const db = getFirestore(), rtdb = getDatabase(), root = `boardScenes/${boardId}`;
     const headRef = db.doc(root), controlRef = db.doc(`${root}/maintenance/control`), jobRef = db.doc(`${root}/maintenanceJobs/${operationId}`);
     const share = (await db.doc(`boardShares/${boardId}`).get()).data();

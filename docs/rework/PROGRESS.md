@@ -12,7 +12,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 0b | Baseline measurements of the current approach (static + runtime), with a re-runnable harness | done — [baseline-metrics.md](baseline-metrics.md); re-run with `node scripts/measure/run.mjs --label <name> --ref <commit>` |
 | 0c | Fix critical security holes C1–C5 | done — `2a59f2b`, [security-fixes.md](security-fixes.md) (deploy order: hosting → functions → backfill → rules) |
 | 0d | CI and Windows-safe test runners | in progress |
-| 1 | Split `BoardEditor` behind a board-session seam, then fix H1, H2, M1, M2 | in progress |
+| 1 | Split `BoardEditor` behind a board-session seam, then fix H1, H2, M1, M2 | done — `fc3513b`, BoardEditor 3,770 → 158 lines, [phase1-editor-split.md](phase1-editor-split.md) |
 | 2 | New core: scenes, history, collaboration (simple design) + migration | in progress — backend (`functions/src/v2`) and client (`features/board-core`) modules being built in isolation |
 | 3 | Delete old core, clean feature modules, compare metrics | not started |
 
@@ -32,6 +32,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | v2 client | `v2-client.firebase.json` | 9600–9699 |
 | Phase 1 editor split | `phase1.firebase.json` | 9700–9799 |
 | v2 backend integration | new configs | 9800–9899 |
+| v2 editor wiring | `v2.firebase.json`, Vite 5190 | 9900–9999 |
 
 - **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). firebase-tools 15 needs **Java 21+**: set `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, put its `bin` first on PATH, **do not** set `JAVA_TOOL_OPTIONS` (it breaks the Storage emulator), and set `TMP`/`TEMP` to a short directory on D: **private to each agent**, e.g. `.system_generated\tmp-<agent>` (the emulator's unix socket fails under `C:\Users\…\AppData\Local\Temp`, and the Storage emulator keeps blobs under TMP, so concurrent emulators sharing TMP delete each other's files).
 - **Chrome:** `C:\Program Files\Google\Chrome\Application\chrome.exe`, via `puppeteer-core`, headless.
@@ -47,3 +48,4 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 2026-11-22 | v2 backend committed (`515f573`): checkpoint trigger, daily cleanup, lazy migration, rules fragments; 29 emulator tests + functions-emulator checks pass. Not yet exported or deployed. Integration TODO: export from `functions/src/index.ts`, merge rules fragments, add a rollout gate so legacy write callables refuse boards that already have a v2 head, operator script for `migrateAllBoardsToV2` |
 | 2026-11-22 | v2 client committed (`e135f98`): 33 unit + 8 emulator suites green against assembled v2 rules. v2 backend integration agent launched (merge rules, export functions, rollout gate, operator migration script) |
 | 2026-11-22 | Baseline measured on `aa5fa0b`: single edit = 22 callables, 26 new Firestore docs, 3.5 s to Synced; 5k-element save 18.8 s / 10.4 MB up. Found a live old-core bug: an anonymous guest's live view drops 1–2 owner elements until reload (4/5 runs) |
+| 2026-11-22 | Phase 1 committed (`fc3513b`): editor split + H1/H2/M1/M2 fixed with regression tests; browser smoke 10/10. v2 editor-wiring agent launched (flag `VITE_BOARD_CORE`) |

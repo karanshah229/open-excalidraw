@@ -10,12 +10,15 @@ import { defineBoolean, defineString } from 'firebase-functions/params';
 import { checkpointScene, ensureScene } from './board-scenes.js';
 import { collectQuarantinedOrphanChunks, quarantineSceneOrphanChunks } from './scene-maintenance-gc.js';
 import { mintSceneConnectionEpochForSession } from './scene-connection-epoch.js';
+import { isBoardMigrated } from './v2/rollout-gate.js';
 export { ensureBoardScene, commitBoardScene, beginBoardSceneUpload, stageBoardSceneChunk, stageBoardScenePage, acquireBoardSceneReadPin, createNamedBoardSceneVersion, prepareBoardSceneGenerationReset, listNamedBoardSceneVersions, acquireNamedBoardSceneVersionReadPin, readBoardScenePage, readBoardSceneChunks, renewBoardSceneReadPin, releaseBoardSceneReadPin, repackBoardScene, } from './board-scenes.js';
 export { boardHistory, updateBoardContent, restoreBoardVersion, importBoardVersion } from './board-history.js';
 export { cleanupExpiredBoardHistory, recoverBoardRestores } from './board-history-cleanup.js';
 import { mirrorCurrentPolicy } from './project-access.js';
 export { manageProject, manageBoardAccess, listSharedProjects, createProjectBoard, mirrorProjectAccess, publishProjectBoard, syncBoardShareView, syncProjectShareView, } from './project-access.js';
 initializeApp();
+// v2 board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2.
+export * from './v2/index.js';
 export { boardAsset } from './board-assets.js';
 export { slideNotes } from './slide-notes.js';
 export { mintSceneConnectionEpochForSession, pruneStaleLobbySessions } from './scene-connection-epoch.js';
@@ -77,6 +80,9 @@ export const compactAbandonedCollaborationRoom = onValueDeleted({ ref: '/presenc
     const rtdb = getDatabase();
     if ((await rtdb.ref(`boards/${boardId}/historyProtocolVersion`).get()).val() === 1)
         return;
+    // Migrated boards belong to v2; their legacy room is closed (rollout gate).
+    if (await isBoardMigrated(boardId))
+        return;
     const firestore = getFirestore();
     const presenceRef = rtdb.ref(`presence/${boardId}`);
     if ((await presenceRef.get()).exists())
@@ -129,6 +135,8 @@ export const compactAbandonedCollaborationRoom = onValueDeleted({ ref: '/presenc
 export const compactAbandonedGenerationRoom = onValueDeleted({ ref: '/presence/{boardId}/generations/{generation}/{sessionId}', region: rtdbFunctionRegion, timeoutSeconds: 120 }, async (event) => {
     const boardId = event.params.boardId, generation = Number(event.params.generation);
     if (!Number.isSafeInteger(generation) || generation < 1)
+        return;
+    if (await isBoardMigrated(boardId))
         return;
     const rtdb = getDatabase(), firestore = getFirestore();
     const presenceRef = rtdb.ref(`presence/${boardId}/generations/${generation}`);

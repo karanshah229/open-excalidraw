@@ -26,6 +26,8 @@ flowchart LR
 3. **Backfill** (operator runs it against the target project): `node functions/lib/backfill-board-access.js --views-only`. It is idempotent and skips unchanged documents. Without `--views-only` it also runs the older board-registration and RTDB-mirror backfill, then the view sync.
 4. **Rules**: `firestore.rules` (hides `boardShares` / `projectShares` from non-owners) and `database.rules.json` (strict lobby records). Deploy only after the backfill finished; otherwise non-owners lose access to boards whose view does not exist yet.
 
+**Interplay with the v2 rules.** `firestore.rules`, `storage.rules` and `database.rules.json` now also carry the v2 board-core rules and the v2 rollout gate ([v2-backend.md](v2-backend.md#integration)). The v2 Firestore and Storage access helper reuses the C2 `readBoard` / `editBoard`, so it inherits the member-email model. Its RTDB room rules use the same `boardAccess` / `projectAccess` mirror expressions, with no new mirror fields. The C2–C5 rules themselves are unchanged (backend suite 15/15 on the merged files). The v2 additions are inert until a board has a `sceneHeads` document, so step 4 here can ship the merged files. The v2 deploy order starts only after this rollout is finished.
+
 The MCP bridge (C1) is a local package and is not deployed. An updated bridge works with the old hosted app, and the new hosted app works with an old bridge.
 
 ## C1: MCP bridge

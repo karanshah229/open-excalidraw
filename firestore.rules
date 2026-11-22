@@ -45,7 +45,8 @@ service cloud.firestore {
             || !historyEnabled(boardId) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']))
           && (!exists(/databases/$(database)/documents/boardScenes/$(boardId))
             || get(/databases/$(database)/documents/boardScenes/$(boardId)).data.headRevisionId == null
-            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['scene', 'sceneId']));
+            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['scene', 'sceneId']))
+          && (!v2Migrated(boardId) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['scene', 'sceneId']));
         allow delete: if false;
       }
     }
@@ -93,6 +94,7 @@ service cloud.firestore {
         && (!exists(/databases/$(database)/documents/boardScenes/$(boardId))
           || get(/databases/$(database)/documents/boardScenes/$(boardId)).data.headRevisionId == null
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['scene', 'sceneId']))
+        && (!v2Migrated(boardId) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['scene', 'sceneId']))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scene', 'updatedAt', 'boardName']);
       match /activeSessions/{sessionId} {
         allow read: if readBoard(get(/databases/$(database)/documents/boardShares/$(boardId)).data);
@@ -130,7 +132,7 @@ service cloud.firestore {
     function contentUnlocked(boardId) { return sceneBinding(boardId).get('restoreOperationId', null) == null; }
     function validUpload(boardId, commitId) {
       let upload = get(/databases/$(database)/documents/boardScenes/$(boardId)/uploads/$(commitId)).data;
-      return signedIn() && sceneAccess(boardId, true) && sceneAdmissionOpen(boardId) && contentUnlocked(boardId) && sceneBinding(boardId).headRevisionId != null && upload.uploaderUid == request.auth.uid
+      return signedIn() && !v2Migrated(boardId) && sceneAccess(boardId, true) && sceneAdmissionOpen(boardId) && contentUnlocked(boardId) && sceneBinding(boardId).headRevisionId != null && upload.uploaderUid == request.auth.uid
         && upload.get('maintenanceEpoch', 1) == sceneBinding(boardId).get('maintenanceEpoch', 1)
         && (!historyEnabled(boardId) || upload.keys().hasAll(['expectedFence']))
         && upload.get('expectedFence', 0) == sceneBinding(boardId).get('restoreFence', 0)
@@ -154,7 +156,7 @@ service cloud.firestore {
       }
       match /uploads/{commitId} {
         allow read: if signedIn() && sceneAccess(boardId, true) && resource.data.uploaderUid == request.auth.uid;
-        allow create: if signedIn() && sceneAccess(boardId, true) && sceneAdmissionOpen(boardId) && contentUnlocked(boardId) && sceneBinding(boardId).headRevisionId != null
+        allow create: if signedIn() && !v2Migrated(boardId) && sceneAccess(boardId, true) && sceneAdmissionOpen(boardId) && contentUnlocked(boardId) && sceneBinding(boardId).headRevisionId != null
           && request.resource.data.keys().hasOnly(['uploaderUid', 'expectedHeadRevisionId', 'generation', 'sceneFormatVersion', 'pageCount', 'chunkCount', 'newChunkCount', 'candidateDigest', 'createdAt', 'expiresAt', 'expectedFence', 'maintenanceEpoch', 'purpose', 'sourceBaseVersionId'])
           && request.resource.data.uploaderUid == request.auth.uid
           && (!historyEnabled(boardId) || request.resource.data.keys().hasAll(['expectedFence']))
@@ -198,5 +200,100 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // =====================================================================================
+    // v2 board core (ADR 008): sceneHeads/{boardId} and its versions. Coexists with the legacy
+    // boardScenes rules above during the rollout; legacy scene writes are refused once a board
+    // has a v2 head (v2Migrated below). Reuses signedIn, readBoard, editBoard, privateParentLive.
+    // =====================================================================================
+
+    // ---- Access: the ONLY place v2 decides who may read/edit a board. -------------------------
+    // Mirrors the current sceneAccess()/sceneLive(): the board's private metadata must be live;
+    // if a boardShares policy exists its binding must match and its read/edit policy decides
+    // (readBoard/editBoard, including project inheritance); otherwise only the owner has access.
+    function v2BoardLive(boardId, ownerId, projectId) {
+      return projectId == null || (
+        privateParentLive(ownerId, projectId)
+        && get(/databases/$(database)/documents/users/$(ownerId)/projects/$(projectId)).data.ownerId == ownerId
+        && exists(/databases/$(database)/documents/users/$(ownerId)/projects/$(projectId)/boards/$(boardId))
+        && get(/databases/$(database)/documents/users/$(ownerId)/projects/$(projectId)/boards/$(boardId)).data.get('active', false) == true);
+    }
+    function v2Access(boardId, ownerId, projectId, editing) {
+      let sharePath = /databases/$(database)/documents/boardShares/$(boardId);
+      return v2BoardLive(boardId, ownerId, projectId) && (exists(sharePath)
+        ? (get(sharePath).data.ownerId == ownerId
+          && get(sharePath).data.get('projectId', null) == projectId
+          && (editing ? editBoard(get(sharePath).data) : readBoard(get(sharePath).data)))
+        : (signedIn() && request.auth.uid == ownerId && projectId != null));
+    }
+    // -------------------------------------------------------------------------------------------
+
+    function v2HeadKeys() {
+      return ['formatVersion', 'ownerId', 'projectId', 'revision', 'objectPath', 'sha256', 'sizeBytes',
+        'elementCount', 'updatedAt', 'updatedBy', 'reason'];
+    }
+    // Optional: label (named writes) and lastCheckpointAt (reserved by ADR 008; the backend derives
+    // the checkpoint time from the versions collection, so clients may only keep it null).
+    // Shape shared by create and update. The object path must be this board's scene object for
+    // exactly this revision: boards/{boardId}/scenes/{revision}-{uuid}.json.gz
+    function v2ValidHead(boardId, head) {
+      return head.keys().hasOnly(v2HeadKeys().concat(['label', 'lastCheckpointAt'])) && head.keys().hasAll(v2HeadKeys())
+        && head.formatVersion == 2
+        && head.ownerId is string
+        && (head.projectId == null || head.projectId is string)
+        && head.revision is int && head.revision >= 1
+        && head.objectPath is string
+        && head.objectPath.matches('^boards/' + boardId + '/scenes/' + string(head.revision) + '-[A-Za-z0-9-]{8,64}[.]json[.]gz$')
+        && head.sha256 is string && head.sha256.matches('^[0-9a-f]{64}$')
+        && head.sizeBytes is int && head.sizeBytes > 0 && head.sizeBytes <= 33554432
+        && head.elementCount is int && head.elementCount >= 0
+        && head.updatedAt == request.time
+        && head.updatedBy == request.auth.uid
+        && head.reason in ['edit', 'restore', 'import', 'named']
+        && (head.get('label', null) == null || (head.reason == 'named' && head.label is string && head.label.size() <= 200))
+        && head.get('lastCheckpointAt', null) == null;
+    }
+    // Legacy boards must go through migrateBoardToV2, so a client cannot hide legacy content
+    // behind a fresh empty v2 head. An empty embedded scene does not count as content.
+    function v2NoLegacyContent(boardId, ownerId, projectId) {
+      let sharePath = /databases/$(database)/documents/boardShares/$(boardId);
+      return !exists(/databases/$(database)/documents/boardScenes/$(boardId))
+        && (!exists(sharePath) || get(sharePath).data.get('scene', {}).get('elements', []).size() == 0)
+        && (projectId == null
+          || get(/databases/$(database)/documents/users/$(ownerId)/projects/$(projectId)/boards/$(boardId)).data
+            .get('scene', {}).get('elements', []).size() == 0);
+    }
+
+    match /sceneHeads/{boardId} {
+      // A missing head is readable so a client can decide to migrate or create.
+      allow get: if resource == null || v2Access(boardId, resource.data.ownerId, resource.data.get('projectId', null), false);
+      allow list: if false;
+      // New boards start at revision 1, bound to the board's real owner/project.
+      allow create: if signedIn()
+        && v2ValidHead(boardId, request.resource.data)
+        && request.resource.data.revision == 1
+        && v2Access(boardId, request.resource.data.ownerId, request.resource.data.projectId, true)
+        && v2NoLegacyContent(boardId, request.resource.data.ownerId, request.resource.data.projectId);
+      // Compare-and-swap: exactly the next revision; owner and project never change.
+      allow update: if signedIn()
+        && v2Access(boardId, resource.data.ownerId, resource.data.get('projectId', null), true)
+        && v2ValidHead(boardId, request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.projectId == resource.data.get('projectId', null)
+        && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+
+      // Versions are written only by functions (checkpoint trigger, migration, cleanup).
+      match /versions/{revision} {
+        allow read: if v2Access(boardId,
+          get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.ownerId,
+          get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.get('projectId', null), false);
+        allow write: if false;
+      }
+    }
+
+    // Rollout gate: once sceneHeads/{boardId} exists the board is owned by v2, and the legacy
+    // client write paths above (embedded scene fields, chunk uploads) refuse it.
+    function v2Migrated(boardId) { return exists(/databases/$(database)/documents/sceneHeads/$(boardId)); }
   }
 }

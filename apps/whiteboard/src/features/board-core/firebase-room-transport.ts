@@ -41,21 +41,13 @@ export interface InstrumentedRoomTransport extends RoomTransport {
 }
 
 /**
- * Arms onDisconnect().remove() before writing (B49). The v2 RTDB rules only let
- * a caller remove a record that already holds its uid, so arming against a
- * missing record is denied; then the record is written first and armed right
- * after (the session id is per instance, so no other connection's cleanup can
- * remove it either way).
+ * Arms onDisconnect().remove() before writing (B49), so a socket that drops
+ * between the two calls never leaves a record behind. The RTDB rules allow
+ * removing a missing session/presence record for exactly this arming step.
  */
 async function armThenSet(reference: DatabaseReference, value: unknown): Promise<void> {
-  let armed = true
-  try {
-    await onDisconnect(reference).remove()
-  } catch {
-    armed = false
-  }
+  await onDisconnect(reference).remove()
   await set(reference, value)
-  if (!armed) await onDisconnect(reference).remove()
 }
 
 export function createFirebaseRoomTransport(deps: FirebaseRoomTransportDeps): InstrumentedRoomTransport {

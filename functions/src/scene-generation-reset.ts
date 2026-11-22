@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { defineBoolean, defineString } from 'firebase-functions/params'
 import { authorizeScene, type SceneBinding } from './scene-access.js'
+import { assertBoardNotMigrated } from './v2/rollout-gate.js'
 import {
   assembleScene, chunkDocumentBytes, digestString, manifestDigest, packScene, paginateReferences,
   SCENE_FORMAT_VERSION, SCENE_PROTOCOL_VERSION, type ChunkReference, type PackedChunk,
@@ -35,6 +36,7 @@ export const fenceBoardSceneGenerationReset = onCall({ region, enforceAppCheck: 
   if (!id(boardId) || !id(operationId)) throw new HttpsError('invalid-argument', 'A board and reset operation are required.')
   if (request.data?.sceneProtocolVersion !== SCENE_PROTOCOL_VERSION)
     throw new HttpsError('failed-precondition', 'This client cannot safely restore this board version.')
+  await assertBoardNotMigrated(boardId)
 
   const db = getFirestore(), rtdb = getDatabase(), root = `boardScenes/${boardId}`
   const headRef = db.doc(root), controlRef = db.doc(`${root}/maintenance/control`),
@@ -217,6 +219,7 @@ export const publishBoardSceneGenerationReset = onCall({
   if (!id(boardId) || !id(operationId)) throw new HttpsError('invalid-argument', 'A board and reset operation are required.')
   if (request.data?.sceneProtocolVersion !== SCENE_PROTOCOL_VERSION)
     throw new HttpsError('failed-precondition', 'This client cannot safely restore this board version.')
+  await assertBoardNotMigrated(boardId)
 
   const db = getFirestore(), rtdb = getDatabase(), root = `boardScenes/${boardId}`
   const headRef = db.doc(root), controlRef = db.doc(`${root}/maintenance/control`),

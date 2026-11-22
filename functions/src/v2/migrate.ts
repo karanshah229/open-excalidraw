@@ -23,9 +23,10 @@ import {
   sha256Hex,
   type SceneObject,
 } from './format.js'
-import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard } from './legacy-reader.js'
+import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard, readLegacyFence } from './legacy-reader.js'
 import { migrateSceneFiles, type FileMigrationReport } from './migrate-files.js'
 import { enforceAppCheck, syncAccessFunctionRegion } from './params.js'
+import { markLegacyRoomMigrated } from './rollout-gate.js'
 import { createObject, deleteObjectIfExists } from './storage-io.js'
 import { headRef, millis, readHead, versionRef, type AdminSceneHead, type AdminSceneVersion } from './versions.js'
 
@@ -107,10 +108,33 @@ async function uploadScene(boardId: string, revision: number, scene: SceneObject
   return { path, sha256: sha256Hex(bytes), sizeBytes: bytes.byteLength }
 }
 
+/** A legacy writer changed the content while it was being converted (see legacyFence). */
+class LegacyChangedError extends Error {}
+const MIGRATION_ATTEMPTS = 3
+
 export async function migrateBoard(boardId: string, options: MigrationOptions): Promise<MigrationResult> {
   if (!isBoardId(boardId)) throw new HttpsError('invalid-argument', 'Invalid board identifier.')
   if (options.projectId != null && !isBoardId(options.projectId))
     throw new HttpsError('invalid-argument', 'Invalid project identifier.')
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await migrateOnce(boardId, options)
+      // Rollout gate: legacy RTDB rules reject element writes once this flag is set. Repeated on
+      // every call (also for boards that were already migrated) so a failed set heals itself.
+      await markLegacyRoomMigrated(boardId)
+      return result
+    } catch (error) {
+      if (!(error instanceof LegacyChangedError)) throw error
+      if (attempt >= MIGRATION_ATTEMPTS)
+        throw new HttpsError('aborted', 'The board changed during migration. Retry shortly.', {
+          reason: 'legacy-changed',
+          retryAfterMs: 1000,
+        })
+    }
+  }
+}
+
+async function migrateOnce(boardId: string, options: MigrationOptions): Promise<MigrationResult> {
   const started = Date.now()
   const nowMs = options.nowMs ?? started
   const existing = readHead((await headRef(boardId).get()).data())
@@ -198,6 +222,9 @@ export async function migrateBoard(boardId: string, options: MigrationOptions): 
     const winner = await getFirestore().runTransaction(async (tx) => {
       const current = readHead((await tx.get(headRef(boardId))).data())
       if (current) return current
+      // Legacy writers check sceneHeads inside their own transactions; reading their documents
+      // here makes the switch atomic: either their write is in what we converted, or we retry.
+      if ((await readLegacyFence(tx, boardId, legacy.binding)) !== legacy.fence) throw new LegacyChangedError()
       tx.create(headRef(boardId), head)
       for (const version of versions) tx.set(versionRef(boardId, version.revision), version)
       return null

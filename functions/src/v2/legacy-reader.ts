@@ -3,7 +3,8 @@
  * reader (`loadSceneRevision` in board-scenes.ts) and deletion-ledger merge; nothing here writes
  * to legacy documents.
  */
-import { getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore'
+import { createHash } from 'node:crypto'
+import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore'
 import { loadSceneRevision } from '../board-scenes.js'
 import type { ScenePayload } from '../scene-codec.js'
 import { reconcileElementsAndDeletionLedger } from '../scene-deletion-ledger.js'
@@ -17,6 +18,8 @@ export type LegacyBoard = {
   source: 'chunked' | 'embedded' | 'none'
   head: DocumentData | undefined
   scene: ScenePayload | null
+  /** Identity of the legacy content that was read; see legacyFence(). */
+  fence: string
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -41,6 +44,48 @@ function mergeEmbedded(left: unknown, right: unknown): ScenePayload | null {
   }
 }
 
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex')
+
+/**
+ * Everything a legacy writer can change that the migration copies: the chunked head revision,
+ * generation and restore lock, and the embedded scenes on the board documents. migrateBoard
+ * re-reads it inside the transaction that creates the v2 head, so a legacy write that lands
+ * while the migration converts content makes the migration retry instead of losing that write.
+ */
+export function legacyFence(
+  head: DocumentData | undefined,
+  share: DocumentData | undefined,
+  privateBoard: DocumentData | undefined,
+): string {
+  return JSON.stringify({
+    headRevisionId: head?.headRevisionId ?? null,
+    generation: head?.generation ?? null,
+    restoreOperationId: head?.restoreOperationId ?? null,
+    shareScene: digest(share?.scene),
+    boardScene: digest(privateBoard?.scene),
+  })
+}
+
+function legacyRefs(boardId: string, binding: LegacyBinding) {
+  const db = getFirestore()
+  return {
+    head: db.doc(`boardScenes/${boardId}`),
+    share: db.doc(`boardShares/${boardId}`),
+    privateBoard: binding.projectId
+      ? db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`)
+      : null,
+  }
+}
+
+/** The fence as seen inside `tx` (reads only; call before any transactional write). */
+export async function readLegacyFence(tx: Transaction, boardId: string, binding: LegacyBinding): Promise<string> {
+  const refs = legacyRefs(boardId, binding)
+  const head = await tx.get(refs.head)
+  const share = await tx.get(refs.share)
+  const privateBoard = refs.privateBoard ? await tx.get(refs.privateBoard) : null
+  return legacyFence(head.data(), share.data(), privateBoard?.data())
+}
+
 /** Binding resolution mirrors ensureScene: share first, then the legacy head, then the request. */
 export async function readLegacyBoard(boardId: string, fallbackOwnerId: string, requestedProjectId?: string | null) {
   const db = getFirestore()
@@ -54,15 +99,15 @@ export async function readLegacyBoard(boardId: string, fallbackOwnerId: string, 
     ownerId: share?.ownerId ?? head?.ownerId ?? fallbackOwnerId,
     projectId: share?.projectId ?? head?.projectId ?? requestedProjectId ?? null,
   }
+  const privateRef = legacyRefs(boardId, binding).privateBoard
+  const privateBoard = privateRef ? (await privateRef.get()).data() : undefined
+  const fence = legacyFence(head, share, privateBoard)
   if (head?.headRevisionId) {
     const { scene } = await loadSceneRevision(boardId, head)
-    return { binding, source: 'chunked', head, scene } satisfies LegacyBoard
+    return { binding, source: 'chunked', head, scene, fence } satisfies LegacyBoard
   }
-  const privateBoard = binding.projectId
-    ? (await db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`).get()).data()
-    : undefined
   const scene = mergeEmbedded(privateBoard?.scene, share?.scene)
-  return { binding, source: scene ? 'embedded' : 'none', head, scene } satisfies LegacyBoard
+  return { binding, source: scene ? 'embedded' : 'none', head, scene, fence } satisfies LegacyBoard
 }
 
 export type LegacyVersionCandidate = {

@@ -6,6 +6,7 @@ import { defineBoolean, defineString } from 'firebase-functions/params'
 import { indexSceneAssets, validateSceneAssetResources } from './board-history-assets.js'
 import { canReadSpeakerNotes } from './asset-policy.js'
 import { authorizeScene, type SceneActor, type SceneBinding } from './scene-access.js'
+import { assertBoardNotMigrated, boardMigratedError, sceneHeadRef } from './v2/rollout-gate.js'
 import {
   historyId,
   ancestorBranchPrefixes,
@@ -430,7 +431,9 @@ export async function restoreVersion(
   const operation: DocumentData = await db.runTransaction(async (tx) => {
     const head = (await tx.get(headRef)).data(),
       existing = (await tx.get(operationRef)).data(),
-      target = (await tx.get(db.doc(`${root}/versions/${versionId}`))).data()
+      target = (await tx.get(db.doc(`${root}/versions/${versionId}`))).data(),
+      // v2 rollout gate inside the transaction that locks the legacy head (serializes with migration).
+      migrated = (await tx.get(sceneHeadRef(boardId))).exists
     if (!head) throw new HttpsError('not-found', 'Board not found.')
     if (existing && options.recovering && ['published', 'failed-unlock-pending'].includes(existing.state)) {
       // Mechanical completion of an already-decided operation must survive editor revocation.
@@ -460,6 +463,7 @@ export async function restoreVersion(
       tx.update(operationRef, { leaseId, leaseUntil: Timestamp.fromMillis(Date.now() + 120_000) })
       return { ...existing, leaseId }
     }
+    if (migrated) throw boardMigratedError(boardId)
     assertContentWritable(head, expectedGeneration, expectedFence)
     if (!target || versionExpired(target) || !(await eligibleVersion(boardId, head, target, tx)))
       throw new HttpsError('not-found', 'Restore target is unavailable.')
@@ -791,6 +795,7 @@ export const restoreBoardVersion = onCall(
   async (request) => {
     if (!Number.isInteger(request.data.expectedGeneration) || !Number.isInteger(request.data.expectedFence))
       throw new HttpsError('invalid-argument', 'Restore generation and fence are required.')
+    await assertBoardNotMigrated(historyId(request.data.boardId))
     return restoreVersion(
       historyId(request.data.boardId),
       historyId(request.data.operationId),
@@ -831,6 +836,7 @@ export const importBoardVersion = onCall(
       branchSequence < 1
     )
       throw new HttpsError('invalid-argument', 'Invalid local history metadata.')
+    await assertBoardNotMigrated(boardId)
     const head = (await db.doc(root).get()).data(),
       candidate = (await db.doc(`${root}/uploads/${commitId}`).get()).data(),
       source = (

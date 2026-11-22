@@ -10,6 +10,7 @@ import { defineBoolean, defineString } from 'firebase-functions/params'
 import { checkpointScene, ensureScene } from './board-scenes.js'
 import { collectQuarantinedOrphanChunks, quarantineSceneOrphanChunks } from './scene-maintenance-gc.js'
 import { mintSceneConnectionEpochForSession } from './scene-connection-epoch.js'
+import { isBoardMigrated } from './v2/rollout-gate.js'
 export {
   ensureBoardScene,
   commitBoardScene,
@@ -42,6 +43,9 @@ export {
 } from './project-access.js'
 
 initializeApp()
+
+// v2 board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2.
+export * from './v2/index.js'
 
 export { boardAsset } from './board-assets.js'
 export { slideNotes } from './slide-notes.js'
@@ -115,6 +119,8 @@ export const compactAbandonedCollaborationRoom = onValueDeleted(
     const boardId = event.params.boardId
     const rtdb = getDatabase()
     if ((await rtdb.ref(`boards/${boardId}/historyProtocolVersion`).get()).val() === 1) return
+    // Migrated boards belong to v2; their legacy room is closed (rollout gate).
+    if (await isBoardMigrated(boardId)) return
     const firestore = getFirestore()
     const presenceRef = rtdb.ref(`presence/${boardId}`)
 
@@ -175,6 +181,7 @@ export const compactAbandonedGenerationRoom = onValueDeleted(
     const boardId = event.params.boardId,
       generation = Number(event.params.generation)
     if (!Number.isSafeInteger(generation) || generation < 1) return
+    if (await isBoardMigrated(boardId)) return
     const rtdb = getDatabase(),
       firestore = getFirestore()
     const presenceRef = rtdb.ref(`presence/${boardId}/generations/${generation}`)
