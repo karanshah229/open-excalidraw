@@ -11,7 +11,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 0a | Bug-fix archaeology: catalogue every bug fix and the special handling it introduced, so the new core keeps the behaviour | done — [bug-ledger.md](bug-ledger.md): 94 fixes, 52-item contract |
 | 0b | Baseline measurements of the current approach (static + runtime), with a re-runnable harness | done — [baseline-metrics.md](baseline-metrics.md); re-run with `node scripts/measure/run.mjs --label <name> --ref <commit>` |
 | 0c | Fix critical security holes C1–C5 | done — `2a59f2b`, [security-fixes.md](security-fixes.md) (deploy order: hosting → functions → backfill → rules) |
-| 0d | CI and Windows-safe test runners | in progress |
+| 0d | CI and Windows-safe test runners | done — `f810f5d`, [ci-and-test-baseline.md](ci-and-test-baseline.md): 69/79 suites pass on unchanged code (7 fail, 3 flaky); CI workflow added (not yet run on GitHub) |
 | 1 | Split `BoardEditor` behind a board-session seam, then fix H1, H2, M1, M2 | done — `fc3513b`, BoardEditor 3,770 → 158 lines, [phase1-editor-split.md](phase1-editor-split.md) |
 | 2 | New core: scenes, history, collaboration (simple design) + migration | in progress — backend (`functions/src/v2`) and client (`features/board-core`) modules being built in isolation |
 | 3 | Delete old core, clean feature modules, compare metrics | not started |
@@ -49,3 +49,4 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 2026-11-22 | v2 client committed (`e135f98`): 33 unit + 8 emulator suites green against assembled v2 rules. v2 backend integration agent launched (merge rules, export functions, rollout gate, operator migration script) |
 | 2026-11-22 | Baseline measured on `aa5fa0b`: single edit = 22 callables, 26 new Firestore docs, 3.5 s to Synced; 5k-element save 18.8 s / 10.4 MB up. Found a live old-core bug: an anonymous guest's live view drops 1–2 owner elements until reload (4/5 runs) |
 | 2026-11-22 | Phase 1 committed (`fc3513b`): editor split + H1/H2/M1/M2 fixed with regression tests; browser smoke 10/10. v2 editor-wiring agent launched (flag `VITE_BOARD_CORE`) |
+| 2026-11-22 | v2 backend integration committed (`8d81e1c`): rules merged, v2 exported, rollout gate. CI/runners committed (`f810f5d`). Remaining: v2 editor wiring + E2E + v2 metrics, then Phase 3 |
