@@ -53,6 +53,8 @@ export interface V2SceneDeps {
 export interface V2SceneAdapterSeams {
   requestFrame?: (callback: () => void) => number
   cancelFrame?: (handle: number) => void
+  setTimer?: (callback: () => void, ms: number) => unknown
+  clearTimer?: (handle: unknown) => void
   now?: () => number
   nonce?: () => number
 }
@@ -101,9 +103,14 @@ function remoteAppState(appState: BoardScene['appState'] | undefined): Record<st
   return Object.keys(rest).length ? rest : null
 }
 
+/** Upper bound on the remote-apply guard when the tab runs no animation frames (hidden tab). */
+export const GUARD_FALLBACK_MS = 100
+
 export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDeps, seams: V2SceneAdapterSeams = {}) {
   const requestFrame = seams.requestFrame ?? ((callback: () => void) => requestAnimationFrame(callback))
   const cancelFrame = seams.cancelFrame ?? ((handle: number) => cancelAnimationFrame(handle))
+  const setTimer = seams.setTimer ?? ((callback: () => void, ms: number) => setTimeout(callback, ms))
+  const clearTimer = seams.clearTimer ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>))
   const now = seams.now ?? Date.now
   const nonce = seams.nonce ?? (() => Math.floor(Math.random() * 2 ** 31))
   /** The last scene this tab saw (rendered or applied): base for vanished-element tombstones. */
@@ -153,15 +160,30 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
     return session.saveLocal(scene, { reason })
   }
 
-  const endGuardNextFrame = () => {
+  let guardTimer: unknown = null
+  const cancelGuardEnd = () => {
     if (refs.remoteSceneApplyRafRef.current !== null) cancelFrame(refs.remoteSceneApplyRafRef.current)
-    refs.remoteSceneApplyRafRef.current = requestFrame(() => {
-      refs.remoteSceneApplyRafRef.current = null
+    refs.remoteSceneApplyRafRef.current = null
+    if (guardTimer !== null) clearTimer(guardTimer)
+    guardTimer = null
+  }
+
+  /**
+   * Ends the remote-apply guard on the next frame, or after GUARD_FALLBACK_MS if no frame comes:
+   * hidden tabs (another window, a minimised board an MCP agent edits) run no animation frames,
+   * and a guard left up would swallow every later edit.
+   */
+  const endGuardNextFrame = () => {
+    cancelGuardEnd()
+    const end = () => {
+      cancelGuardEnd()
       refs.applyingRemoteSceneRef.current = false
       // A user edit made inside the guard window was absorbed; the session
       // ignores this call when nothing changed (echo), so it is safe.
       save()
-    })
+    }
+    refs.remoteSceneApplyRafRef.current = requestFrame(end)
+    guardTimer = setTimer(end, GUARD_FALLBACK_MS)
   }
 
   /** Applies remote elements/files/appState with captureUpdate NEVER (B41). */
@@ -272,6 +294,7 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
       remember(elements)
       queued = []
       lastSeq = 0
+      cancelGuardEnd()
       refs.applyingRemoteSceneRef.current = false
     },
   }

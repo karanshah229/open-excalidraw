@@ -9,7 +9,10 @@ import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
 import { commitWholeScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
-import { createV2SceneAdapter } from '../../apps/whiteboard/src/features/editor/persistence/v2/scene-adapter'
+import {
+  GUARD_FALLBACK_MS,
+  createV2SceneAdapter,
+} from '../../apps/whiteboard/src/features/editor/persistence/v2/scene-adapter'
 import { MemoryCloudBackend, el, waitFor, sleep } from '../v2-client/fakes'
 import { fakeExcalidraw, manualFrames, refsFor } from './fake-excalidraw'
 
@@ -156,6 +159,23 @@ test('an edit made inside the remote-apply guard window is saved when the guard 
   assert.equal(ctx.session.status$.get().pending, true, 'the absorbed edit is picked up at the end of the guard')
   await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000)
   assert.ok((await headElements(ctx.cloud, ctx.boardId)).some((e) => e.id === 'mine'))
+  ctx.session.dispose()
+})
+
+test('a hidden tab (no animation frames) still ends the guard and saves the absorbed edit', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
+  ctx.excalidraw.setElements([...ctx.excalidraw.api.getSceneElementsIncludingDeleted(), el('mine')])
+  change(ctx) // swallowed by the guard; frames are never flushed, as in a background tab
+  assert.equal(ctx.refs.applyingRemoteSceneRef.current, true)
+  await waitFor(() => ctx.refs.applyingRemoteSceneRef.current === false, GUARD_FALLBACK_MS * 10, 'guard fallback')
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000, 'head commit')
+  assert.ok((await headElements(ctx.cloud, ctx.boardId)).some((e) => e.id === 'mine'))
+  ctx.excalidraw.setElements([...ctx.excalidraw.api.getSceneElementsIncludingDeleted(), el('later')])
+  change(ctx)
+  await waitFor(() => ctx.session.status$.get().pending === false, 2000, 'later edit saved')
+  assert.ok((await headElements(ctx.cloud, ctx.boardId)).some((e) => e.id === 'later'), 'later edits are not swallowed')
   ctx.session.dispose()
 })
 
