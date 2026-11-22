@@ -32,7 +32,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | v2 client | `v2-client.firebase.json` | 9600–9699 |
 | Phase 1 editor split | `phase1.firebase.json` | 9700–9799 |
 
-- **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). firebase-tools 15 needs **Java 21+**: set `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, put its `bin` first on PATH, and set `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<short dir>`.
+- **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). firebase-tools 15 needs **Java 21+**: set `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, put its `bin` first on PATH, **do not** set `JAVA_TOOL_OPTIONS` (it breaks the Storage emulator), and set `TMP`/`TEMP` to a short directory on D: such as `.system_generated\tmp` (the emulator's unix socket fails under `C:\Users\…\AppData\Local\Temp`).
 - **Chrome:** `C:\Program Files\Google\Chrome\Application\chrome.exe`, via `puppeteer-core`, headless.
 - **Never touch production** (`open-excalidraw-b2ab4`) or the dev project (`open-excalidraw-dev-2`). No deploys. Emulators use `demo-*` project IDs only.
 
@@ -43,3 +43,4 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 2026-11-22 | Branch created; codebase docs committed (`f569844`); `firebase-tools` added as a dev dependency |
 | 2026-11-22 | Phase 0 agents launched (ledger, baseline, security, CI). [ADR 008](../decisions/008-simple-board-core.md) drafted: the target design for scenes, history, collaboration and the `BoardSession` seam |
 | 2026-11-22 | Bug ledger + ADR 008 committed (`da85ed7`). Security fixes C1–C5 committed (`2a59f2b`). Phase 1 (editor split) and Phase 2 backend/client agents launched |
+| 2026-11-22 | v2 backend committed (`515f573`): checkpoint trigger, daily cleanup, lazy migration, rules fragments; 29 emulator tests + functions-emulator checks pass. Not yet exported or deployed. Integration TODO: export from `functions/src/index.ts`, merge rules fragments, add a rollout gate so legacy write callables refuse boards that already have a v2 head, operator script for `migrateAllBoardsToV2` |

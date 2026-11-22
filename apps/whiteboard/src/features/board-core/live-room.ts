@@ -1,0 +1,425 @@
+/**
+ * Lazy live collaboration for one board (ADR 008 §2.3).
+ *
+ * - Solo: only the session list `rooms/{id}/sessions` is subscribed (B56).
+ * - Collab (>= 2 sessions): element records and presence are subscribed and
+ *   written; torn down again when the list drops back to one.
+ * - Element writes are LWW transactions; remote records are deduplicated
+ *   against the rendered scene (B40) and handed to the session, which emits
+ *   them for a `captureUpdate: NEVER` apply (B41) that never saves (B34).
+ * - Presence: throttled cursor (~33 ms), cleared on blur / hidden / 8 s idle
+ *   (B47), republished on reconnect and when the tab becomes visible (B45),
+ *   no client-clock liveness pruning (B46), own session filtered out (B48).
+ * - `.info/connected`: the first `true` is not a reconnect (B61); later ones
+ *   re-join and tell the session to re-read the head from the server (B18, B60).
+ */
+import type { BoardRole, LiveRoom, Peer, RoomMode, Unsubscribe } from './board-session'
+import {
+  CURSOR_IDLE_MS,
+  PRESENCE_THROTTLE_MS,
+  MAX_ROOM_ELEMENT_DATA_CHARS,
+  type PresenceRecord,
+  type RoomElementRecord,
+  type RoomSessionRecord,
+  type SceneElement,
+} from './format'
+import { winsOver, type VersionIndex, type VersionStamp } from './merge'
+import { parseElementRecord, serializeElement, type RoomTransport } from './room-transport'
+import { ValueStore, backoffDelay, systemClock, type Clock, type TimerHandle } from './runtime'
+
+/** Focus / visibility signal. Default listens to window blur/focus and document visibility. */
+export interface ActivitySource {
+  subscribe(listener: (state: 'active' | 'inactive') => void): Unsubscribe
+}
+
+export function browserActivitySource(): ActivitySource {
+  return {
+    subscribe(listener) {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
+      const onBlur = () => listener('inactive')
+      const onFocus = () => listener('active')
+      const onVisibility = () => listener(document.visibilityState === 'hidden' ? 'inactive' : 'active')
+      window.addEventListener('blur', onBlur)
+      window.addEventListener('focus', onFocus)
+      document.addEventListener('visibilitychange', onVisibility)
+      return () => {
+        window.removeEventListener('blur', onBlur)
+        window.removeEventListener('focus', onFocus)
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    },
+  }
+}
+
+export interface RoomIdentity {
+  uid: string
+  name: string
+  color: string
+  avatarUrl?: string
+}
+
+export interface LiveRoomOptions<E extends SceneElement> {
+  transport: RoomTransport
+  identity: RoomIdentity
+  getRole: () => BoardRole
+  /** The rendered scene, for deduplication (B40). */
+  getElements: () => readonly E[]
+  /** Winning remote elements to apply with captureUpdate NEVER. */
+  onRemoteElements: (elements: E[]) => void
+  onModeChange?: (mode: RoomMode, previous: RoomMode) => void
+  /** `reconnect` is false for the first connection after load (B61). */
+  onConnectionChange?: (connected: boolean, reconnect: boolean) => void
+  clock?: Clock
+  activity?: ActivitySource
+  throttleMs?: number
+  idleMs?: number
+  maxRecordBytes?: number
+}
+
+export class LiveRoomController<E extends SceneElement = SceneElement> implements LiveRoom<E> {
+  readonly mode$ = new ValueStore<RoomMode>('off')
+  readonly peers$ = new ValueStore<Peer[]>([])
+  private readonly clock: Clock
+  private readonly transport: RoomTransport
+  private stopped = true
+  private unsubscribers: Unsubscribe[] = []
+  private collabUnsubscribers: Unsubscribe[] = []
+  private hasConnected = false
+  private connected = false
+  private joinAttempt = 0
+  private joinTimer: TimerHandle | null = null
+  private sessionsRetry = 0
+  /** Highest record stamp seen per element (room state). */
+  private readonly records = new Map<string, VersionStamp>()
+  /** Highest stamp this tab wrote per element. */
+  private readonly sent = new Map<string, VersionStamp>()
+  private incoming = new Map<string, E>()
+  private incomingScheduled = false
+  // presence
+  private cursor: { x: number; y: number } | null = null
+  private selectedIds: readonly string[] = []
+  private presenceTimer: TimerHandle | null = null
+  private idleTimer: TimerHandle | null = null
+  private lastPresenceAt = 0
+  private presenceArmed = false
+
+  constructor(private readonly options: LiveRoomOptions<E>) {
+    this.clock = options.clock ?? systemClock
+    this.transport = options.transport
+  }
+
+  get sessionId(): string {
+    return this.transport.sessionId
+  }
+
+  // ---- lifecycle ----
+
+  start(): void {
+    if (!this.stopped) return
+    this.stopped = false
+    this.mode$.set('solo')
+    this.unsubscribers.push(this.transport.watchConnected((connected) => this.handleConnected(connected)))
+    this.watchSessions()
+    void this.join()
+    const activity = this.options.activity ?? browserActivitySource()
+    this.unsubscribers.push(
+      activity.subscribe((state) => {
+        if (state === 'inactive') this.clearCursor()
+        else if (this.mode$.get() === 'collab') this.schedulePresence(true) // B45: republish on return
+      }),
+    )
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return
+    this.stopped = true
+    this.leaveCollab()
+    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
+    if (this.joinTimer != null) this.clock.clearTimeout(this.joinTimer)
+    this.mode$.set('off')
+    await this.transport.leaveSession().catch(() => {})
+  }
+
+  /** One-time read of room records (no listener) so live edits newer than the head survive (B21). */
+  async recoverRecords(): Promise<E[]> {
+    const records = await this.transport.readElementsOnce()
+    const elements: E[] = []
+    for (const [id, record] of Object.entries(records)) {
+      const element = parseElementRecord<E>(id, record)
+      if (!element) continue
+      this.noteRecord(id, record)
+      elements.push(element)
+    }
+    return elements
+  }
+
+  private async join(): Promise<void> {
+    if (this.stopped) return
+    const uid = this.transport.uid() ?? this.options.identity.uid
+    const record: RoomSessionRecord = { uid, joinedAt: this.clock.now() }
+    try {
+      await this.transport.joinSession(record)
+      this.joinAttempt = 0
+    } catch (error) {
+      // Access-mirror lag right after create/share: retry with bounded backoff (B52).
+      console.warn('[board-core] room session publish failed; retrying', error)
+      const delay = backoffDelay(this.joinAttempt++, 250, 5000, this.clock.random)
+      this.joinTimer = this.clock.setTimeout(() => void this.join(), delay)
+    }
+  }
+
+  private watchSessions(): void {
+    const unsubscribe = this.transport.watchSessions(
+      (sessions) => {
+        this.sessionsRetry = 0
+        this.applySessionCount(Object.keys(sessions).length)
+      },
+      (error) => {
+        // A denied listener is cancelled for good: re-attach with backoff (B52).
+        console.warn('[board-core] room session listener failed; re-attaching', error)
+        const index = this.unsubscribers.indexOf(unsubscribe)
+        if (index >= 0) this.unsubscribers.splice(index, 1)
+        const delay = backoffDelay(this.sessionsRetry++, 250, 5000, this.clock.random)
+        this.clock.setTimeout(() => {
+          if (!this.stopped) this.watchSessions()
+        }, delay)
+      },
+    )
+    this.unsubscribers.push(unsubscribe)
+  }
+
+  private applySessionCount(count: number): void {
+    if (this.stopped) return
+    const previous = this.mode$.get()
+    const next: RoomMode = count >= 2 ? 'collab' : 'solo'
+    if (next === previous) return
+    if (next === 'collab') this.enterCollab()
+    else this.leaveCollab()
+    this.mode$.set(next)
+    this.options.onModeChange?.(next, previous)
+  }
+
+  private enterCollab(): void {
+    this.presenceArmed = false
+    this.collabUnsubscribers.push(
+      this.transport.watchElements(
+        (id, record) => this.receiveRecord(id, record),
+        (error) => console.warn('[board-core] element listener failed', error),
+      ),
+      this.transport.watchPresence(
+        (records) => this.receivePresence(records),
+        (error) => console.warn('[board-core] presence listener failed', error),
+      ),
+    )
+    this.schedulePresence(true)
+  }
+
+  private leaveCollab(): void {
+    for (const unsubscribe of this.collabUnsubscribers.splice(0)) unsubscribe()
+    if (this.presenceTimer != null) this.clock.clearTimeout(this.presenceTimer)
+    if (this.idleTimer != null) this.clock.clearTimeout(this.idleTimer)
+    this.presenceTimer = null
+    this.idleTimer = null
+    this.peers$.set([])
+    if (this.presenceArmed || this.mode$.get() === 'collab') void this.transport.removePresence().catch(() => {})
+    this.presenceArmed = false
+  }
+
+  private handleConnected(connected: boolean): void {
+    if (this.stopped) return
+    if (connected) {
+      const reconnect = this.hasConnected && !this.connected
+      this.hasConnected = true
+      this.connected = true
+      if (reconnect) {
+        // onDisconnect fired server-side: publish our session (and presence) again.
+        void this.join()
+        this.presenceArmed = false
+        if (this.mode$.get() === 'collab') this.schedulePresence(true)
+      }
+      this.options.onConnectionChange?.(true, reconnect)
+    } else if (this.connected) {
+      this.connected = false
+      this.options.onConnectionChange?.(false, false)
+    }
+  }
+
+  // ---- elements ----
+
+  /** Sends changed elements to peers (collab only). Returns the elements written. */
+  broadcast(elements: readonly E[]): void {
+    if (this.mode$.get() !== 'collab' || this.options.getRole() === 'viewer') return
+    for (const element of elements) this.writeIfNewer(element)
+  }
+
+  /** Writes elements on entering collab or reconnecting so peers converge (B43, B57). */
+  seed(elements: readonly E[]): void {
+    this.broadcast(elements)
+  }
+
+  private writeIfNewer(element: E): void {
+    const sent = this.sent.get(element.id)
+    if (sent && !winsOver(element, sent)) return
+    const record = this.records.get(element.id)
+    if (record && !winsOver(element, record)) return
+    const data = serializeElement(element)
+    if (data.length > (this.options.maxRecordBytes ?? MAX_ROOM_ELEMENT_DATA_CHARS)) {
+      // B54: peers get it from the next persisted head (they watch the head).
+      console.warn(
+        `[board-core] element ${element.id} exceeds the live record limit; it reaches peers on the next save`,
+      )
+      return
+    }
+    const stamp = { version: element.version, versionNonce: element.versionNonce }
+    this.sent.set(element.id, stamp)
+    const payload: RoomElementRecord = {
+      ...stamp,
+      data,
+      updatedBy: this.transport.uid() ?? this.options.identity.uid,
+      updatedAt: this.clock.now(),
+    }
+    this.transport.writeElement(element.id, payload).then(
+      (committed) => {
+        if (committed) this.noteStamp(element.id, stamp)
+      },
+      (error) => {
+        if (this.sent.get(element.id) === stamp) this.sent.delete(element.id)
+        console.warn(`[board-core] element ${element.id} write failed`, error)
+      },
+    )
+  }
+
+  private noteRecord(id: string, record: RoomElementRecord): void {
+    this.noteStamp(id, { version: Number(record.version), versionNonce: Number(record.versionNonce) })
+  }
+
+  private noteStamp(id: string, stamp: VersionStamp): void {
+    if (winsOver(stamp, this.records.get(id))) this.records.set(id, stamp)
+  }
+
+  private receiveRecord(id: string, record: RoomElementRecord): void {
+    const element = parseElementRecord<E>(id, record)
+    if (!element) return // partial or corrupt: never materialise (B44)
+    this.noteRecord(id, record)
+    const queued = this.incoming.get(id)
+    if (!queued || winsOver(element, queued)) this.incoming.set(id, element)
+    if (this.incomingScheduled) return
+    this.incomingScheduled = true
+    queueMicrotask(() => this.drainIncoming())
+  }
+
+  private drainIncoming(): void {
+    this.incomingScheduled = false
+    if (this.stopped) return
+    const batch = Array.from(this.incoming.values())
+    this.incoming.clear()
+    const rendered = new Map(this.options.getElements().map((element) => [element.id, element]))
+    const winners: E[] = []
+    for (const element of batch) {
+      const current = rendered.get(element.id)
+      if (winsOver(element, current)) winners.push(element)
+      else if (current && winsOver(current, element) && this.sent.has(element.id)) {
+        // Our newer copy lost a race in the room: re-assert it (B42).
+        this.sent.delete(element.id)
+        this.writeIfNewer(current)
+      }
+    }
+    if (winners.length) this.options.onRemoteElements(winners)
+  }
+
+  /**
+   * Removes room records that the persisted head already covers (ADR §2.3 room
+   * cleanup). Each removal is a version-checked transaction (B22).
+   */
+  async cleanupPersisted(persisted: VersionIndex): Promise<void> {
+    const removals: Promise<unknown>[] = []
+    for (const [id, stamp] of this.records) {
+      const head = persisted.get(id)
+      if (!head || winsOver(stamp, head)) continue
+      removals.push(
+        this.transport.removeElementIfPersisted(id, head).then((removed) => {
+          if (removed) this.records.delete(id)
+        }),
+      )
+    }
+    await Promise.allSettled(removals)
+  }
+
+  /** Record stamps currently known in the room (for persistence decisions). */
+  roomStamps(): ReadonlyMap<string, VersionStamp> {
+    return this.records
+  }
+
+  // ---- presence ----
+
+  setCursor(cursor: { x: number; y: number } | null, selectedIds?: readonly string[]): void {
+    this.cursor = cursor
+    if (selectedIds) this.selectedIds = selectedIds
+    if (this.idleTimer != null) this.clock.clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (cursor) this.idleTimer = this.clock.setTimeout(() => this.clearCursor(), this.options.idleMs ?? CURSOR_IDLE_MS)
+    this.schedulePresence(false)
+  }
+
+  private clearCursor(): void {
+    if (this.idleTimer != null) this.clock.clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.cursor === null) return
+    this.cursor = null
+    this.schedulePresence(true)
+  }
+
+  private schedulePresence(immediate: boolean): void {
+    if (this.mode$.get() !== 'collab' && !immediate) return
+    if (this.presenceTimer != null) return
+    const throttle = this.options.throttleMs ?? PRESENCE_THROTTLE_MS
+    const wait = immediate ? 0 : Math.max(0, this.lastPresenceAt + throttle - this.clock.now())
+    this.presenceTimer = this.clock.setTimeout(() => {
+      this.presenceTimer = null
+      void this.publishPresence()
+    }, wait)
+  }
+
+  private async publishPresence(): Promise<void> {
+    if (this.stopped || this.mode$.get() !== 'collab') return
+    this.lastPresenceAt = this.clock.now()
+    const { identity } = this.options
+    const record: PresenceRecord = {
+      uid: this.transport.uid() ?? identity.uid,
+      name: identity.name,
+      color: identity.color,
+      avatarUrl: identity.avatarUrl,
+      cursor: this.cursor,
+      selectedIds: Object.fromEntries(this.selectedIds.map((id) => [id, true as const])),
+      role: this.options.getRole(),
+      lastSeen: this.clock.now(),
+    }
+    const arm = !this.presenceArmed
+    this.presenceArmed = true
+    try {
+      await this.transport.publishPresence(record, { arm })
+    } catch (error) {
+      this.presenceArmed = false
+      console.warn('[board-core] presence publish failed', error)
+    }
+  }
+
+  private receivePresence(records: Record<string, PresenceRecord>): void {
+    const peers: Peer[] = []
+    for (const [sessionId, record] of Object.entries(records)) {
+      if (sessionId === this.transport.sessionId || !record) continue // B48
+      peers.push({
+        sessionId,
+        uid: record.uid,
+        name: record.name,
+        color: record.color,
+        avatarUrl: record.avatarUrl,
+        cursor: record.cursor ?? null,
+        selectedIds: Object.keys(record.selectedIds ?? {}),
+        role: record.role,
+      })
+    }
+    peers.sort((a, b) => a.sessionId.localeCompare(b.sessionId))
+    this.peers$.set(peers)
+  }
+}

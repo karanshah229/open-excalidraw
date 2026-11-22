@@ -1,0 +1,266 @@
+// Unit tests: CloudSceneStore save guards, CAS conflicts, retries and files (in-memory backend).
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CloudSceneStore } from '../../apps/whiteboard/src/features/board-core/cloud-scene-store'
+import { DAY_MS, decodeSceneObject, fileObjectPath } from '../../apps/whiteboard/src/features/board-core/format'
+import { ManualConnectivity, systemClock } from '../../apps/whiteboard/src/features/board-core/runtime'
+import type { BoardScene } from '../../apps/whiteboard/src/features/board-core/board-session'
+import { MemoryCloudBackend, el, sleep, waitFor, type El } from './fakes'
+
+const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
+const scene = (elements: El[], extra: Partial<BoardScene<El>> = {}): BoardScene<El> => ({
+  elements,
+  appState: {},
+  files: {},
+  ...extra,
+})
+let board = 0
+const newBoard = () => `board-${++board}`
+
+async function headScene(backend: MemoryCloudBackend, boardId: string) {
+  const head = backend.heads.get(boardId)!
+  return decodeSceneObject(backend.objects.get(head.objectPath)!)
+}
+
+test('opening a board writes nothing (B02)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  await sleep(60)
+  assert.equal(backend.calls.commit, 0)
+  assert.equal(backend.calls.put, 0)
+  assert.equal(store.state$.get().phase, 'idle')
+  store.dispose()
+})
+
+test('debounced and single-flight: many edits → one commit; first write binds owner (B06, B20)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  for (let v = 1; v <= 5; v++) store.enqueue(scene([el('a', v, v)]))
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle' && backend.heads.has(id))
+  assert.equal(backend.calls.commit, 1)
+  assert.equal(backend.heads.get(id)!.revision, 1)
+  assert.equal(backend.heads.get(id)!.ownerId, 'user-a')
+  assert.equal((await headScene(backend, id)).elements[0].version, 5)
+  store.dispose()
+})
+
+test('an older acknowledgement never clears a newer pending edit (B07)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  let release!: () => void
+  backend.commitGate = new Promise((resolve) => (release = resolve))
+  const first = store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await waitFor(() => backend.calls.commit === 1)
+  store.enqueue(scene([el('a', 2, 1)])) // edit while the first save is in flight
+  backend.commitGate = null
+  release()
+  await first
+  assert.equal(store.hasPending, true, 'newer edit still pending after the older ack')
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle')
+  assert.equal(backend.heads.get(id)!.revision, 2)
+  assert.equal((await headScene(backend, id)).elements[0].version, 2)
+  store.dispose()
+})
+
+test('concurrent writers converge via CAS conflict → merge → retry; failed uploads deleted (B16)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  await Promise.all([
+    a.enqueue(scene([el('from-a', 1, 1), el('shared', 2, 50)]), { immediate: true }),
+    b.enqueue(scene([el('from-b', 1, 1), el('shared', 2, 10)]), { immediate: true }),
+  ])
+  const final = await headScene(backend, id)
+  assert.deepEqual(final.elements.map((e) => e.id).sort(), ['from-a', 'from-b', 'shared'])
+  assert.equal(final.elements.find((e) => e.id === 'shared')!.versionNonce, 10, 'tie → lower nonce')
+  assert.equal(backend.heads.get(id)!.revision, 2)
+  assert.ok(backend.calls.delete >= 1, 'conflicting upload deleted')
+  assert.equal(backend.sceneObjectCount(id), 2, 'no orphan objects (revision 1 and 2 only)')
+  a.dispose()
+  b.dispose()
+})
+
+test('a lost commit reply neither loses nor duplicates content (B17)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  backend.loseReplies = 1
+  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'converged')
+  assert.equal(backend.heads.get(id)!.revision, 1, 'no duplicate revision')
+  assert.equal(backend.objects.has(backend.heads.get(id)!.objectPath), true, 'committed object kept')
+  assert.equal((await headScene(backend, id)).elements.length, 1)
+  store.dispose()
+})
+
+test('offline: status offline with retry, edits kept, saved once online (B12)', async () => {
+  const backend = new MemoryCloudBackend()
+  const connectivity = new ManualConnectivity(true)
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, connectivity, ...fast })
+  await store.load()
+  backend.offline = true
+  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await waitFor(() => store.state$.get().phase === 'offline')
+  assert.ok(store.state$.get().retryAt! > Date.now() - 10)
+  assert.equal(store.state$.get().pending, true)
+  backend.offline = false
+  await waitFor(() => backend.heads.has(id) && !store.hasPending, 3000, 'retry succeeded')
+  store.dispose()
+})
+
+test('permission denied is terminal until resume (B79)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  backend.deny = true
+  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await waitFor(() => store.state$.get().phase === 'blocked')
+  const commits = backend.calls.commit
+  await sleep(120)
+  assert.equal(backend.calls.commit, commits, 'no retry loop on denial')
+  backend.deny = false
+  store.resume()
+  await waitFor(() => backend.heads.has(id) && !store.hasPending)
+  store.dispose()
+})
+
+test('never saves without a downloaded base; a placeholder never overwrites the cloud (B10)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const seed = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await seed.load()
+  await seed.enqueue(scene([el('real-1', 1, 1), el('real-2', 1, 1)]), { immediate: true })
+  seed.dispose()
+
+  backend.offline = true
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await assert.rejects(store.load())
+  assert.equal(store.state$.get().hasBase, false)
+  store.enqueue(scene([el('offline-new', 1, 1)]), { immediate: true })
+  await waitFor(() => store.state$.get().phase === 'offline')
+  assert.equal(backend.heads.get(id)!.revision, 1)
+  backend.offline = false
+  await waitFor(() => backend.heads.get(id)!.revision === 2 && !store.hasPending)
+  const ids = (await headScene(backend, id)).elements.map((e) => e.id).sort()
+  assert.deepEqual(ids, ['offline-new', 'real-1', 'real-2'], 'cloud elements preserved')
+  store.dispose()
+})
+
+test('adopting a newer head keeps pending local edits and merges them (B09, B19)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const remotes: string[][] = []
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 200 })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  const aWithRemote = new CloudSceneStore<El>({
+    boardId: id,
+    backend,
+    ...fast,
+    debounceMs: 200,
+    onRemoteHead: ({ scene: s }) => remotes.push(s.elements.map((e) => e.id)),
+  })
+  await aWithRemote.load()
+  aWithRemote.enqueue(scene([el('local', 1, 1)])) // pending (debounced 200 ms)
+  await b.enqueue(scene([el('remote', 1, 1)]), { immediate: true })
+  aWithRemote.notifyHead(backend.heads.get(id)!)
+  await waitFor(() => remotes.length === 1)
+  assert.deepEqual(remotes[0], ['remote'])
+  assert.equal(aWithRemote.hasPending, true, 'pending edit kept')
+  await waitFor(() => !aWithRemote.hasPending && backend.heads.get(id)!.revision === 2)
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['local', 'remote'])
+  for (const s of [a, b, aWithRemote]) s.dispose()
+})
+
+test('tombstones older than the horizon are dropped at save time; no endless save loop (B17, B25)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  const old = el('old', 5, 1, { isDeleted: true, updated: Date.now() - 31 * DAY_MS })
+  await store.enqueue(scene([el('a', 1, 1), old]), { immediate: true })
+  assert.deepEqual(
+    (await headScene(backend, id)).elements.map((e) => e.id),
+    ['a'],
+  )
+  // Saving the same local scene again (it still holds the old tombstone) is a no-op.
+  await store.enqueue(scene([el('a', 1, 1), old]), { immediate: true })
+  assert.equal(backend.heads.get(id)!.revision, 1)
+  store.dispose()
+})
+
+test('image files upload once, metadata only in the object, bytes hydrated on load (B82, B83, B85)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const dataURL = 'data:image/png;base64,AAECAwQ='
+  const file = { id: 'f1', mimeType: 'image/png', dataURL, created: 1 }
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  await store.enqueue(scene([el('img', 1, 1, { fileId: 'f1' })], { files: { f1: file } }), { immediate: true })
+  assert.ok(backend.objects.has(fileObjectPath(id, 'f1')))
+  const object = await headScene(backend, id)
+  assert.deepEqual(object.fileIds, ['f1'])
+  assert.equal('dataURL' in object.files.f1, false)
+  const putsBefore = backend.calls.put
+  await store.enqueue(scene([el('img', 2, 1, { fileId: 'f1', x: 50 })], { files: { f1: file } }), { immediate: true })
+  assert.equal(backend.calls.put - putsBefore, 1, 'moving an image uploads only the scene object')
+  // Deleted image element keeps its file for undo
+  await store.enqueue(scene([el('img', 3, 1, { fileId: 'f1', isDeleted: true })], { files: { f1: file } }), {
+    immediate: true,
+  })
+  assert.deepEqual((await headScene(backend, id)).fileIds, ['f1'])
+  store.dispose()
+
+  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const loaded = await reader.load()
+  assert.equal(loaded.scene.files.f1.dataURL, dataURL)
+  const gets = backend.calls.get
+  const knownReader = new CloudSceneStore<El>({ boardId: id, backend, ...fast, knownFiles: () => ({ f1: file }) })
+  await knownReader.load()
+  assert.equal(backend.calls.get - gets, 1, 'known bytes reused: only the scene object downloaded')
+  reader.dispose()
+  knownReader.dispose()
+})
+
+test('an image swept during a long offline stretch is re-uploaded before the head commit (orphan grace)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  let offset = 0
+  const clock = { ...systemClock, now: () => Date.now() + offset }
+  const store = new CloudSceneStore<El>({ boardId: id, backend, clock, ...fast })
+  await store.load()
+  const file = { id: 'f9', mimeType: 'image/png', dataURL: 'data:image/png;base64,AAEC', created: 1 }
+  backend.failCommits = 1
+  store.enqueue(scene([el('img', 1, 1, { fileId: 'f9' })], { files: { f9: file } }), { immediate: true })
+  await waitFor(() => store.state$.get().phase === 'offline', 3000, 'first commit failed')
+  assert.ok(backend.objects.has(fileObjectPath(id, 'f9')), 'image uploaded before the failed commit')
+  backend.objects.delete(fileObjectPath(id, 'f9')) // swept as an orphan
+  offset = 13 * 60 * 60 * 1000
+  await store.flush()
+  await waitFor(() => !store.hasPending && backend.heads.has(id), 3000, 'saved')
+  assert.ok(backend.objects.has(fileObjectPath(id, 'f9')), 'image re-uploaded')
+  store.dispose()
+})
+
+test('a save captured for one user is never written under another (B08)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  backend.currentUid = 'user-b'
+  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await sleep(80)
+  assert.equal(backend.heads.has(id), false)
+  store.dispose()
+})

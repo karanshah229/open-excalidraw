@@ -1,0 +1,21 @@
+{
+  "firestore": {
+    "rules": ".system_generated/v2-client/rules/firestore.rules"
+  },
+  "database": {
+    "rules": ".system_generated/v2-client/rules/database.rules.json"
+  },
+  "storage": {
+    "rules": ".system_generated/v2-client/rules/storage.rules"
+  },
+  "emulators": {
+    "hub": { "host": "127.0.0.1", "port": 9600 },
+    "logging": { "host": "127.0.0.1", "port": 9601 },
+    "auth": { "host": "127.0.0.1", "port": 9610 },
+    "firestore": { "host": "127.0.0.1", "port": 9620, "websocketPort": 9621 },
+    "database": { "host": "127.0.0.1", "port": 9630 },
+    "storage": { "host": "127.0.0.1", "port": 9640 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

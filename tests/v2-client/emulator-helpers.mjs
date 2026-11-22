@@ -1,0 +1,156 @@
+// Shared helpers for the v2 client emulator suites (run under tsx inside `firebase emulators:exec`).
+import { connectEmulatorServices } from '../../apps/whiteboard/src/features/board-core/services.ts'
+import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session.ts'
+import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime.ts'
+import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store.ts'
+
+export const PROJECT_ID = 'demo-v2-client'
+export const PORTS = { auth: 9610, firestore: 9620, database: 9630, storage: 9640 }
+const HOST = '127.0.0.1'
+const ADMIN = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }
+
+let appCounter = 0
+
+/** A signed-in (anonymous) client with its own Firebase app instance. */
+export async function client(label = 'client') {
+  const services = connectEmulatorServices({
+    projectId: PROJECT_ID,
+    host: HOST,
+    ports: PORTS,
+    appName: `${label}-${++appCounter}`,
+  })
+  const uid = await services.signIn()
+  return { ...services, uid, label }
+}
+
+export const newBoardId = () => `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+export const newProjectId = () => `p${Math.random().toString(36).slice(2, 10)}`
+
+function toFirestoreValue(value) {
+  if (value === null || value === undefined) return { nullValue: null }
+  if (typeof value === 'boolean') return { booleanValue: value }
+  if (typeof value === 'number')
+    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }
+  if (typeof value === 'string') return { stringValue: value }
+  if (value instanceof Date) return { timestampValue: value.toISOString() }
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(toFirestoreValue) } }
+  return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toFirestoreValue(v)])) } }
+}
+
+/** Writes a Firestore document bypassing rules (emulator admin token). */
+export async function adminSetDoc(path, data) {
+  const url = `http://${HOST}:${PORTS.firestore}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: ADMIN,
+    body: JSON.stringify({
+      fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFirestoreValue(v)])),
+    }),
+  })
+  if (!response.ok) throw new Error(`adminSetDoc ${path}: ${response.status} ${await response.text()}`)
+}
+
+/** Writes an RTDB value bypassing rules. */
+export async function adminSetRtdb(path, value) {
+  const url = `http://${HOST}:${PORTS.database}/${path}.json?ns=${PROJECT_ID}-default-rtdb`
+  const response = await fetch(url, { method: 'PUT', headers: ADMIN, body: JSON.stringify(value) })
+  if (!response.ok) throw new Error(`adminSetRtdb ${path}: ${response.status} ${await response.text()}`)
+}
+
+export async function adminGetRtdb(path) {
+  const url = `http://${HOST}:${PORTS.database}/${path}.json?ns=${PROJECT_ID}-default-rtdb`
+  const response = await fetch(url, { headers: ADMIN })
+  return response.json()
+}
+
+/**
+ * Seeds the workspace metadata the v2 rules check: the owner's project and
+ * active board docs, and (for shared boards) the share policy plus its RTDB
+ * access mirror.
+ */
+export async function seedBoard({ ownerId, boardId, projectId, share = null }) {
+  await adminSetDoc(`users/${ownerId}/projects/${projectId}`, { ownerId, name: 'Project' })
+  await adminSetDoc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`, {
+    active: true,
+    name: 'Board',
+    projectId,
+  })
+  await adminSetRtdb(`boardAccess/${boardId}`, {
+    ownerId,
+    ownerActive: true,
+    projectId,
+    blocked: false,
+    publicRead: Boolean(share),
+    publicWrite: share === 'editor',
+    inheritProjectAccess: false,
+  })
+  if (share)
+    await adminSetDoc(`boardShares/${boardId}`, {
+      ownerId,
+      projectId,
+      generalAccess: 'anyone_with_link',
+      generalRole: share,
+      inheritProjectAccess: false,
+    })
+}
+
+export function session(
+  c,
+  boardId,
+  { projectId, ownerId, role = 'owner', room = false, local, connectivity, getRenderedElements } = {},
+) {
+  const remotes = []
+  const options = {
+    boardId,
+    mode: 'cloud',
+    role,
+    identity: { uid: c.uid, name: c.label, color: '#123456' },
+    ownerUid: c.uid,
+    boardOwnerId: ownerId,
+    projectId,
+    local: local ?? new MemoryKeyValueBackend(),
+    cloud: c.cloud,
+    room: room ? c.createRoom(boardId) : null,
+    connectivity: connectivity ?? new ManualConnectivity(true),
+    activity: { subscribe: () => () => {} },
+    getRenderedElements,
+    cloudOptions: { debounceMs: 30, conflictBaseMs: 20, retryBaseMs: 200, retryMaxMs: 1000 },
+    peerFallbackMs: 400,
+    peerJitterMs: 100,
+  }
+  const s = createV2BoardSession(options)
+  s.remote$.subscribe((update) => update && remotes.push(update))
+  return { session: s, remotes, transport: options.room, options }
+}
+
+export function el(id, version = 1, versionNonce = 1, extra = {}) {
+  return {
+    id,
+    type: 'rectangle',
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    version,
+    versionNonce,
+    isDeleted: false,
+    updated: Date.now(),
+    ...extra,
+  }
+}
+
+export const scene = (elements, extra = {}) => ({ elements, appState: {}, files: {}, ...extra })
+
+export async function waitFor(condition, timeoutMs = 10000, label = 'condition') {
+  const start = Date.now()
+  for (;;) {
+    if (await condition()) return
+    if (Date.now() - start > timeoutMs) throw new Error(`Timed out after ${timeoutMs} ms waiting for ${label}`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+export const settled = (s) => {
+  const status = s.status$.get()
+  return status.kind === 'synced' && !status.pending
+}
