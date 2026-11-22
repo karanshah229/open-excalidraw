@@ -4,7 +4,13 @@ import { getSlides, slideMetadata } from '../slides/slide-model'
 import { createSlidePreviewCache } from '../slides/slide-preview-cache'
 import { queuedSlideRender, slideRenderKey } from '../slides/slide-renderer'
 import { callNote, noteKey, readNoteDraft, replaceNoteDraft, type NoteDraft } from '../slides/notes-store'
-import { sharingService, policyRole, strongestRole, type BoardShareConfig } from '../sharing/sharing-service'
+import {
+  sharingService,
+  policyRole,
+  readSharePolicy,
+  strongestRole,
+  type BoardShareConfig,
+} from '../sharing/sharing-service'
 import { projectService, type ProjectPolicy } from '../sharing/project-service'
 import { getFirebaseAuth, getFirestoreDb, isFirebaseConfigured } from '../../lib/firebase'
 import { ensureAuthenticatedUser } from '../collaboration/anonymous-user'
@@ -71,10 +77,11 @@ function patchPolicy<T extends ProjectPolicy>(current: T, operation: Record<stri
 async function projectInfo(projectId: string) {
   const db = getFirestoreDb()
   if (!db) throw new Error('Project sharing requires cloud access.')
-  const snapshot = await getDoc(doc(db, 'projectShares', projectId))
+  // Non-owners get a view without other people's emails (see readSharePolicy).
+  const stored = await readSharePolicy('project', projectId)
   const user = getFirebaseAuth()?.currentUser
   let policy: ProjectPolicy & { ownerId: string; name?: string }
-  if (snapshot.exists()) policy = snapshot.data() as typeof policy
+  if (stored) policy = stored as typeof policy
   else {
     if (!user) throw new Error('Project sharing policy not found.')
     const owned = await getDoc(doc(db, 'users', user.uid, 'projects', projectId))
@@ -154,8 +161,8 @@ export function createSlideDataHandler() {
         let projectPolicy = current.projectPolicy
         const db = getFirestoreDb()
         if (current.projectId && db) {
-          const parent = await getDoc(doc(db, 'projectShares', current.projectId)).catch(() => null)
-          projectPolicy = parent?.exists() ? (parent.data() as ProjectPolicy & { ownerId?: string }) : undefined
+          const parent = await readSharePolicy('project', current.projectId).catch(() => null)
+          projectPolicy = parent ? (parent as ProjectPolicy & { ownerId?: string }) : undefined
         }
         const projectRole = current.inheritProjectAccess !== false ? policyRole(projectPolicy) : null
         return {

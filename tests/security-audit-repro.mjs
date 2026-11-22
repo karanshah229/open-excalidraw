@@ -1,5 +1,6 @@
 // Vulnerability reproductions for the October 2026 audit. Local emulators only.
 // These assert the vulnerable behavior; invert expectations when fixing each issue.
+// Inverted for the C2 fix (share-policy email leak); other findings are unchanged.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const webRequire = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
@@ -64,18 +65,25 @@ async function run() {
     invitedEmails: [email], collaborators: { [email]: { role: 'editor' } },
   }))
   const noAuth = client('no-auth')
-  const discovered = await getDocs(query(collection(noAuth.db, 'boardShares'), where('generalAccess', '==', 'anyone_with_link')))
-  assert.ok(discovered.docs.some((d) => d.id === 'link-view'))
-  assert.ok(discovered.docs.some((d) => d.id === 'link-edit'))
-  assert.equal(discovered.docs[0].data().ownerEmail, 'owner@example.test')
-  console.log('CONFIRMED: unauthenticated query enumerates link boards and owner email')
+  // C2 fixed: policies (owner/invitee emails) are owner-only; link visitors read PII-free boardShareViews.
+  await assert.rejects(
+    getDocs(query(collection(noAuth.db, 'boardShares'), where('generalAccess', '==', 'anyone_with_link'))),
+    /permission|insufficient/i,
+  )
+  await assert.rejects(getDoc(doc(noAuth.db, 'boardShares/link-view')), /permission|insufficient/i)
+  await handlers.syncBoardShareView.run({ params: { boardId: 'link-view' } })
+  const linkView = await getDoc(doc(noAuth.db, 'boardShareViews/link-view'))
+  assert.equal(linkView.data().generalAccess, 'anyone_with_link')
+  assert.doesNotMatch(JSON.stringify(linkView.data()), /@/)
+  console.log('FIXED: link boards cannot be enumerated and their readable view carries no owner email')
   await updateDoc(doc(noAuth.db, 'boardShares/link-edit'), { boardName: 'Unauthenticated overwrite' })
   console.log('CONFIRMED: unauthenticated caller writes public-editor Firestore document')
   await assert.rejects(getDoc(doc(outsider.db, 'boardShares/private')), /permission|insufficient/i)
   await assert.rejects(updateDoc(doc(anonymous.db, 'boardShares/link-view'), { boardName: 'denied' }), /permission|insufficient/i)
   await assert.rejects(updateDoc(doc(anonymous.db, 'boardShares/link-edit'), { ownerId: guest.uid }), /permission|insufficient/i)
   console.log('CONTROL: restricted reads, viewer scene writes, and non-owner ACL changes denied')
-  await getDoc(doc(fakeInvitee.db, 'boardShares/invited'))
+  // C2 fixed: even a matching invitee can no longer read the policy (and its email list) directly.
+  await assert.rejects(getDoc(doc(fakeInvitee.db, 'boardShares/invited')), /permission|insufficient/i)
   await updateDoc(doc(fakeInvitee.db, 'boardShares/invited'), { boardName: 'Unverified invitee write' })
   console.log('CONFIRMED: unverified email identity reads and edits restricted invited board (provider-dependent)')
   const otherEmail = 'remaining@example.test'

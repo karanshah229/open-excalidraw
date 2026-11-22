@@ -17,6 +17,7 @@ import {
 import { useTheme } from '../../lib/theme-context'
 import { useUser } from '../../lib/user-context'
 import { useMcpStatus } from './use-mcp-status'
+import { redactBridgeUrl } from '../mcp-bridge/bridge-protocol'
 
 type SettingsTab = 'preferences' | 'mcp' | 'account'
 
@@ -264,7 +265,7 @@ export function SettingsPage() {
                   <div className="mcp-details-grid">
                     <div className="mcp-detail-item">
                       <span className="mcp-detail-label">Bridge WebSocket URL</span>
-                      <code className="mcp-detail-code">{mcp.bridgeUrl}</code>
+                      <code className="mcp-detail-code">{redactBridgeUrl(mcp.bridgeUrl)}</code>
                     </div>
 
                     <div className="mcp-detail-item">

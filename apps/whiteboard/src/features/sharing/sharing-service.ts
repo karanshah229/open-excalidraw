@@ -1,5 +1,5 @@
 import { doc, getDoc, onSnapshot } from 'firebase/firestore'
-import { onDisconnect, onValue, ref, remove, set } from 'firebase/database'
+import { onDisconnect, onValue, ref, remove, serverTimestamp, set, type Database } from 'firebase/database'
 import { projectService, type ProjectPolicy } from './project-service'
 import { getFirebaseAuth, getFirebaseRtdb, getFirestoreDb } from '../../lib/firebase'
 import { restoreSceneAssets, storeSceneAssets } from '../assets/scene-assets'
@@ -103,6 +103,64 @@ async function getDocWithTimeout<T>(docRef: any, timeoutMs = 3000): Promise<T> {
   ])
 }
 
+type SharePolicyKind = 'board' | 'project'
+const policyCollection: Record<SharePolicyKind, string> = { board: 'boardShares', project: 'projectShares' }
+const policyViewCollection: Record<SharePolicyKind, string> = { board: 'boardShareViews', project: 'projectShareViews' }
+
+/**
+ * Reads a sharing policy without exposing other people's emails.
+ *
+ * `boardShares` / `projectShares` hold invitee and owner emails and are readable
+ * only by the owner. Everyone else reads the server-maintained view, which has
+ * no emails, plus their own member record (keyed by their verified email). The
+ * result keeps the `BoardShareConfig` shape: a non-owner sees only their own
+ * entry in `invitedEmails` / `collaborators`, so role checks keep working.
+ * Throws Firestore `permission-denied` when the caller has no access; returns
+ * null when no policy exists.
+ */
+export async function readSharePolicy(kind: SharePolicyKind, id: string): Promise<Record<string, any> | null> {
+  const db = getFirestoreDb()
+  if (!db) return null
+  const user = getFirebaseAuth()?.currentUser
+  const email = user?.emailVerified ? user.email?.trim().toLowerCase() : undefined
+  const [view, member] = await Promise.all([
+    getDocWithTimeout<any>(doc(db, policyViewCollection[kind], id)),
+    email ? getDoc(doc(db, policyViewCollection[kind], id, 'members', email)).catch(() => null) : Promise.resolve(null),
+  ])
+  if (!view.exists() || (user?.uid && view.data()?.ownerId === user.uid)) {
+    // Owners read the full policy. A missing view means it was not backfilled
+    // yet; the authoritative document then answers (owner-only once rules hide it).
+    const full = await getDocWithTimeout<any>(doc(db, policyCollection[kind], id)).catch((error) => {
+      if (view.exists()) return null
+      throw error
+    })
+    if (full?.exists()) return full.data()
+    if (!view.exists()) return null
+  }
+  const data = view.data()
+  const record = member?.exists() ? (member.data() as { role?: ShareRole; addedAt?: string }) : undefined
+  return {
+    ...data,
+    invitedEmails: record && email ? [email] : [],
+    collaborators:
+      record && email ? { [email]: { email, role: record.role ?? 'viewer', addedAt: record.addedAt ?? '' } } : {},
+  }
+}
+
+/** Lobby records are refreshed this often; the server sweep and peers treat them as stale after ACTIVE_SESSION_STALE_MS. */
+export const ACTIVE_SESSION_HEARTBEAT_MS = 2 * 60_000
+export const ACTIVE_SESSION_STALE_MS = 10 * 60_000
+let serverTimeOffsetMs = 0
+const trackedDatabases = new WeakSet<Database>()
+function trackServerTimeOffset(rtdb: Database) {
+  if (trackedDatabases.has(rtdb)) return
+  trackedDatabases.add(rtdb)
+  onValue(ref(rtdb, '.info/serverTimeOffset'), (snap) => {
+    serverTimeOffsetMs = Number(snap.val() ?? 0) || 0
+  })
+}
+const serverNow = () => Date.now() + serverTimeOffsetMs
+
 const policyCache = new Map<string, BoardShareConfig>()
 const policyUser = () => getFirebaseAuth()?.currentUser?.uid ?? 'local-user'
 const policyKey = (id: string, uid = policyUser()) => `${uid}:${id}`
@@ -142,9 +200,9 @@ export const sharingService = {
     const requestUser = policyUser()
     const db = getFirestoreDb()
     if (db) {
-      const snap = await getDocWithTimeout<any>(doc(db, 'boardShares', boardId))
-      if (snap.exists()) {
-        const data = workspaceValue(snap.data()) as BoardShareConfig
+      const policy = await readSharePolicy('board', boardId)
+      if (policy) {
+        const data = workspaceValue(policy) as BoardShareConfig
         if (
           (!data.scene?.elements || data.scene.elements.length === 0) &&
           fallback?.scene?.elements &&
@@ -235,7 +293,7 @@ export const sharingService = {
   ): Promise<void> {
     const db = getFirestoreDb()
     const uid = getFirebaseAuth()?.currentUser?.uid
-    if (!db || !(await getDoc(doc(db, 'boardShares', boardId))).exists()) return
+    if (!db || !(await readSharePolicy('board', boardId))) return
     const stored = await storeSharedAssets(boardId, scene)
     if (!uid || getFirebaseAuth()?.currentUser?.uid !== uid) throw new Error('Account changed while saving the board.')
     await sceneService.commit(boardId, stored, { expectedGeneration })
@@ -261,7 +319,7 @@ export const sharingService = {
   ): () => void {
     const db = getFirestoreDb()
     if (!db) return () => {}
-    const boardRef = doc(db, 'boardShares', boardId)
+    const boardRef = doc(db, policyViewCollection.board, boardId)
     let generation = 0
     let knownFiles: BoardScene['files'] = getKnownFiles?.() ?? {}
     let hydration = Promise.resolve()
@@ -382,7 +440,7 @@ export const sharingService = {
           ) {
             parentUnsubscribe?.()
             parentId = result.config.projectId
-            parentUnsubscribe = onSnapshot(doc(db, 'projectShares', parentId), () => refresh(), () => {
+            parentUnsubscribe = onSnapshot(doc(db, policyViewCollection.project, parentId), () => refresh(), () => {
               parentUnsubscribe = undefined
               // A direct board grant can survive loss of project membership.
               // Reauthorize the board rather than treating the parent as its ACL.
@@ -402,7 +460,7 @@ export const sharingService = {
     // skip a redundant scene read; still subscribe to inherited project policy.
     if (initialConfig?.projectId && initialConfig.projectRole) {
       parentId = initialConfig.projectId
-      parentUnsubscribe = onSnapshot(doc(db, 'projectShares', parentId), () => refresh(), () => {
+      parentUnsubscribe = onSnapshot(doc(db, policyViewCollection.project, parentId), () => refresh(), () => {
         parentUnsubscribe = undefined
         scheduleRetry()
       })
@@ -466,9 +524,9 @@ export const sharingService = {
 
     if (db) {
       try {
-        const snap = await getDocWithTimeout<any>(doc(db, 'boardShares', boardId))
-        if (snap.exists()) {
-          remoteData = workspaceValue(snap.data()) as BoardShareConfig
+        const policy = await readSharePolicy('board', boardId)
+        if (policy) {
+          remoteData = workspaceValue(policy) as BoardShareConfig
         }
       } catch (err: any) {
         if (err?.code === 'permission-denied') {
@@ -524,8 +582,8 @@ export const sharingService = {
 
     let parent: (ProjectPolicy & { ownerId?: string; pending?: boolean; deletedAt?: unknown }) | undefined
     if (remoteData.projectId && db) {
-      const snapshot = await getDoc(doc(db, 'projectShares', remoteData.projectId)).catch(() => null)
-      if (snapshot?.exists()) parent = snapshot.data() as typeof parent
+      const policy = await readSharePolicy('project', remoteData.projectId).catch(() => null)
+      if (policy) parent = policy as typeof parent
     }
     remoteData.projectPolicy = parent
     const inheritedRole = remoteData.inheritProjectAccess !== false ? policyRole(parent) : null
@@ -545,25 +603,30 @@ export const sharingService = {
     const regKey = `${boardId}:${sessionId}`
     activeSessionRefCount.set(regKey, (activeSessionRefCount.get(regKey) ?? 0) + 1)
 
-    const joinedAt = Date.now()
-    const sessionData = (): ActiveSessionRecord => ({
+    const rtdb = getFirebaseRtdb()
+    if (rtdb) trackServerTimeOffset(rtdb)
+    // Server-clock based: rules reject lobby timestamps more than 5 minutes off.
+    const joinedAt = serverNow()
+    const sessionData = () => ({
       userId,
       sessionId,
       sceneGeneration: getSceneGeneration(),
       joinedAt,
-      lastSeen: Date.now(),
+      lastSeen: serverTimestamp(),
     })
 
     // Session presence is deliberately kept in RTDB, not Firestore. A Firestore
     // heartbeat costs one document write every 15 seconds per open tab and can
-    // exhaust the Spark daily quota even when nobody edits a board.
-    const rtdb = getFirebaseRtdb()
+    // exhaust the Spark daily quota even when nobody edits a board. The RTDB
+    // lobby record is refreshed every ACTIVE_SESSION_HEARTBEAT_MS so that the
+    // server can discard records whose tab is gone (or that were forged).
     const sessionRef = rtdb ? ref(rtdb, `activeSessions/${boardId}/${sessionId}`) : undefined
     let released = false
     let unsubscribeConnection = () => {}
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let retryAttempt = 0
     let publishing = false
+    let heartbeat: ReturnType<typeof setInterval> | undefined
     if (sessionRef) {
       const schedulePublicationRetry = () => {
         // A board can be opened just before its Firestore access policy is
@@ -606,9 +669,15 @@ export const sharingService = {
 
       // RTDB transport liveness is authoritative. Fires once initially and on
       // every reconnection after sleep, a network change, or a socket drop.
+      let connected = false
       unsubscribeConnection = onValue(ref(rtdb!, '.info/connected'), (snap) => {
-        if (snap.val() === true && !released) void publishOnConnection()
+        connected = snap.val() === true
+        if (connected && !released) void publishOnConnection()
       })
+      // Refresh lastSeen; also recreates the record if the stale sweep removed it.
+      heartbeat = setInterval(() => {
+        if (connected && !released) void publishOnConnection()
+      }, ACTIVE_SESSION_HEARTBEAT_MS)
     }
 
     // Cleanup logic
@@ -619,6 +688,7 @@ export const sharingService = {
       released = true
       unsubscribeConnection()
       if (retryTimer) clearTimeout(retryTimer)
+      if (heartbeat) clearInterval(heartbeat)
       const currentCount = (activeSessionRefCount.get(regKey) ?? 1) - 1
       if (currentCount <= 0) {
         activeSessionRefCount.delete(regKey)
@@ -656,6 +726,7 @@ export const sharingService = {
       onActiveSessionsChange([])
       return () => {}
     }
+    trackServerTimeOffset(rtdb)
 
     const sessionsRef = ref(rtdb, `activeSessions/${boardId}`)
     let stopped = false
@@ -677,6 +748,8 @@ export const sharingService = {
               if (typeof data.userId !== 'string' || !data.userId) continue
               const joinedAt = Number(data.joinedAt ?? Date.now())
               const lastSeen = Number(data.lastSeen ?? joinedAt)
+              // A record not refreshed by its heartbeat belongs to a vanished tab or was forged.
+              if (!(lastSeen >= serverNow() - ACTIVE_SESSION_STALE_MS)) continue
               list.push({
                 userId: data.userId,
                 sessionId,

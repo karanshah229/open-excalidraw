@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { createSlideDataHandler, slideDataOperations, type SlideDataContext } from './slide-data-operations'
+import { parseBridgeMessage, resolveMcpBridgeUrl } from './bridge-protocol'
 
 /** Presentation recipients have a data adapter, never an editor mutation adapter. */
 export function usePresentationDataBridge(context: SlideDataContext | null) {
@@ -31,17 +32,30 @@ export function usePresentationDataBridge(context: SlideDataContext | null) {
     }
     const connect = () => {
       if (disposed) return
-      const socket = new WebSocket(import.meta.env.VITE_MCP_BRIDGE_URL ?? 'ws://127.0.0.1:8787')
+      const socket = new WebSocket(resolveMcpBridgeUrl())
       socketRef.current = socket
       socket.onopen = publish
       socket.onmessage = async ({ data }) => {
-        const message = JSON.parse(data)
-        if (message.type !== 'operation') return
-        const operation = message.operation,
+        const parsed = parseBridgeMessage(data, slideDataOperations)
+        if (parsed.kind === 'ignore') return
+        if (parsed.kind === 'reject') {
+          if (parsed.operationId && !disposed && socket.readyState === WebSocket.OPEN)
+            socket.send(
+              JSON.stringify({
+                type: 'operation_result',
+                operationId: parsed.operationId,
+                ok: false,
+                error: parsed.error.startsWith('Unsupported operation')
+                  ? 'Presentation access permits data operations only; drawing mutations require an editor.'
+                  : parsed.error,
+              }),
+            )
+          return
+        }
+        const operation = parsed.operation,
           current = latest.current
         try {
-          if (!current?.role || !slideDataOperations.has(operation.type))
-            throw new Error('Presentation access permits data operations only; drawing mutations require an editor.')
+          if (!current?.role) throw new Error('Presentation access permits data operations only.')
           const result = await handler.handle(operation, current)
           if (!disposed && socket.readyState === WebSocket.OPEN)
             socket.send(JSON.stringify({ type: 'operation_result', operationId: operation.id, ok: true, data: result }))

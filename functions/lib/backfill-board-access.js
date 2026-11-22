@@ -1,10 +1,34 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { mirrorCurrentPolicy } from './project-access.js';
+import { mirrorCurrentPolicy, syncPolicyView } from './project-access.js';
 initializeApp();
+/**
+ * Writes the PII-free share views (boardShareViews / projectShareViews and their
+ * member records) for every existing policy. Idempotent: it rewrites each view
+ * from the authoritative policy and skips unchanged documents. Must complete
+ * before the Firestore rules that hide boardShares / projectShares from
+ * non-owners are deployed.
+ */
+export async function backfillShareViews(db = getFirestore()) {
+    let boards = 0, projects = 0;
+    for (const ref of await db.collection('boardShares').listDocuments()) {
+        await syncPolicyView('board', ref.id);
+        boards++;
+    }
+    for (const ref of await db.collection('projectShares').listDocuments()) {
+        await syncPolicyView('project', ref.id);
+        projects++;
+    }
+    console.log(`Synced share views for ${boards} boards and ${projects} projects`);
+    return { boards, projects };
+}
 /** Upgrade mirrors and bind legacy board shares to their verified private parent. */
 async function run() {
     const db = getFirestore();
+    if (process.argv.includes('--views-only')) {
+        await backfillShareViews(db);
+        return;
+    }
     // Register legacy private boards outside the Share modal. Never replace existing grants.
     for (const project of (await db.collectionGroup('projects').get()).docs) {
         if (!/^users\/[^/]+\/projects\/[^/]+$/.test(project.ref.path) || project.data().deletedAt)
@@ -59,6 +83,7 @@ async function run() {
     }
     for (const project of (await db.collection('projectShares').get()).docs)
         await mirrorCurrentPolicy('project', project.id);
+    await backfillShareViews(db);
 }
 void run().catch((error) => {
     console.error(error);

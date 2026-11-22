@@ -37,13 +37,15 @@ export {
   createProjectBoard,
   mirrorProjectAccess,
   publishProjectBoard,
+  syncBoardShareView,
+  syncProjectShareView,
 } from './project-access.js'
 
 initializeApp()
 
 export { boardAsset } from './board-assets.js'
 export { slideNotes } from './slide-notes.js'
-export { mintSceneConnectionEpochForSession } from './scene-connection-epoch.js'
+export { mintSceneConnectionEpochForSession, pruneStaleLobbySessions } from './scene-connection-epoch.js'
 export {
   fenceBoardSceneGenerationReset,
   publishBoardSceneGenerationReset,

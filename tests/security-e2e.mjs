@@ -1,4 +1,5 @@
-// Positive exploit-verification tests: PASS means the reported vulnerability reproduced.
+// Exploit-verification tests: REPRODUCED means the reported vulnerability is still present;
+// FIXED (findings 1, 9 and 12; risks C1, C2, C5) means the fix holds.
 // Only synthetic data in the hardcoded local demo project. No application fixes.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -108,25 +109,31 @@ async function localBoard(p, name) {
     return { board: saved, project }
   }, { name, secret: scene(`${name}-private-secret`) })
 }
-async function run(id, name, body) {
+async function run(id, name, body, verdict = 'REPRODUCED') {
   if (process.env.SECURITY_FINDINGS && !process.env.SECURITY_FINDINGS.split(',').includes(String(id))) return
   console.log(`RUNNING #${id}: ${name}`)
   const start = Date.now()
-  try { const evidence = await body(); results.push({ id, name, verdict: 'REPRODUCED', durationMs: Date.now() - start, evidence }); console.log(`REPRODUCED #${id}: ${name}\n  ${JSON.stringify(evidence)}`) }
+  try { const evidence = await body(); results.push({ id, name, verdict, durationMs: Date.now() - start, evidence }); console.log(`${verdict} #${id}: ${name}\n  ${JSON.stringify(evidence)}`) }
   catch (error) { results.push({ id, name, verdict: 'INCONCLUSIVE', durationMs: Date.now() - start, error: error.stack }); console.error(`INCONCLUSIVE #${id}: ${error.stack}`) }
   await writeFile(new URL('results.json', out), JSON.stringify({ projectId, started: prefix, results }, null, 2))
 }
+// Findings closed by the C1-C5 fixes (docs/rework/security-fixes.md): PASS means the fix holds.
+const fixed = (id, name, body) => run(id, name, body, 'FIXED')
 try {
-  await run(1, 'Link board enumeration and anonymous editing', async () => {
-    const view = `${prefix}-1-view`, edit = `${prefix}-1-edit`, priv = `${prefix}-1-private`
-    await putShare(config(view, 'anyone_with_link')); await putShare(config(edit, 'anyone_with_link', 'editor')); await putShare(config(priv))
-    const found = await fs.getDocs(fs.query(fs.collection(noAuth.db, 'boardShares'), fs.where('generalAccess', '==', 'anyone_with_link')))
-    assert.ok(found.docs.some(d => d.id === view && d.data().ownerEmail === owner.auth.currentUser.email && d.data().scene.elements.length))
-    await fs.updateDoc(fs.doc(noAuth.db, 'boardShares', edit), { boardName: 'Anonymous overwrite' })
-    assert.equal((await db.doc(`boardShares/${edit}`).get()).data().boardName, 'Anonymous overwrite')
+  await fixed(1, 'Link boards cannot be enumerated and leak no owner or invitee emails (C2)', async () => {
+    const view = `${prefix}-1-view`, priv = `${prefix}-1-private`
+    await putShare(config(view, 'anyone_with_link', 'viewer', { invitedEmails: [email], collaborators: { [email]: { email, role: 'viewer' } } }))
+    await putShare(config(priv))
+    await assert.rejects(fs.getDocs(fs.query(fs.collection(noAuth.db, 'boardShares'), fs.where('generalAccess', '==', 'anyone_with_link'))), /permission/i)
+    await assert.rejects(fs.getDoc(fs.doc(noAuth.db, 'boardShares', view)), /permission/i)
     await assert.rejects(fs.getDoc(fs.doc(noAuth.db, 'boardShares', priv)), /permission/i)
+    // The syncBoardShareView trigger publishes the PII-free view link visitors read instead.
+    await until(async () => (await db.doc(`boardShareViews/${view}`).get()).exists, 'share view trigger')
+    const visible = (await fs.getDoc(fs.doc(noAuth.db, 'boardShareViews', view))).data()
+    assert.doesNotMatch(JSON.stringify(visible), /@/)
+    await assert.rejects(fs.getDoc(fs.doc(noAuth.db, 'boardShareViews', priv)), /permission/i)
     await assert.rejects(fs.updateDoc(fs.doc(noAuth.db, 'boardShares', view), { boardName: 'denied' }), /permission/i)
-    return { listedFixtureIds: found.docs.filter(d => d.id.startsWith(prefix)).map(d => d.id), anonymousWrite: true, restrictedAndViewerControls: 'denied' }
+    return { enumeration: 'denied', policyRead: 'denied', viewFields: Object.keys(visible), restrictedView: 'denied' }
   })
   await run(2, 'Actual share UI removal retains editor access', async () => {
     const id = `${prefix}-2`, remaining = 'remaining@example.test'
@@ -252,23 +259,17 @@ try {
     await assert.rejects(fs.getDoc(fs.doc(attacker.db, 'boardShares', id)), /permission/i)
     return { emailVerified: claims.email_verified, restrictedReadAndWrite: 'accepted', unrelatedIdentityRead: 'denied', prerequisite: 'Provider allows registration of an unverified invited email; deployed provider settings not inspected' }
   })
-  await run(9, 'One viewer forces owner into spectator mode and crashes presence UI', async () => {
+  await fixed(9, 'A viewer cannot forge permanent lobby or presence records (C5)', async () => {
     const id = `${prefix}-9`; await putShare(config(id, 'anyone_with_link', 'viewer'))
     await assert.rejects(fs.updateDoc(fs.doc(attacker.db, 'boardShares', id), { boardName: 'viewer denied' }), /permission/i)
-    for (let i = 0; i < 11; i++) {
-      const sid = `fake-${String(i).padStart(2, '0')}`
-      assert.equal((await rest(`activeSessions/${id}/${sid}`, 'PUT', { userId: attackerUid, sessionId: sid, joinedAt: 0, lastSeen: Date.now() })).status, 200)
-      assert.equal((await rest(`presence/${id}/${sid}`, 'PUT', { userId: attackerUid, sessionId: sid, joinedAt: 0, lastSeen: Date.now(), displayName: 'Fake viewer', color: '#000' })).status, 200)
-    }
-    const p = await page(); await login(p); await openBoard(p, id)
-    await p.waitForSelector('.spectator-mode-banner', { timeout: 30000 })
-    await p.waitForFunction(() => window.__excalidrawAPI.getAppState().viewModeEnabled === true)
-    await p.screenshot({ path: new URL('09-owner-spectator.png', out).pathname })
-    assert.equal((await rest(`presence/${id}/fake-00`, 'PUT', { userId: attackerUid, sessionId: 'fake-00', joinedAt: 0, lastSeen: Date.now(), displayName: { invalid: true }, color: '#000' })).status, 200)
-    await until(async () => p.securityErrors.some(e => /startsWith|trim|replace.*function/.test(e)), 'real avatar renderer type exception')
-    const errors = [...p.securityErrors]
-    await p.screenshot({ path: new URL('09-presence-crash.png', out).pathname }); await p.browserContext().close()
-    return { viewerSessionWrites: 11, ownerSpectatorBanner: true, ownerCanvasViewMode: true, rendererErrors: errors }
+    const lobby = (sid, extra = {}) => ({ userId: attackerUid, sessionId: sid, sceneGeneration: 1, joinedAt: Date.now(), lastSeen: Date.now(), ...extra })
+    // A well-formed, fresh record for the caller is the legitimate lobby join.
+    assert.equal((await rest(`activeSessions/${id}/real`, 'PUT', lobby('real'))).status, 200)
+    assert.equal((await rest(`activeSessions/${id}/fake-old`, 'PUT', lobby('fake-old', { joinedAt: 0, lastSeen: 1 }))).status, 401)
+    assert.equal((await rest(`activeSessions/${id}/fake-extra`, 'PUT', lobby('fake-extra', { displayName: 'x' }))).status, 401)
+    assert.equal((await rest(`activeSessions/${id}/fake-shape`, 'PUT', { userId: attackerUid, sessionId: 'fake-shape', joinedAt: 0, lastSeen: Date.now() })).status, 401)
+    assert.equal((await rest(`presence/${id}/fake-00`, 'PUT', { userId: attackerUid, sessionId: 'fake-00', joinedAt: 0, lastSeen: Date.now(), displayName: 'Fake viewer', color: '#000' })).status, 401)
+    return { freshOwnLobbyRecord: 200, staleOrMalformedLobby: 401, viewerPresence: 401, staleSweep: 'pruneStaleLobbySessions (tests/security-fixes/backend.test.mjs)' }
   })
   await run(10, 'Direct anonymous upload and malformed database payload bypass limits', async () => {
     const id = `${prefix}-10`; await putShare(config(id, 'anyone_with_link', 'editor'))
@@ -292,10 +293,10 @@ try {
     const response = await fetch(url); assert.equal(response.status, 200); assert.equal(await response.text(), secret)
     return { retainedUrlAnonymousHTTP: 200, downloadedExactFixture: true, postRevocationRuleCheckedMetadata: 'denied', prerequisite: 'Previously obtained durable token for an uploaded object' }
   })
-  await run(12, 'Unpaired MCP adapter poisons canvas and forges command acknowledgement', async () => {
+  await fixed(12, 'Foreign MCP adapters are refused; no canvas poisoning or forged acknowledgement (C1)', async () => {
     const { stdout } = await promisify(execFile)(process.execPath, ['tests/security-mcp-repro.mjs'], { timeout: 30000, maxBuffer: 1024 * 1024 })
-    assert.ok(stdout.includes('forge success ACK')); assert.ok(stdout.includes('after all adapters disconnect'))
-    return { protocolOutput: stdout.trim().split('\n'), limitation: 'Real MCP server with synthetic adapters; remote reachability and hostile webpage local-network policy not asserted' }
+    assert.ok(stdout.includes('FIXED: unrelated and missing Origins are refused')); assert.ok(stdout.includes('FIXED: the cached canvas is cleared'))
+    return { protocolOutput: stdout.trim().split('\n'), limitation: 'Loopback bind is asserted in tests/security-fixes/mcp-bridge.test.ts' }
   })
 } finally {
   await browser.close()
@@ -303,5 +304,5 @@ try {
   await aa.deleteApp(admin)
   if (aa.getApps().some(a => a.name === '[DEFAULT]')) await aa.deleteApp(aa.getApp())
 }
-console.log(`\n${results.filter(r => r.verdict === 'REPRODUCED').length}/${results.length} findings reproduced. PASS denotes exploit present.`)
-if (results.some(r => r.verdict !== 'REPRODUCED')) process.exitCode = 1
+console.log(`\n${results.filter(r => r.verdict === 'REPRODUCED').length}/${results.length} findings reproduced (exploit present); ${results.filter(r => r.verdict === 'FIXED').length} confirmed fixed.`)
+if (results.some(r => r.verdict === 'INCONCLUSIVE')) process.exitCode = 1

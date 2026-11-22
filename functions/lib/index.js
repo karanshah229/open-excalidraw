@@ -14,11 +14,11 @@ export { ensureBoardScene, commitBoardScene, beginBoardSceneUpload, stageBoardSc
 export { boardHistory, updateBoardContent, restoreBoardVersion, importBoardVersion } from './board-history.js';
 export { cleanupExpiredBoardHistory, recoverBoardRestores } from './board-history-cleanup.js';
 import { mirrorCurrentPolicy } from './project-access.js';
-export { manageProject, manageBoardAccess, listSharedProjects, createProjectBoard, mirrorProjectAccess, publishProjectBoard, } from './project-access.js';
+export { manageProject, manageBoardAccess, listSharedProjects, createProjectBoard, mirrorProjectAccess, publishProjectBoard, syncBoardShareView, syncProjectShareView, } from './project-access.js';
 initializeApp();
 export { boardAsset } from './board-assets.js';
 export { slideNotes } from './slide-notes.js';
-export { mintSceneConnectionEpochForSession } from './scene-connection-epoch.js';
+export { mintSceneConnectionEpochForSession, pruneStaleLobbySessions } from './scene-connection-epoch.js';
 export { fenceBoardSceneGenerationReset, publishBoardSceneGenerationReset, activateBoardSceneGenerationReset, } from './scene-generation-reset.js';
 const GRACE_PERIOD_MS = 30_000;
 // Longer than the trigger's 120s hard timeout, so a live worker cannot lose its lease.

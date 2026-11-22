@@ -37,7 +37,8 @@ function sanitizePolicy(input: Policy): Policy {
   const collaborators: Policy = {}
   for (const [email, value] of Object.entries(input.collaborators ?? {}) as [string, Policy][]) {
     const normalized = email.trim().toLowerCase()
-    if (!/^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/.test(normalized)) throw new HttpsError('invalid-argument', 'Invalid email.')
+    // `/` is excluded because member view documents are keyed by email.
+    if (!/^[^\s@|/]+@[^\s@|/]+\.[^\s@|/]+$/.test(normalized)) throw new HttpsError('invalid-argument', 'Invalid email.')
     collaborators[normalized] = {
       email: normalized,
       role: validShareRole(value.role ?? 'viewer'),
@@ -82,6 +83,112 @@ export async function mirrorCurrentPolicy(kind: 'board' | 'project', targetId: s
   const snapshot = await getFirestore().doc(`${kind}Shares/${targetId}`).get()
   if (snapshot.exists) await mirrorPolicy(kind, targetId, snapshot.data()!)
 }
+
+function same(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  const a = Object.keys(left),
+    b = Object.keys(right)
+  return (
+    a.length === b.length &&
+    a.every((key) => Object.hasOwn(right, key) && same((left as Policy)[key], (right as Policy)[key]))
+  )
+}
+
+/**
+ * `boardShares` / `projectShares` stay the authoritative, server-written policy
+ * (rules and functions authorize invitees from their `invitedEmails` and
+ * `collaborators`), but clients other than the owner can no longer read them.
+ * Everyone with access reads a PII-free view instead, plus their own member
+ * record. Allowlist, so future policy fields are private by default.
+ */
+export const shareViewCollection = { board: 'boardShareViews', project: 'projectShareViews' } as const
+const publicPolicyFields = [
+  'boardId',
+  'projectId',
+  'name',
+  'boardName',
+  'ownerId',
+  'ownerName',
+  'ownerPhotoURL',
+  'sceneId',
+  'createdAt',
+  'updatedAt',
+  'generalAccess',
+  'generalRole',
+  'inheritProjectAccess',
+  'accessRevision',
+  'pending',
+  'deletedAt',
+  'active',
+]
+export function publicPolicyView(policy: Policy): Policy {
+  const view: Policy = {}
+  for (const field of publicPolicyFields) if (policy[field] !== undefined) view[field] = policy[field]
+  return view
+}
+/** One record per effective invitee, matching `policyRole`: listed in `invitedEmails`, role defaults to viewer. */
+export function policyMembers(policy: Policy): Record<string, Policy> {
+  const members: Record<string, Policy> = {}
+  for (const email of (policy.invitedEmails ?? []) as unknown[]) {
+    // Document IDs cannot contain `/` or be reserved `__x__` names; such legacy
+    // entries keep working through rules but get no client-visible member record.
+    if (
+      typeof email !== 'string' ||
+      !email ||
+      email.includes('/') ||
+      /^__.*__$/.test(email) ||
+      email === '.' ||
+      email === '..'
+    )
+      continue
+    const collaborator = policy.collaborators?.[email]
+    members[email] = {
+      email,
+      role: ['viewer', 'editor', 'presentation'].includes(collaborator?.role) ? collaborator.role : 'viewer',
+      ...(collaborator?.addedAt ? { addedAt: collaborator.addedAt } : {}),
+    }
+  }
+  return members
+}
+/** Idempotently rewrites the PII-free view and member records from the current authoritative policy. */
+export async function syncPolicyView(kind: 'board' | 'project', targetId: string) {
+  const db = getFirestore(),
+    mainRef = db.doc(`${kind}Shares/${targetId}`),
+    viewRef = db.doc(`${shareViewCollection[kind]}/${targetId}`)
+  await db.runTransaction(async (tx) => {
+    const [main, view, members] = await Promise.all([
+      tx.get(mainRef),
+      tx.get(viewRef),
+      tx.get(viewRef.collection('members')),
+    ])
+    if (!main.exists) {
+      if (view.exists) tx.delete(viewRef)
+      for (const member of members.docs) tx.delete(member.ref)
+      return
+    }
+    const policy = main.data()!,
+      nextView = publicPolicyView(policy),
+      nextMembers = policyMembers(policy)
+    if (!view.exists || !same(view.data(), nextView)) tx.set(viewRef, nextView)
+    const existing = new Map(members.docs.map((member) => [member.id, member]))
+    for (const [email, member] of existing) if (!nextMembers[email]) tx.delete(member.ref)
+    for (const [email, member] of Object.entries(nextMembers))
+      if (!same(existing.get(email)?.data(), member)) tx.set(viewRef.collection('members').doc(email), member)
+  })
+}
+export const syncBoardShareView = onDocumentWritten(
+  { document: 'boardShares/{boardId}', region: triggerRegion },
+  async (event) => {
+    await syncPolicyView('board', event.params.boardId)
+  },
+)
+export const syncProjectShareView = onDocumentWritten(
+  { document: 'projectShares/{projectId}', region: triggerRegion },
+  async (event) => {
+    await syncPolicyView('project', event.params.projectId)
+  },
+)
 async function mutatePolicy(
   kind: 'board' | 'project',
   targetId: string,
@@ -97,19 +204,9 @@ async function mutatePolicy(
     const current = await tx.get(ref),
       data = current.data() ?? initial
     if (data.ownerId && data.ownerId !== ownerId) fail('Project ownership changed.')
-    if (actor && actor.uid !== ownerId && policyRole({ ...data, pending: false }, actor.uid, actor.email) !== 'editor')
-      fail('Project editor access required.')
+    // Only the owner may re-share or delete; link and invited editors may not manage the item.
+    if (actor && actor.uid !== ownerId) fail('Only the project owner can manage this project.')
     if (data.deletedAt && !patch.deletedAt) fail('This item was deleted.')
-    const same = (left: unknown, right: unknown): boolean => {
-      if (left === right) return true
-      if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
-      const a = Object.keys(left),
-        b = Object.keys(right)
-      return (
-        a.length === b.length &&
-        a.every((key) => Object.hasOwn(right, key) && same((left as Policy)[key], (right as Policy)[key]))
-      )
-    }
     if (current.exists && !data.pending && Object.entries(patch).every(([key, value]) => same(data[key], value)))
       return data
     if (expectedRevision != null && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0))
@@ -131,7 +228,10 @@ async function mutatePolicy(
     tx.set(ref, next)
     return next
   })
-  if (!pendingPolicy.pending) return pendingPolicy
+  if (!pendingPolicy.pending) {
+    await syncPolicyView(kind, targetId)
+    return pendingPolicy
+  }
   await mirrorPolicy(kind, targetId, pendingPolicy)
   const committedPolicy = await db.runTransaction(async (tx) => {
     const current = await tx.get(ref)
@@ -141,6 +241,8 @@ async function mutatePolicy(
     return { ...current.data()!, pending: false }
   })
   await mirrorPolicy(kind, targetId, committedPolicy)
+  // Readers see the committed policy right away; the write trigger repairs any failure here.
+  await syncPolicyView(kind, targetId)
   return committedPolicy
 }
 export const mirrorProjectAccess = onDocumentWritten(
@@ -184,8 +286,9 @@ export const manageProject = onCall({ region }, async (request) => {
   const currentPolicy = await db.doc(`projectShares/${projectId}`).get()
   const ownerId = currentPolicy.data()?.ownerId ?? uid
   const email = verifiedEmail(request)
-  const canManage = uid === ownerId || policyRole({ ...currentPolicy.data(), pending: false }, uid, email) === 'editor'
-  if (!canManage) fail('Project editor access required.')
+  // Rename, re-share and delete are owner-only. Editors (invited or link) can still
+  // add boards through createProjectBoard.
+  if (uid !== ownerId) fail('Only the project owner can manage this project.')
   const ref = db.doc(`users/${ownerId}/projects/${projectId}`)
   const snapshot = await ref.get()
   if (!snapshot.exists || snapshot.data()?.ownerId !== ownerId || snapshot.data()?.deletedAt)
@@ -199,12 +302,12 @@ export const manageProject = onCall({ region }, async (request) => {
     await db.runTransaction(async (tx) => {
       const latest = await tx.get(ref),
         share = await tx.get(db.doc(`projectShares/${projectId}`))
-      if (uid !== ownerId && policyRole({ ...share.data(), pending: false }, uid, email) !== 'editor')
-        fail('Project editor access required.')
+      if (share.exists && share.data()?.ownerId !== uid) fail('Only the project owner can manage this project.')
       if (latest.data()?.deletedAt) fail('Project was deleted.')
       tx.update(ref, { name, updatedAt: timestamp(), revision: Number(latest.data()?.revision ?? 0) + 1 })
       if (share.exists) tx.update(share.ref, { name, updatedAt: timestamp() })
     })
+    await syncPolicyView('project', projectId)
   } else if (action === 'share' || action === 'delete') {
     if (action === 'delete') {
       const boards = await db.collection(`users/${ownerId}/projects/${projectId}/boards`).get()
@@ -226,6 +329,7 @@ export const manageProject = onCall({ region }, async (request) => {
           })
         else await share.update({ projectId })
         await mirrorCurrentPolicy('board', board.id)
+        await syncPolicyView('board', board.id)
       }
     }
     const committed = await mutatePolicy(
@@ -406,7 +510,8 @@ export const listSharedProjects = onCall({ region }, async (request) => {
       updatedAt: policy.updatedAt,
       role,
       isShared: true,
-      ...(role === 'owner' || role === 'editor'
+      // Invitee emails are owner-only; editors no longer manage project sharing.
+      ...(role === 'owner'
         ? {
             sharePolicy: {
               generalAccess: policy.generalAccess,
@@ -549,6 +654,7 @@ export const createProjectBoard = onCall({ region }, async (request) => {
       pending: false,
     })
   })
+  await syncPolicyView('board', boardId)
   await ensureScene(boardId, { uid, email: verifiedEmail(request) }, projectId)
   await mirrorCurrentPolicy('board', boardId)
   return board
@@ -562,24 +668,29 @@ export const publishProjectBoard = onDocumentWritten(
     const db = getFirestore(),
       privateRef = db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`)
     const policyRef = db.doc(`boardShares/${boardId}`)
-    await db.runTransaction(async (tx) => {
+    const published = await db.runTransaction(async (tx) => {
       const board = await tx.get(privateRef),
         project = await tx.get(db.doc(`projectShares/${projectId}`)),
         privateProject = await tx.get(db.doc(`users/${ownerId}/projects/${projectId}`)),
         existing = await tx.get(policyRef)
-      if (!board.exists) return
+      if (!board.exists) return false
       const data = board.data()!
       if (existing.exists) {
-        if (existing.data()?.ownerId !== ownerId) return
-        if (data.active === false && !existing.data()?.deletedAt)
+        if (existing.data()?.ownerId !== ownerId) return false
+        if (data.active === false && !existing.data()?.deletedAt) {
           tx.update(policyRef, {
             deletedAt: timestamp(),
             accessRevision: Number(existing.data()?.accessRevision ?? 0) + 1,
             pending: false,
             projectId,
           })
-        else if (!existing.data()?.projectId) tx.update(policyRef, { projectId })
-        return
+          return true
+        }
+        if (!existing.data()?.projectId) {
+          tx.update(policyRef, { projectId })
+          return true
+        }
+        return false
       }
       if (
         !privateProject.exists ||
@@ -587,7 +698,7 @@ export const publishProjectBoard = onDocumentWritten(
         (project.exists && (project.data()?.ownerId !== ownerId || project.data()?.deletedAt)) ||
         data.active === false
       )
-        return
+        return false
       tx.create(policyRef, {
         boardId,
         projectId,
@@ -605,7 +716,10 @@ export const publishProjectBoard = onDocumentWritten(
         accessRevision: 1,
         pending: false,
       })
+      return true
     })
+    // This trigger fires on every private board save; only touch the view when the policy changed.
+    if (published) await syncPolicyView('board', boardId)
     await mirrorCurrentPolicy('board', boardId)
   },
 )

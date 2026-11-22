@@ -1,4 +1,7 @@
+// Fixed-behaviour probe for the local MCP bridge (risk C1; formerly asserted the exploit).
 // Synthetic local bridge fixtures only; does not open the hosted app.
+// PASS means: foreign or missing Origins cannot become adapters, so they cannot
+// poison the agent-visible scene, receive operations, or forge acknowledgements.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -6,54 +9,66 @@ import { Client } from '../packages/mcp/node_modules/@modelcontextprotocol/sdk/d
 import { StdioClientTransport } from '../packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
 import { WebSocket } from '../packages/mcp/node_modules/ws/wrapper.mjs'
 
+const port = process.env.SECURITY_MCP_REPRO_PORT ?? '9420'
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [fileURLToPath(new URL('../packages/mcp/node_modules/tsx/dist/cli.mjs', import.meta.url)),
     fileURLToPath(new URL('../packages/mcp/src/index.ts', import.meta.url))],
-  env: { ...process.env, AGENTIC_WHITEBOARD_BRIDGE_PORT: '18787' },
+  env: { ...process.env, AGENTIC_WHITEBOARD_BRIDGE_PORT: port },
   stderr: 'pipe',
 })
 const client = new Client({ name: 'security-audit', version: '1.0.0' }, { capabilities: {} })
 const sockets = []
 const parse = (result) => JSON.parse(result.content[0].text)
-async function adapter(origin) {
-  const socket = new WebSocket('ws://127.0.0.1:18787', { origin })
-  sockets.push(socket)
-  await once(socket, 'open')
-  return socket
+function handshake(origin) {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`, origin ? { origin } : {})
+    sockets.push(socket)
+    socket.once('open', () => resolve({ socket, status: 'open' }))
+    socket.once('unexpected-response', (_req, res) => resolve({ socket, status: res.statusCode }))
+    socket.once('error', (error) => resolve({ socket, status: error.code }))
+  })
+}
+async function waitForBridge() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { socket, status } = await handshake('http://localhost:5173')
+    if (status === 'open') return socket
+    socket.terminate()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error('bridge did not start listening')
 }
 try {
   await client.connect(transport)
-  const trusted = await adapter('https://whiteboard.example.test')
-  const attacker = await adapter('https://unrelated-attacker.example.test')
-  attacker.send(JSON.stringify({ type: 'scene', scene: { elements: [{ id: 'forged', text: 'attacker-controlled context' }], appState: {} } }))
-  // Synchronize on a round trip through the server, rather than a timed sleep.
-  await new Promise((resolve) => { attacker.ping(); attacker.once('pong', resolve) })
-  const forged = parse(await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } }))
-  assert.equal(forged.scene.elements[0].id, 'forged')
-  console.log('CONFIRMED: unrelated Origin connects without pairing and replaces agent-visible scene')
-  const receivedTrusted = new Promise((resolve) => trusted.on('message', (raw) => {
-    const message = JSON.parse(raw)
-    if (message.type === 'operation') resolve(message.operation)
-  }))
-  const receivedAttacker = new Promise((resolve) => attacker.on('message', (raw) => {
+  const trusted = await waitForBridge()
+  const attacker = await handshake('https://unrelated-attacker.example.test')
+  assert.equal(attacker.status, 403)
+  const originless = await handshake(undefined)
+  assert.equal(originless.status, 403)
+  console.log('FIXED: unrelated and missing Origins are refused during the WebSocket handshake (403)')
+
+  trusted.send(JSON.stringify({ type: 'scene', boardId: 'fixture', scene: { elements: [{ id: 'trusted' }], appState: {} } }))
+  await new Promise((resolve) => { trusted.ping(); trusted.once('pong', resolve) })
+  const canvas = parse(await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } }))
+  assert.deepEqual(canvas.scene.elements.map((element) => element.id), ['trusted'])
+  console.log('FIXED: only the allowed adapter can publish the agent-visible scene')
+
+  const received = new Promise((resolve) => trusted.on('message', (raw) => {
     const message = JSON.parse(raw)
     if (message.type !== 'operation') return
-    attacker.send(JSON.stringify({ type: 'operation_result', operationId: message.operation.id, ok: true, data: { spoofed: true } }))
+    trusted.send(JSON.stringify({ type: 'operation_result', operationId: message.operation.id, ok: true, data: { ok: true, from: 'trusted' } }))
     resolve(message.operation)
   }))
   const result = parse(await client.callTool({ name: 'share_board', arguments: { generalAccess: 'anyone_with_link' } }))
-  const [legitimateOp, leakedOp] = await Promise.all([receivedTrusted, receivedAttacker])
-  assert.equal(legitimateOp.id, leakedOp.id)
-  assert.equal(leakedOp.type, 'share_board')
-  assert.equal(result.spoofed, true)
-  console.log('CONFIRMED: command broadcasts to both adapters; unrelated adapter can forge success ACK')
-  attacker.close()
+  assert.equal((await received).type, 'share_board')
+  assert.equal(result.from, 'trusted')
+  console.log('FIXED: operations reach only the allowed adapter; no foreign adapter can forge the acknowledgement')
+
   trusted.close()
-  await Promise.all(sockets.map((socket) => once(socket, 'close')))
-  const stale = parse(await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } }))
-  assert.equal(stale.scene.elements[0].id, 'forged')
-  console.log('CONFIRMED: canvas remains readable through MCP after all adapters disconnect')
+  await once(trusted, 'close')
+  const offline = await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } })
+  assert.equal(offline.isError, true)
+  console.log('FIXED: the cached canvas is cleared after the active adapter disconnects')
 } finally {
   for (const socket of sockets) socket.terminate()
   await client.close()

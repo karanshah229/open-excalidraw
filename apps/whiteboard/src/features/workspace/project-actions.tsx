@@ -17,6 +17,8 @@ export function ProjectMenu({
   canManage: boolean
   onAction: (action: ProjectAction) => void
 }) {
+  // Share, rename and delete are owner-only on the server; editors may still add boards.
+  const ownerActions = canManage && (!project.role || project.role === 'owner')
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
@@ -26,7 +28,7 @@ export function ProjectMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="google-share-dropdown-menu" align="end" sideOffset={6}>
-          {(canManage ? ['share', 'rename', 'download', 'archive', 'delete'] : ['download', 'archive']).map(
+          {(ownerActions ? ['share', 'rename', 'download', 'archive', 'delete'] : ['download', 'archive']).map(
             (action) => (
               <DropdownMenu.Item
                 key={action}

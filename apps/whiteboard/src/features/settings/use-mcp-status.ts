@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { mcpBridgeProbeUrl, resolveMcpBridgeUrl } from '../mcp-bridge/bridge-protocol'
 
 export type McpServerStatus = 'checking' | 'running' | 'offline' | 'blocked'
 export type DeviceAccessPermissionState = 'granted' | 'denied' | 'prompt' | 'unknown'
@@ -42,7 +43,7 @@ async function queryDevicePermission(): Promise<{
 }
 
 export function useMcpStatus(): McpStatusInfo {
-  const bridgeUrl = import.meta.env.VITE_MCP_BRIDGE_URL ?? 'ws://127.0.0.1:8787'
+  const [bridgeUrl] = useState(() => resolveMcpBridgeUrl())
   const [status, setStatus] = useState<McpServerStatus>('checking')
   const [lastChecked, setLastChecked] = useState<Date | null>(null)
   const [error, setError] = useState<string | undefined>()
@@ -219,7 +220,7 @@ export function useMcpStatus(): McpStatusInfo {
 
       // Probe loopback to trigger the browser prompt if state is 'prompt'
       try {
-        await fetch('http://127.0.0.1:8787/', { mode: 'no-cors' }).catch(() => {})
+        await fetch(mcpBridgeProbeUrl(bridgeUrl), { mode: 'no-cors' }).catch(() => {})
       } catch {
         /* ignore */
       }
@@ -228,7 +229,7 @@ export function useMcpStatus(): McpStatusInfo {
     } finally {
       setIsRetriggering(false)
     }
-  }, [checkStatus])
+  }, [bridgeUrl, checkStatus])
 
   const startServer = useCallback(async () => {
     if (isPermissionBlocked) {

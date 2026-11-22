@@ -3,10 +3,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
+import { createBridgeClientVerifier, isLoopbackHost, resolveBridgeSecurityConfig } from './bridge-security.js'
 
 type Scene = { elements: Record<string, unknown>[]; appState: Record<string, unknown> }
 
-const bridgePort = Number(process.env.AGENTIC_WHITEBOARD_BRIDGE_PORT ?? 8787)
+const bridgeConfig = resolveBridgeSecurityConfig()
 let scene: Scene | null = null
 let revision = 0
 let activeAdapter: WebSocket | undefined
@@ -710,7 +711,14 @@ mcp.registerTool(
 // 10. WEBSOCKET SERVER INITIALIZATION
 // ==========================================
 
-const socketServer = new WebSocketServer({ port: bridgePort })
+// Loopback bind + Origin allowlist (+ optional pairing token). See bridge-security.ts for the threat model.
+if (!isLoopbackHost(bridgeConfig.host))
+  console.error(`WARNING: the browser adapter bridge listens on ${bridgeConfig.host}; other devices can reach it.`)
+const socketServer = new WebSocketServer({
+  host: bridgeConfig.host,
+  port: bridgeConfig.port,
+  verifyClient: createBridgeClientVerifier(bridgeConfig, (message) => console.error(message)),
+})
 socketServer.on('connection', (socket) => {
   adapters.add(socket)
   console.error(`Browser adapter connected (${adapters.size} active).`)
@@ -772,4 +780,6 @@ socketServer.on('connection', (socket) => {
 })
 
 await mcp.connect(new StdioServerTransport())
-console.error(`OpenExcalidraw MCP is ready; browser adapter WebSocket on ws://127.0.0.1:${bridgePort}`)
+console.error(
+  `OpenExcalidraw MCP is ready; browser adapter WebSocket on ws://${bridgeConfig.host}:${bridgeConfig.port}`,
+)

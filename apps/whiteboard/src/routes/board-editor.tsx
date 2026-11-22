@@ -3,6 +3,7 @@ import {
   slideDataOperations,
   describeSlides,
 } from '../features/mcp-bridge/slide-data-operations'
+import { drawingOperationTypes, parseBridgeMessage, resolveMcpBridgeUrl } from '../features/mcp-bridge/bridge-protocol'
 import { PresentationView } from './presentation'
 import { AccessDenied } from '../components/access-denied'
 import { BoardLoading } from '../components/board-loading'
@@ -89,6 +90,8 @@ import { readSidebarPinned } from '../features/sidebar/sidebar-preferences'
 import { SlidesPanel } from '../features/slides/slides-panel'
 
 const slideFrameTool = { label: 'Slide', createCustomData: newSlideData }
+/** Operation types the editor's MCP bridge adapter accepts; anything else is answered with an error. */
+const editorBridgeOperationTypes: ReadonlySet<string> = new Set([...drawingOperationTypes, ...slideDataOperations])
 
 const LIBRARY_STORAGE_KEY = 'agentic-whiteboard:library:v1'
 const starterLibraries = [
@@ -2085,7 +2088,7 @@ export function BoardEditor() {
     const connect = async () => {
       if (disposed) return
 
-      const socket = new WebSocket(import.meta.env.VITE_MCP_BRIDGE_URL ?? 'ws://127.0.0.1:8787')
+      const socket = new WebSocket(resolveMcpBridgeUrl())
       socketRef.current = socket
       socket.onopen = () => {
         failedAttempts = 0
@@ -2093,9 +2096,14 @@ export function BoardEditor() {
         sendScene()
       }
       socket.onmessage = async ({ data }) => {
-        const message = JSON.parse(data) as { type?: string; operation?: any }
-        if (message.type !== 'operation') return
-        const operation = message.operation
+        const parsed = parseBridgeMessage(data, editorBridgeOperationTypes)
+        if (parsed.kind === 'ignore') return
+        if (parsed.kind === 'reject') {
+          if (parsed.operationId) sendOperationResult(parsed.operationId, false, undefined, parsed.error)
+          else console.warn('[MCP bridge] Ignored malformed message:', parsed.error)
+          return
+        }
+        const operation: any = parsed.operation
         if (slideDataOperations.has(operation.type)) {
           try {
             const data = await slideDataHandler.handle(operation, {

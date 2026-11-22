@@ -767,13 +767,8 @@ export const workspaceApi = {
     const local = (await workspaceStore.listProjects()).find((project) => project.id === projectId)
     const project: VisibleProject | undefined =
       local ?? (await projectService.list(projectId)).projects.find((project) => project.id === projectId)
-    if (!project || (!isOwnerProject(project) && project.role !== 'editor'))
-      throw new Error('Project editor access required.')
-    if (!isOwnerProject(project)) {
-      await projectService.manage(projectId, 'rename', { name })
-      emitWorkspaceChange()
-      return
-    }
+    // Rename and delete are owner-only (the server enforces the same rule).
+    if (!project || !isOwnerProject(project)) throw new Error('Only the project owner can manage this project.')
     if (getFirestoreDb()) {
       const parent = await getDoc(doc(getFirestoreDb()!, 'users', activeUserId!, 'projects', projectId))
       if (!parent.exists()) await workspaceApi.flushCloud()
@@ -803,13 +798,8 @@ export const workspaceApi = {
     const local = (await workspaceStore.listProjects()).find((project) => project.id === projectId)
     const project: VisibleProject | undefined =
       local ?? (await projectService.list(projectId)).projects.find((project) => project.id === projectId)
-    if (!project || (!isOwnerProject(project) && project.role !== 'editor'))
-      throw new Error('Project editor access required.')
-    if (!isOwnerProject(project)) {
-      await projectService.manage(projectId, 'delete')
-      emitWorkspaceChange()
-      return
-    }
+    // Rename and delete are owner-only (the server enforces the same rule).
+    if (!project || !isOwnerProject(project)) throw new Error('Only the project owner can manage this project.')
     await workspaceApi.flushCloud()
     await projectService.manage(projectId, 'delete')
     await workspaceStore.upsertProject({ ...project, deletedAt: new Date().toISOString() })

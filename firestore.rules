@@ -49,13 +49,42 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    // Authoritative policies hold invitee and owner emails, so only the owner may read
+    // them. Rules and functions still authorize invitees from these documents.
+    // Everyone else with access reads the PII-free *ShareViews below.
     match /projectShares/{projectId} {
-      allow get: if !exists(/databases/$(database)/documents/projectShares/$(projectId)) || readPolicy(resource.data);
+      allow get: if !exists(/databases/$(database)/documents/projectShares/$(projectId)) || owner(resource.data);
       allow list: if owner(resource.data);
       allow write: if false;
     }
+    function verifiedEmailIs(email) {
+      return signedIn() && request.auth.token.email_verified == true && request.auth.token.email != null
+        && request.auth.token.email.lower() == email;
+    }
+    match /projectShareViews/{projectId} {
+      allow get: if !exists(/databases/$(database)/documents/projectShares/$(projectId))
+        || readPolicy(get(/databases/$(database)/documents/projectShares/$(projectId)).data);
+      allow list, write: if false;
+      match /members/{email} {
+        allow get: if verifiedEmailIs(email)
+          || (exists(/databases/$(database)/documents/projectShares/$(projectId))
+            && owner(get(/databases/$(database)/documents/projectShares/$(projectId)).data));
+        allow list, write: if false;
+      }
+    }
+    match /boardShareViews/{boardId} {
+      allow get: if !exists(/databases/$(database)/documents/boardShares/$(boardId))
+        || readBoard(get(/databases/$(database)/documents/boardShares/$(boardId)).data);
+      allow list, write: if false;
+      match /members/{email} {
+        allow get: if verifiedEmailIs(email)
+          || (exists(/databases/$(database)/documents/boardShares/$(boardId))
+            && owner(get(/databases/$(database)/documents/boardShares/$(boardId)).data));
+        allow list, write: if false;
+      }
+    }
     match /boardShares/{boardId} {
-      allow get: if !exists(/databases/$(database)/documents/boardShares/$(boardId)) || readBoard(resource.data);
+      allow get: if !exists(/databases/$(database)/documents/boardShares/$(boardId)) || owner(resource.data);
       allow list: if owner(resource.data) && readBoard(resource.data);
       allow create, delete: if false;
       allow update: if editBoard(resource.data)
