@@ -1,46 +1,28 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { getSceneSignature } from '../apps/whiteboard/src/features/scenes/scene-signature.js'
-import { reconcileElementsLWW } from '../apps/whiteboard/src/features/collaboration/reconcile.js'
+import { getSceneSignature } from '../apps/whiteboard/src/features/editor/scene-signature.js'
+import { createSceneChangeHandlers } from '../apps/whiteboard/src/features/editor/persistence/scene-change-handler.js'
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
 const ts = require('typescript')
-const editorText = readFileSync(new URL('../apps/whiteboard/src/routes/board-editor.tsx', import.meta.url), 'utf8')
-const source = ts.createSourceFile('board-editor.tsx', editorText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-
-// Execute the production callbacks without mounting the entire authenticated editor.
-function callback(name: string, environment: Record<string, any>, optional = false): (...args: any[]) => void {
-  let expression: any
-  function visit(node: any) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      expression = node.initializer.arguments[0]
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(source)
-  if (!expression && optional) return () => {}
-  assert.ok(expression, `Production callback ${name} exists`)
-  const compiled = ts.transpileModule(`const callback = ${expression.getText(source)};`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText
-  return new Function(...Object.keys(environment), `${compiled}\nreturn callback;`)(...Object.values(environment))
-}
 
 const appState = { theme: 'light', viewBackgroundColor: '#fff', selectedElementIds: {} }
 const original = { id: 'shape', version: 9, versionNonce: 500, x: 10, y: 20, isDeleted: false }
 const refs = {
-  elementsRef: { current: [original] },
-  filesRef: { current: {} },
-  appStateRef: { current: appState },
-  savedSignature: { current: getSceneSignature({ elements: [original], appState, files: {} }) },
-  committedSignatureRef: { current: getSceneSignature({ elements: [original], appState, files: {} }) },
+  elementsRef: { current: [original] as any[] },
+  filesRef: { current: {} as any },
+  appStateRef: { current: appState as Record<string, unknown> },
+  savedSignature: { current: getSceneSignature({ elements: [original], appState, files: {} }) as string | undefined },
+  committedSignatureRef: { current: getSceneSignature({ elements: [original], appState, files: {} }) as string | undefined },
   applyingRemoteSceneRef: { current: false },
   remoteSceneBaseSignatureRef: { current: null as any },
   remoteSceneContentSignatureRef: { current: null as string | null },
   remoteSceneApplyRafRef: { current: null as number | null },
+  persistRemoteSceneRef: { current: null as any },
   historyProtocolRef: { current: true },
   pendingSceneRef: { current: null as any },
+  pendingSceneOwnerRef: { current: null as any },
   saveTimer: { current: undefined as any },
   awaitingInitialSceneRef: { current: false },
   hasAutoZoomedRef: { current: true },
@@ -49,41 +31,39 @@ const refs = {
   reconnectBarrierRef: { current: false },
   documentRef: { current: null as any },
   deletionLedgerRef: { current: [] as any[] },
-  operationRef: { current: null },
+  operationRef: { current: null as string | null },
+  apiRef: { current: { getFiles: () => ({}), getAppState: () => appState } as any },
 }
 const animationFrames: Array<FrameRequestCallback> = []
+;(globalThis as any).requestAnimationFrame = (callback: FrameRequestCallback) => {
+  animationFrames.push(callback)
+  return animationFrames.length
+}
+;(globalThis as any).cancelAnimationFrame = () => {}
 const captures: any[] = []
 let broadcasts = 0
 let publishes = 0
-const environment = {
-  ...refs,
-  getSceneSignature,
-  getSceneContentSignature: (scene: any) => getSceneSignature({
-    ...scene,
-    elements: (scene.elements ?? []).map(({ version: _version, versionNonce: _nonce, updated: _updated, lastModifiedBy: _actor, ...element }: any) => element),
+
+// The production onChange / remote-apply bracket, imported rather than parsed out of the editor source.
+const { onChange, onRemoteSceneApply } = createSceneChangeHandlers(
+  refs,
+  () => ({
+    isReadOnly: false,
+    isTransitioningCollab: false,
+    sceneSession: { publish: () => publishes++ },
+    triggerAutoCenter: () => {},
+    broadcastChanges: () => broadcasts++,
+    sendScene: () => {},
+    scheduleSave: (scene: any) => {
+      captures.push(scene)
+      refs.pendingSceneRef.current = scene
+    },
   }),
-  requestAnimationFrame: (callback: FrameRequestCallback) => {
-    animationFrames.push(callback)
-    return animationFrames.length
-  },
-  cancelAnimationFrame: () => {},
-  reconcileElementsAndDeletionLedger: (_stable: any, elements: any[], deletionLedger: any[]) => ({ elements, deletionLedger }),
-  reconcileElementsLWW,
-  isReadOnly: false,
-  isTransitioningCollab: false,
-  apiRef: { current: { getFiles: () => ({}), getAppState: () => appState } },
-  sceneSession: { publish: () => publishes++ },
-  slideMetadata: () => false,
-  triggerAutoCenter: () => {},
-  broadcastChanges: () => broadcasts++,
-  sendScene: () => {},
-  scheduleSave: (scene: any) => {
-    captures.push(scene)
-    refs.pendingSceneRef.current = scene
-  },
-}
-const onChange = callback('onChange', environment)
-const onRemoteSceneApply = callback('onRemoteSceneApply', environment, true)
+  // Isolate the autosave rules from LWW merging (covered by its own tests).
+  { reconcile: ((_stable: any, elements: any[], deletionLedger: any[]) => ({ elements, deletionLedger })) as any },
+)
+
+// The RTDB element subscription still lives in use-collaboration.ts; execute it against the handlers above.
 const collaborationText = readFileSync(
   new URL('../apps/whiteboard/src/features/collaboration/use-collaboration.ts', import.meta.url),
   'utf8',
@@ -102,7 +82,7 @@ function findSubscription(node: any) {
 findSubscription(collaborationSource)
 assert.ok(remoteExpression, 'Production RTDB subscription exists')
 const remoteEnvironment = {
-  ...environment,
+  ...refs,
   onRemoteSceneApply,
   restorationBlockedRef: { current: false },
   knownElementVersionsRef: { current: new Map() },
@@ -117,9 +97,11 @@ const remoteEnvironment = {
   applyDeltaPatch: (existing: any, patch: any) => ({ ...existing, ...patch }),
   reconcileElementsLWW: (_local: any[], incoming: any[]) => incoming,
   service: { broadcastElementDeltas: () => broadcasts++ },
+  requestAnimationFrame: (globalThis as any).requestAnimationFrame,
+  cancelAnimationFrame: () => {},
   apiRef: {
     current: {
-      ...environment.apiRef.current,
+      ...refs.apiRef.current,
       getSceneElementsIncludingDeleted: () => refs.elementsRef.current,
       updateScene: ({ elements, captureUpdate }: any) => {
         assert.equal(captureUpdate, 'NEVER', 'Remote application preserves the undo boundary')

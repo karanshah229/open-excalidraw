@@ -1,5 +1,3 @@
-import type { BoardShareConfig } from '../sharing/sharing-service'
-
 export type ArchitectureTemplateType =
   'microservice' | 'database_cluster' | 'api_gateway' | 'queue' | 'client_frontend' | 'auth_service' | 'cloud_storage'
 
