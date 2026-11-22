@@ -5,7 +5,10 @@ function denied() {
     throw new HttpsError('permission-denied', 'Current board editing access is required.');
 }
 const live = (value) => value && !value.deletedAt && value.active !== false;
-/** All governing documents are read again inside publication's transaction. */
+/**
+ * Board access for v2 callables (migration, rename): the board's live metadata, the share binding
+ * and role. `editing` requires owner or editor. Reads join `tx` when given.
+ */
 export async function authorizeScene(boardId, binding, actor, tx, editing = true) {
     const db = getFirestore();
     const read = async (path) => {
@@ -30,12 +33,6 @@ export async function authorizeScene(boardId, binding, actor, tx, editing = true
     }
     else if (!share)
         denied();
-    if (actor.trusted) {
-        // Trusted compaction remains bound to a live, published board, never private arbitrary IDs.
-        if (!share || share.pending || parentPolicy?.pending)
-            denied();
-        return;
-    }
     const role = share
         ? boardRole(share, actor.uid, actor.email, parentPolicy)
         : actor.uid === binding.ownerId

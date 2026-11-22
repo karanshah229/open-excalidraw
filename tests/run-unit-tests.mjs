@@ -12,13 +12,9 @@ const suites = [
   ['board-history-model', [tsx, 'tests/board-history-model.test.ts']],
   ['collab-load-simulation', [tsx, 'tests/collab-load-simulation.test.ts']],
   ['mcp-tools-suite', [tsx, 'tests/mcp-tools-suite.test.ts']],
-  ['scene-codec', [tsx, 'tests/scene-codec.test.ts']],
-  ['scene-deletion-ledger', [tsx, 'tests/scene-deletion-ledger.test.ts']],
   ['slides-model', [tsx, 'tests/slides-model.test.ts']],
   ['storage-scene-merge', [tsx, 'tests/storage-scene-merge.test.ts']],
   ['image-access-policy', ['tests/image-access-policy.test.mjs']],
-  ['scene-maintenance-planner', ['--test', 'tests/scene-maintenance-planner.test.mjs']],
-  ['scene-generation-transition', ['--test', 'tests/scene-generation-transition.test.mjs']],
   [
     'v2-client',
     [

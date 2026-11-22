@@ -7,8 +7,8 @@
  * granularity (named versions always included). Not migrated: uncheckpointed RTDB deltas, the
  * deletion ledger and other non-scene top-level fields, branches/receipts. Speaker notes: the
  * current legacy note snapshot is copied into `slideNotes/{id}/notes/*` (flattenLegacyNotes,
- * idempotent, also on later calls) and each migrated version links its legacy note snapshot.
- * Any user with read access may migrate. Legacy documents are only read, never changed.
+ * idempotent, also on later calls) and each migrated version gets a copy of the text of its legacy
+ * note snapshot. Any user with read access may migrate. Legacy documents are only read, never changed.
  */
 import { randomUUID } from 'node:crypto'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
@@ -25,11 +25,10 @@ import {
   sha256Hex,
   type SceneObject,
 } from './format.js'
-import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard, readLegacyFence } from './legacy-reader.js'
+import { copyLegacyVersionNotes, flattenLegacyNotes } from './legacy-notes.js'
+import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard } from './legacy-reader.js'
 import { migrateSceneFiles, type FileMigrationReport } from './migrate-files.js'
 import { enforceAppCheck, syncAccessFunctionRegion } from './params.js'
-import { flattenLegacyNotes, linkLegacyVersionNotes } from './notes.js'
-import { markLegacyRoomMigrated } from './rollout-gate.js'
 import { createObject, deleteObjectIfExists } from './storage-io.js'
 import { headRef, millis, readHead, versionRef, type AdminSceneHead, type AdminSceneVersion } from './versions.js'
 
@@ -111,33 +110,10 @@ async function uploadScene(boardId: string, revision: number, scene: SceneObject
   return { path, sha256: sha256Hex(bytes), sizeBytes: bytes.byteLength }
 }
 
-/** A legacy writer changed the content while it was being converted (see legacyFence). */
-class LegacyChangedError extends Error {}
-const MIGRATION_ATTEMPTS = 3
-
 export async function migrateBoard(boardId: string, options: MigrationOptions): Promise<MigrationResult> {
   if (!isBoardId(boardId)) throw new HttpsError('invalid-argument', 'Invalid board identifier.')
   if (options.projectId != null && !isBoardId(options.projectId))
     throw new HttpsError('invalid-argument', 'Invalid project identifier.')
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const result = await migrateOnce(boardId, options)
-      // Rollout gate: legacy RTDB rules reject element writes once this flag is set. Repeated on
-      // every call (also for boards that were already migrated) so a failed set heals itself.
-      await markLegacyRoomMigrated(boardId)
-      return result
-    } catch (error) {
-      if (!(error instanceof LegacyChangedError)) throw error
-      if (attempt >= MIGRATION_ATTEMPTS)
-        throw new HttpsError('aborted', 'The board changed during migration. Retry shortly.', {
-          reason: 'legacy-changed',
-          retryAfterMs: 1000,
-        })
-    }
-  }
-}
-
-async function migrateOnce(boardId: string, options: MigrationOptions): Promise<MigrationResult> {
   const started = Date.now()
   const nowMs = options.nowMs ?? started
   const existing = readHead((await headRef(boardId).get()).data())
@@ -157,8 +133,6 @@ async function migrateOnce(boardId: string, options: MigrationOptions): Promise<
   const legacy = await readLegacyBoard(boardId, options.actor.uid, options.projectId)
   // Read access is enough: migration only converts existing content, server-side and idempotently.
   if (!options.skipAuthorization) await authorizeScene(boardId, legacy.binding, options.actor, undefined, false)
-  if (legacy.head?.restoreOperationId)
-    throw new HttpsError('unavailable', 'A legacy restore is in progress. Retry shortly.', { retryAfterMs: 5000 })
   if (!legacy.binding.projectId && !legacy.head && legacy.source === 'none')
     throw new HttpsError('failed-precondition', 'Board has no metadata to migrate.')
 
@@ -235,9 +209,6 @@ async function migrateOnce(boardId: string, options: MigrationOptions): Promise<
     const winner = await getFirestore().runTransaction(async (tx) => {
       const current = readHead((await tx.get(headRef(boardId))).data())
       if (current) return current
-      // Legacy writers check sceneHeads inside their own transactions; reading their documents
-      // here makes the switch atomic: either their write is in what we converted, or we retry.
-      if ((await readLegacyFence(tx, boardId, legacy.binding)) !== legacy.fence) throw new LegacyChangedError()
       tx.create(headRef(boardId), head)
       for (const version of versions) tx.set(versionRef(boardId, version.revision), version)
       return null
@@ -248,9 +219,9 @@ async function migrateOnce(boardId: string, options: MigrationOptions): Promise<
       await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)))
       return { migrated: false, head: summarizeHead(winner) }
     }
-    // Speaker notes of migrated versions: point at the legacy snapshots (best effort, previews only).
+    // Speaker notes of migrated versions (best effort, history previews only).
     await Promise.allSettled(
-      noteLinks.map(([revision, notesRevisionId]) => linkLegacyVersionNotes(boardId, String(revision), notesRevisionId)),
+      noteLinks.map(([revision, notesRevisionId]) => copyLegacyVersionNotes(boardId, String(revision), notesRevisionId)),
     )
     return {
       migrated: true,
@@ -268,7 +239,7 @@ async function migrateOnce(boardId: string, options: MigrationOptions): Promise<
   }
 }
 
-/** Best effort: the legacy snapshot still backs reads (notes.ts resolveV2Note) if this fails. */
+/** Best effort: every later migrate call (each v2 open of the board) retries a failed flatten. */
 async function flattenNotes(boardId: string) {
   await flattenLegacyNotes(boardId).catch((error) => console.warn('v2-migrate-notes-failed', boardId, String(error)))
 }

@@ -4,11 +4,10 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, test } from 'node:test'
-import { PROJECT, db, element, legacy, repoRoot, rtdb, seedBoard } from './helpers.mjs'
+import { PROJECT, db, element, repoRoot, seedBoard, seedLegacyChunkedBoard } from './helpers.mjs'
 
 const script = join(repoRoot, 'scripts', 'v2', 'migrate-all.mjs')
 const { parseArgs, PRODUCTION_PROJECT } = await import(pathToFileURL(script).href)
-const { ensureScene } = await legacy('board-scenes')
 
 function runScript(args) {
   return new Promise((resolve) => {
@@ -31,13 +30,10 @@ describe('scripts/v2/migrate-all.mjs', () => {
     assert.throws(() => parseArgs(['--project', 'demo-x', '--bogus']), /unknown argument/)
   })
 
-  test('dry run reports without writing; --apply migrates and fences the legacy room', async () => {
+  test('dry run reports without writing; --apply migrates; a re-run skips migrated boards', async () => {
     const board = await seedBoard()
     const { boardId, ownerId, projectId } = board
-    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
-      scene: { elements: [element('A')], appState: {}, files: {} },
-    })
-    await ensureScene(boardId, { uid: ownerId })
+    await seedLegacyChunkedBoard({ ownerId, projectId, boardId, revisions: [{ scene: { elements: [element('A')], appState: {}, files: {} } }] })
     // Start the walk just before this board so the run touches only it.
     const cursor = boardId.slice(0, -1)
 
@@ -51,7 +47,6 @@ describe('scripts/v2/migrate-all.mjs', () => {
     assert.match(applied.output, new RegExp(`migrated\\s+${boardId} revision=`))
     const head = (await db.doc(`sceneHeads/${boardId}`).get()).data()
     assert.equal(head.reason, 'migrate')
-    assert.equal((await rtdb.ref(`boards/${boardId}/migratedToV2`).get()).val(), true)
 
     const again = await runScript(['--project', PROJECT, '--apply', '--start-after', cursor, '--limit', '1'])
     assert.match(again.output, new RegExp(`already-v2\\s+${boardId}`), again.output)

@@ -28,7 +28,7 @@ export const ORPHAN_GRACE_MS = 1 * DAY_MS;
 export const MAX_SCENE_OBJECT_BYTES = 32 * 1024 * 1024;
 /** Decompression-bomb guard for decoding a scene object. */
 export const MAX_DECODED_SCENE_BYTES = 256 * 1024 * 1024;
-/** Upper bound for one image file (same as the legacy asset gateway). */
+/** Upper bound for one image file. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const FILE_MAX_BYTES = MAX_FILE_BYTES;
 /** Upper bound for one RTDB element record's `data` JSON string (ASCII-escaped; rules enforce it). */
@@ -212,6 +212,20 @@ export function decodeSceneObject(bytes) {
 }
 export function sha256Hex(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
+}
+/** JSON with object keys sorted (undefined members dropped), so equal values compare equal. */
+export function canonicalStringify(value) {
+    const normalise = (item) => {
+        if (Array.isArray(item))
+            return item.map((entry) => (entry === undefined ? null : normalise(entry)));
+        if (!isPlainObject(item))
+            return item;
+        return Object.fromEntries(Object.keys(item)
+            .sort()
+            .filter((key) => item[key] !== undefined)
+            .map((key) => [key, normalise(item[key])]));
+    };
+    return JSON.stringify(normalise(value)) ?? 'null';
 }
 // ---------------------------------------------------------------------------
 // Time rules

@@ -40,9 +40,14 @@ export const db = getFirestore()
 export const bucket = getStorage().bucket()
 export const rtdb = getDatabase()
 
-/** Import a compiled module from the temp build, e.g. v2('format') or legacy('board-scenes'). */
+/** Import a compiled module from the temp build, e.g. v2('format') or functionsModule('slide-notes'). */
 export const v2 = (name) => import(pathToFileURL(join(process.env.V2_BUILD_DIR, 'v2', `${name}.js`)).href)
-export const legacy = (name) => import(pathToFileURL(join(process.env.V2_BUILD_DIR, `${name}.js`)).href)
+export const functionsModule = (name) => import(pathToFileURL(join(process.env.V2_BUILD_DIR, `${name}.js`)).href)
+
+/** Legacy (v1) content writers (tests/v2-wire/legacy-fixture.mjs) aimed at this suite's emulator. */
+const legacyFixture = await import('../v2-wire/legacy-fixture.mjs')
+export const seedLegacyChunkedBoard = (options) =>
+  legacyFixture.seedLegacyChunkedBoard({ ...options, host: process.env.FIRESTORE_EMULATOR_HOST, project: PROJECT })
 
 export const unique = (label) => `${label}_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`
 export const MINUTE = 60_000

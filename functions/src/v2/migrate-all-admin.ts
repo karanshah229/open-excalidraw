@@ -1,14 +1,13 @@
 /**
- * Batch migration for operators (ADR 008 §3 "Batch"). Not a deployed function: the orchestrator
- * wires it into a script that runs with Application Default Credentials before legacy code is
- * deleted. Uses the same core as the callable, with authorization skipped (trusted operator).
+ * Batch migration for operators (ADR 008 §3 "Batch"). Not a deployed function: the operator script
+ * scripts/v2/migrate-all.mjs runs it with Application Default Credentials. Uses the same core as
+ * the callable, with authorization skipped (trusted operator).
  *
  * Boards are discovered from legacy chunked heads (`boardScenes`) and, optionally, from private
  * board documents (`users/{uid}/projects/{pid}/boards/{boardId}`) that still embed a scene.
  */
 import { FieldPath, getFirestore } from 'firebase-admin/firestore'
 import { migrateBoard, type MigrationResult } from './migrate.js'
-import { markLegacyRoomMigrated } from './rollout-gate.js'
 
 export type MigrateAllOptions = {
   /** Report what would be migrated without writing. */
@@ -37,11 +36,7 @@ export async function migrateAllBoardsToV2(options: MigrateAllOptions = {}) {
     if (seen.has(boardId) || entries.length >= limit) return
     seen.add(boardId)
     try {
-      if ((await db.doc(`sceneHeads/${boardId}`).get()).exists) {
-        // Re-assert the legacy RTDB fence (idempotent) for boards migrated lazily.
-        if (!options.dryRun) await markLegacyRoomMigrated(boardId)
-        return record({ boardId, status: 'already-v2' })
-      }
+      if ((await db.doc(`sceneHeads/${boardId}`).get()).exists) return record({ boardId, status: 'already-v2' })
       if (options.dryRun) return record({ boardId, status: 'would-migrate' })
       const result = await migrateBoard(boardId, { actor: { uid: ownerId }, projectId, skipAuthorization: true })
       record({ boardId, status: result.migrated ? 'migrated' : 'already-v2', result })

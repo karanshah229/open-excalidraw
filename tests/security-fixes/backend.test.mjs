@@ -1,4 +1,6 @@
-// C2-C5 backend fixes against local emulators (auth, firestore, database) only.
+// C2-C3 backend fixes against local emulators (auth, firestore, database) only. C4 (epoch records)
+// and C5 (lobby records) protected v1 RTDB paths that no longer exist; the last test checks that
+// those paths stay closed.
 // Run:
 //   pnpm --filter @agentic-whiteboard/functions build
 //   pnpm exec firebase emulators:exec --only auth,firestore,database --project demo-security-fixes \
@@ -23,7 +25,6 @@ const env = {
   FIREBASE_DATABASE_EMULATOR_HOST: DATABASE,
   GCLOUD_PROJECT: projectId,
   FIREBASE_CONFIG: JSON.stringify({ projectId, databaseURL }),
-  RTDB_FUNCTION_REGION: 'us-central1',
   FIRESTORE_FUNCTION_REGION: 'us-central1',
   SYNC_ACCESS_FUNCTION_REGION: 'us-central1',
 }
@@ -53,7 +54,6 @@ const db = af.getFirestore(admin),
   rtdb = ad.getDatabase(admin),
   adminAuth = aauth.getAuth(admin)
 const access = await import('../../functions/lib/project-access.js')
-const epoch = await import('../../functions/lib/scene-connection-epoch.js')
 
 const run = `run${Date.now().toString(36)}`
 const password = 'Synthetic-fixture-123!'
@@ -188,18 +188,12 @@ describe('C2: share documents no longer leak emails', () => {
     assert.equal((await fs.getDoc(fs.doc(users.owner.db, 'boardShareViews', R))).exists(), true)
   })
 
-  test('rules still authorize invitees from the authoritative policy', async () => {
-    // Legacy (no boardScenes) boards allow editors to rename through boardShares.
-    await fs.updateDoc(fs.doc(users.editor.db, 'boardShares', B), {
-      boardName: 'Renamed by editor',
-      updatedAt: new Date().toISOString(),
-    })
-    await denied(
-      fs.updateDoc(fs.doc(users.viewer.db, 'boardShares', B), {
-        boardName: 'viewer',
-        updatedAt: new Date().toISOString(),
-      }),
-    )
+  test('share policies are written by functions only, even by editors', async () => {
+    // Editors rename through the renameBoardV2 callable; clients never write boardShares.
+    for (const who of [users.owner, users.editor, users.viewer])
+      await denied(
+        fs.updateDoc(fs.doc(who.db, 'boardShares', B), { boardName: 'Renamed', updatedAt: new Date().toISOString() }),
+      )
   })
 
   test('RTDB access mirror (readerEmails/editorEmails) is unreadable by clients', async () => {
@@ -324,9 +318,9 @@ describe('C3: only the owner manages a project', () => {
   })
 })
 
-describe('C4: epoch records cannot be rotated by another user', () => {
-  test('a second editor cannot hijack a session id', async () => {
-    const boardId = `${run}-epoch`
+describe('v1 RTDB paths (C4 epoch records, C5 lobby) stay closed', () => {
+  test('clients can neither read nor write them', async () => {
+    const boardId = `${run}-v1-rtdb`
     await rtdb.ref(`boardAccess/${boardId}`).set({
       version: 1,
       ownerId: users.owner.uid,
@@ -339,114 +333,10 @@ describe('C4: epoch records cannot be rotated by another user', () => {
       readerEmails: '||',
       editorEmails: '||',
     })
-    const identity = (who) => ({ uid: who.uid, email: who.email, emailVerified: true })
-    const first = await epoch.mintSceneConnectionEpochForSession(identity(users.editor), boardId, 'victim-tab', 1, rtdb)
-    await assert.rejects(
-      epoch.mintSceneConnectionEpochForSession(identity(users.linkEditor), boardId, 'victim-tab', 1, rtdb),
-      (error) => error.code === 'permission-denied',
-    )
-    const record = (await rtdb.ref(`system/sceneConnectionEpochs/${boardId}/victim-tab`).get()).val()
-    assert.equal(record.userId, users.editor.uid)
-    assert.equal(record.token, first.connectionEpoch)
-    // After a disconnect only the token is removed; the owner of the session may re-mint, others still may not.
-    await rtdb.ref(`system/sceneConnectionEpochs/${boardId}/victim-tab/token`).remove()
-    await assert.rejects(
-      epoch.mintSceneConnectionEpochForSession(identity(users.linkEditor), boardId, 'victim-tab', 1, rtdb),
-    )
-    const again = await epoch.mintSceneConnectionEpochForSession(identity(users.editor), boardId, 'victim-tab', 1, rtdb)
-    assert.equal(again.generation, 2)
-  })
-})
-
-describe('C5: lobby (activeSessions) records', () => {
-  const PUBLIC = `${run}-lobby-public`,
-    PRIVATE = `${run}-lobby-private`
-  const record = (who, sessionId, extra = {}) => ({
-    userId: who.auth.currentUser.uid,
-    sessionId,
-    sceneGeneration: 1,
-    joinedAt: Date.now(),
-    lastSeen: { '.sv': 'timestamp' },
-    ...extra,
-  })
-  before(async () => {
-    const base = {
-      version: 1,
-      ownerId: users.owner.uid,
-      projectId: 'none',
-      inheritProjectAccess: false,
-      blocked: false,
-      ownerActive: true,
-      publicWrite: false,
-      readerEmails: '||',
-      editorEmails: '||',
-    }
-    await rtdb.ref(`boardAccess/${PUBLIC}`).set({ ...base, publicRead: true })
-    await rtdb.ref(`boardAccess/${PRIVATE}`).set({ ...base, publicRead: false })
-  })
-
-  test('a reader may write a well-formed, fresh record for themselves', async () => {
-    const { anonymous } = users
-    assert.equal(await rest(`activeSessions/${PUBLIC}/s-ok`, anonymous, 'PUT', record(anonymous, 's-ok')), 200)
-    assert.equal(
-      await rest(
-        `activeSessions/${PUBLIC}/s-ok2`,
-        anonymous,
-        'PUT',
-        record(anonymous, 's-ok2', { lastSeen: Date.now() }),
-      ),
-      200,
-    )
-  })
-
-  test('forged, stale or malformed records are rejected', async () => {
-    const { anonymous, outsider, editor } = users
-    const put = (sessionId, body, who = anonymous, board = PUBLIC) =>
-      rest(`activeSessions/${board}/${sessionId}`, who, 'PUT', body)
-    assert.equal(await put('s-old', record(anonymous, 's-old', { lastSeen: 1 })), 401, 'stale lastSeen')
-    assert.equal(
-      await put('s-future', record(anonymous, 's-future', { lastSeen: Date.now() + 3_600_000 })),
-      401,
-      'future lastSeen',
-    )
-    assert.equal(
-      await put('s-join', record(anonymous, 's-join', { joinedAt: Date.now() + 3_600_000 })),
-      401,
-      'future joinedAt',
-    )
-    assert.equal(
-      await put('s-extra', record(anonymous, 's-extra', { displayName: 'x'.repeat(1000) })),
-      401,
-      'extra field',
-    )
-    assert.equal(await put('s-other', record(editor, 's-other')), 401, 'another uid')
-    assert.equal(await put('s-mismatch', record(anonymous, 'different')), 401, 'session id mismatch')
-    assert.equal(await put('s-type', record(anonymous, 's-type', { lastSeen: 'now' })), 401, 'non-numeric lastSeen')
-    assert.equal(await put('s-private', record(outsider, 's-private'), outsider, PRIVATE), 401, 'no read access')
-    assert.equal(await put('s-noauth', { ...record(anonymous, 's-noauth'), userId: 'x' }, null), 401, 'unauthenticated')
-    assert.equal(await rest(`activeSessions/${PUBLIC}/s-ok`, editor, 'DELETE'), 401, "deleting another user's record")
-  })
-
-  test('the server sweep removes stale records and keeps fresh ones', async () => {
-    await rtdb
-      .ref(`activeSessions/${PUBLIC}/s-stale`)
-      .set({
-        userId: 'ghost',
-        sessionId: 's-stale',
-        sceneGeneration: 1,
-        joinedAt: 0,
-        lastSeen: Date.now() - epoch.ACTIVE_SESSION_STALE_MS - 60_000,
-      })
-    await rtdb.ref(`activeSessions/${PUBLIC}/s-legacy`).set({ userId: 'ghost', sessionId: 's-legacy', joinedAt: 0 })
-    const result = await epoch.pruneStaleActiveSessions(rtdb, Date.now())
-    assert.ok(result.removed >= 2)
-    const sessions = (await rtdb.ref(`activeSessions/${PUBLIC}`).get()).val()
-    assert.equal(sessions['s-stale'], undefined)
-    assert.equal(sessions['s-legacy'], undefined)
-    assert.ok(sessions['s-ok'], 'fresh record kept')
-    assert.ok(
-      epoch.ACTIVE_SESSION_HEARTBEAT_MS * 3 < epoch.ACTIVE_SESSION_STALE_MS,
-      'several heartbeats fit in the stale window',
-    )
+    const lobby = { userId: users.anonymous.auth.currentUser.uid, sessionId: 's1', joinedAt: Date.now(), lastSeen: Date.now() }
+    assert.equal(await rest(`activeSessions/${boardId}/s1`, users.anonymous, 'PUT', lobby), 401)
+    assert.equal(await rest(`activeSessions/${boardId}`, users.owner), 401)
+    assert.equal(await rest(`system/sceneConnectionEpochs/${boardId}/s1/token`, users.editor, 'DELETE'), 401)
+    assert.equal(await rest(`system/sceneConnectionEpochs/${boardId}`, users.owner), 401)
   })
 })

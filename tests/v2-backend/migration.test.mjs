@@ -1,13 +1,15 @@
-/** migrateBoardToV2: legacy chunked + embedded boards, history, images, idempotency, authorization. */
+/**
+ * migrateBoardToV2: legacy chunked + embedded boards, history, images, version notes, idempotency,
+ * authorization. Legacy content is seeded with raw Admin writes (tests/v2-wire/legacy-fixture.mjs).
+ */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { bucket, db, element, objectExists, seedBoard, unique, v2, legacy } from './helpers.mjs'
+import { MINUTE, bucket, db, element, objectExists, seedBoard, seedLegacyChunkedBoard, unique, v2 } from './helpers.mjs'
 
 const { migrateBoardToV2, migrateBoard } = await v2('migrate')
 const { processHeadWrite } = await v2('checkpoint-trigger')
+const { loadVersionNotes, notesVersionPath } = await v2('notes')
 const format = await v2('format')
-const { ensureScene, checkpointScene, loadSceneRevision } = await legacy('board-scenes')
-const { boardAsset } = await legacy('board-assets')
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const call = (fn, uid, data, email) =>
@@ -20,100 +22,113 @@ const download = async (path) => format.decodeSceneObject(new Uint8Array((await 
 const listScenes = async (boardId) => (await bucket.getFiles({ prefix: format.sceneObjectPrefix(boardId) }))[0].map((file) => file.name)
 
 describe('migrateBoardToV2', () => {
-  test('chunked legacy board with history and an image', async () => {
+  test('chunked legacy board with history, a named version, an image and version notes', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const viewerEmail = `${unique('vw')}@example.com`.toLowerCase()
-    const board = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })
-    const { boardId, ownerId, projectId } = board
-    const owner = { uid: ownerId }
-    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
-      scene: {
-        elements: [element('A', { version: 3, versionNonce: 11 })],
-        appState: { viewBackgroundColor: '#abcdef', zoom: { value: 2 }, scrollX: 40 },
-        files: {},
-      },
-    })
-    await ensureScene(boardId, owner)
-    let legacyHead = (await db.doc(`boardScenes/${boardId}`).get()).data()
-    assert.equal(legacyHead.historyProtocolVersion, 1, 'seeded a real legacy history board')
-
+    const { boardId, ownerId, projectId } = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })
     const imageId = unique('image')
     const imagePath = `users/${ownerId}/boards/${boardId}/assets/${imageId}`
-    await call(boardAsset, ownerId, {
-      operation: 'upload',
-      storagePath: imagePath,
-      projectId,
-      generation: legacyHead.generation,
-      expectedFence: legacyHead.restoreFence,
-      mimeType: 'image/png',
-      dataURL: `data:image/png;base64,${PIXEL}`,
-    })
-    const withImage = {
-      elements: [element('A', { version: 3, versionNonce: 11 }), element('IMG', { type: 'image', fileId: imageId, version: 1, versionNonce: 2 })],
-      appState: { viewBackgroundColor: '#abcdef' },
-      files: { [imageId]: { id: imageId, mimeType: 'image/png', storagePath: imagePath, created: 1, dataURL: '' } },
+    await bucket.file(imagePath).save(Buffer.from(PIXEL, 'base64'), { contentType: 'image/png', resumable: false })
+    const now = Date.now()
+    const headScene = {
+      elements: [element('A', { version: 4, versionNonce: 12 }), element('B', { version: 1, versionNonce: 3 })],
+      appState: { viewBackgroundColor: '#abcdef', zoom: { value: 2 }, scrollX: 40 },
+      files: {},
+      deletionLedger: [],
     }
-    await checkpointScene(boardId, withImage, legacyHead, owner)
-    legacyHead = (await db.doc(`boardScenes/${boardId}`).get()).data()
-    await checkpointScene(
+    await seedLegacyChunkedBoard({
+      ownerId,
+      projectId,
       boardId,
-      { elements: [element('A', { version: 4, versionNonce: 12 }), element('B', { version: 1, versionNonce: 3 })], appState: { viewBackgroundColor: '#abcdef' }, files: {} },
-      legacyHead,
-      owner,
-    )
-    legacyHead = (await db.doc(`boardScenes/${boardId}`).get()).data()
-    const legacyScene = (await loadSceneRevision(boardId, legacyHead)).scene
+      revisions: [
+        {
+          scene: { elements: [element('A', { version: 3, versionNonce: 11 })], appState: { viewBackgroundColor: '#abcdef' }, files: {} },
+          createdAt: new Date(now - 60 * MINUTE),
+        },
+        {
+          scene: {
+            elements: [element('A', { version: 3, versionNonce: 11 }), element('IMG', { type: 'image', fileId: imageId, version: 1, versionNonce: 2 })],
+            appState: { viewBackgroundColor: '#abcdef' },
+            files: { [imageId]: { id: imageId, mimeType: 'image/png', storagePath: imagePath, created: 1, dataURL: '' } },
+          },
+          createdAt: new Date(now - 40 * MINUTE),
+          named: 'With image',
+          notes: { 'slide-1': 'note of its time', 'slide-empty': '' },
+        },
+        { scene: headScene },
+      ],
+    })
 
     await assert.rejects(call(migrateBoardToV2, unique('stranger'), { boardId }), fails('permission-denied'))
-    // Viewers may migrate too (notes-parity.test.mjs); this test migrates as the editor.
     assert.equal((await db.doc(format.sceneHeadPath(boardId)).get()).exists, false, 'denied calls write nothing')
 
+    // Viewers may migrate too (notes-parity.test.mjs); this test migrates as the editor.
     const result = await call(migrateBoardToV2, unique('editor'), { boardId }, editorEmail)
     assert.equal(result.migrated, true)
     assert.equal(result.source, 'chunked')
-    assert.ok(result.versionsMigrated >= 1, JSON.stringify(result))
+    assert.equal(result.versionsMigrated, 2, JSON.stringify(result))
     assert.equal(result.versionsFailed, 0)
-    assert.ok(result.droppedFields.every((field) => !['elements', 'appState', 'files'].includes(field)))
+    assert.deepEqual(result.droppedFields, ['deletionLedger'])
 
     const head = (await db.doc(format.sceneHeadPath(boardId)).get()).data()
     assert.equal(head.formatVersion, 2)
     assert.equal(head.reason, 'migrate')
     assert.equal(head.ownerId, ownerId)
     assert.equal(head.projectId, projectId)
-    assert.equal(head.revision, result.versionsMigrated + 1, 'versions take revisions below the head')
+    assert.equal(head.revision, 3, 'versions take revisions below the head')
     assert.ok(format.isSceneObjectPathFor(boardId, head.objectPath))
     const scene = await download(head.objectPath)
-    assert.deepEqual(scene.elements, legacyScene.elements, 'round-trip element equality')
-    assert.deepEqual(scene.appState, format.pickPersistedAppState(legacyScene.appState))
-    assert.equal(head.elementCount, legacyScene.elements.length)
+    assert.deepEqual(scene.elements, headScene.elements, 'round-trip element equality')
+    assert.deepEqual(scene.appState, format.pickPersistedAppState(headScene.appState))
+    assert.equal(head.elementCount, headScene.elements.length)
     assert.equal(head.sha256, format.sha256Hex(new Uint8Array((await bucket.file(head.objectPath).download())[0])))
 
     const versions = (await db.collection(format.sceneVersionsPath(boardId)).get()).docs.map((doc) => doc.data())
-    assert.equal(versions.length, result.versionsMigrated)
+    assert.deepEqual(versions.map((version) => version.revision).sort(), [1, 2])
     for (const version of versions) {
       assert.equal(version.keptBecause, 'migrated')
-      assert.ok(version.revision < head.revision)
-      assert.ok(version.expiresAt.toMillis() > Date.now())
       const versionScene = await download(version.objectPath)
       assert.deepEqual(version.fileIds, versionScene.fileIds)
     }
-    const imageVersion = versions.find((version) => version.fileIds.includes(imageId))
-    assert.ok(imageVersion, 'the legacy revision with the image became a v2 version')
-    const imageScene = await download(imageVersion.objectPath)
+    const automatic = versions.find((version) => version.revision === 1)
+    assert.equal(automatic.reason, 'edit')
+    assert.ok(automatic.expiresAt.toMillis() > Date.now())
+    const named = versions.find((version) => version.revision === 2)
+    assert.deepEqual([named.reason, named.label, named.expiresAt], ['named', 'With image', null], 'named versions never expire')
+    assert.deepEqual(named.fileIds, [imageId], 'the legacy revision with the image became a v2 version')
+    const imageScene = await download(named.objectPath)
     assert.deepEqual(imageScene.files[imageId], { id: imageId, mimeType: 'image/png', created: 1 }, 'metadata only')
     assert.ok(await objectExists(format.fileObjectPath(boardId, imageId)), 'image bytes copied to boards/{id}/files')
     assert.ok(result.files.copied.includes(imageId))
 
+    // Version notes are copied (not linked), so purging the legacy snapshots loses nothing.
+    const notesRoot = (await db.doc(notesVersionPath(boardId, '2')).get()).data()
+    assert.equal(notesRoot.pageCount, 1)
+    assert.equal('legacyNotesRevisionId' in notesRoot, false)
+    assert.deepEqual(await loadVersionNotes(boardId, '2'), { 'slide-1': 'note of its time' })
+    assert.deepEqual(await loadVersionNotes(boardId, '1'), {}, 'a version without a legacy snapshot has no notes')
+
     // Idempotent; legacy data untouched.
+    const legacyHead = (await db.doc(`boardScenes/${boardId}`).get()).data()
     const again = await call(migrateBoardToV2, ownerId, { boardId })
     assert.equal(again.migrated, false)
     assert.equal(again.head.objectPath, head.objectPath)
-    assert.equal((await db.doc(`boardScenes/${boardId}`).get()).data().headRevisionId, legacyHead.headRevisionId)
+    assert.deepEqual((await db.doc(`boardScenes/${boardId}`).get()).data(), legacyHead)
 
     // The first v2 save after migration keeps the migration baseline.
     const next = { ...head, revision: head.revision + 1, objectPath: format.sceneObjectPath(boardId, head.revision + 1, '11111111-aaaa'), reason: 'edit' }
     const outcome = await processHeadWrite(boardId, head, next)
     assert.equal(outcome.keptBecause, 'migrated')
+  })
+
+  test('a corrupt legacy head revision fails the migration and writes nothing', async () => {
+    const { boardId, ownerId, projectId } = await seedBoard()
+    await seedLegacyChunkedBoard({ ownerId, projectId, boardId, revisions: [{ scene: { elements: [element('A')], appState: {}, files: {} } }] })
+    const head = (await db.doc(`boardScenes/${boardId}`).get()).data()
+    await db.doc(`boardScenes/${boardId}/revisions/${head.headRevisionId}`).update({ candidateDigest: '0'.repeat(64) })
+    await assert.rejects(migrateBoard(boardId, { actor: { uid: ownerId } }), fails('failed-precondition'))
+    assert.equal((await db.doc(format.sceneHeadPath(boardId)).get()).exists, false)
+    assert.deepEqual(await listScenes(boardId), [])
   })
 
   test('embedded-only board: data URL image, normalized versions, concurrent calls', async () => {
@@ -142,6 +157,22 @@ describe('migrateBoardToV2', () => {
     const [bytes] = await bucket.file(format.fileObjectPath(boardId, fileId)).download()
     assert.equal(bytes.toString('base64'), PIXEL)
     assert.equal((await db.collection(format.sceneVersionsPath(boardId)).get()).size, 0)
+  })
+
+  test('embedded scenes on the share and the private board merge by LWW', async () => {
+    const { boardId, ownerId, projectId } = await seedBoard()
+    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
+      scene: { elements: [element('A', { version: 2 }), element('P')], appState: { theme: 'dark' }, files: {} },
+    })
+    await db.doc(`boardShares/${boardId}`).update({
+      scene: { elements: [element('A', { version: 3, x: 99 }), element('S')], appState: { viewBackgroundColor: '#111111' }, files: {} },
+    })
+    const result = await migrateBoard(boardId, { actor: { uid: ownerId } })
+    assert.equal(result.source, 'embedded')
+    const scene = await download(result.head.objectPath)
+    assert.deepEqual(scene.elements.map((item) => [item.id, item.version]), [['A', 3], ['P', 1], ['S', 1]])
+    assert.equal(scene.elements[0].x, 99)
+    assert.deepEqual(scene.appState, { theme: 'dark', viewBackgroundColor: '#111111' })
   })
 
   test('never copies an image from another board or an arbitrary path', async () => {

@@ -1,63 +1,44 @@
 /**
- * Read-only access to legacy (v1) board content for migration. Reuses the existing server-side
- * reader (`loadSceneRevision` in board-scenes.ts) and deletion-ledger merge; nothing here writes
- * to legacy documents.
+ * Read-only access to legacy (v1) board content for migration: the chunked head revision and its
+ * history (legacy-scene-read.ts), or the embedded scene on the board documents for boards that
+ * were never chunked. Nothing here writes to legacy documents.
  */
-import { createHash } from 'node:crypto';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { loadSceneRevision } from '../board-scenes.js';
-import { reconcileElementsAndDeletionLedger } from '../scene-deletion-ledger.js';
 import { CHECKPOINT_INTERVAL_MS, VERSION_TTL_MS } from './format.js';
+import { loadLegacySceneRevision } from './legacy-scene-read.js';
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** Per element id the winner by v1's LWW rule: higher version, or lower nonce on a tie. */
+function mergeElements(...sides) {
+    const merged = new Map();
+    for (const side of sides)
+        for (const element of side) {
+            if (!isObject(element) || typeof element.id !== 'string' || !element.id)
+                continue;
+            const previous = merged.get(element.id);
+            const version = Number(element.version ?? 0);
+            const previousVersion = Number(previous?.version ?? 0);
+            if (!previous ||
+                version > previousVersion ||
+                (version === previousVersion && Number(element.versionNonce ?? 0) < Number(previous.versionNonce ?? 0)))
+                merged.set(element.id, element);
+        }
+    return [...merged.values()];
+}
+/** The private board's and the share's embedded scenes, merged as the v1 client merged them. */
 function mergeEmbedded(left, right) {
     const a = isObject(left) ? left : null;
     const b = isObject(right) ? right : null;
     if (!a && !b)
         return null;
-    const merged = reconcileElementsAndDeletionLedger(a?.elements ?? [], b?.elements ?? [], [], []);
     return {
         ...(a ?? {}),
         ...(b ?? {}),
-        elements: merged.elements,
+        elements: mergeElements(a?.elements ?? [], b?.elements ?? []),
         appState: { ...(a?.appState ?? {}), ...(b?.appState ?? {}) },
         files: { ...(a?.files ?? {}), ...(b?.files ?? {}) },
     };
 }
-const digest = (value) => createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex');
-/**
- * Everything a legacy writer can change that the migration copies: the chunked head revision,
- * generation and restore lock, and the embedded scenes on the board documents. migrateBoard
- * re-reads it inside the transaction that creates the v2 head, so a legacy write that lands
- * while the migration converts content makes the migration retry instead of losing that write.
- */
-export function legacyFence(head, share, privateBoard) {
-    return JSON.stringify({
-        headRevisionId: head?.headRevisionId ?? null,
-        generation: head?.generation ?? null,
-        restoreOperationId: head?.restoreOperationId ?? null,
-        shareScene: digest(share?.scene),
-        boardScene: digest(privateBoard?.scene),
-    });
-}
-function legacyRefs(boardId, binding) {
-    const db = getFirestore();
-    return {
-        head: db.doc(`boardScenes/${boardId}`),
-        share: db.doc(`boardShares/${boardId}`),
-        privateBoard: binding.projectId
-            ? db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`)
-            : null,
-    };
-}
-/** The fence as seen inside `tx` (reads only; call before any transactional write). */
-export async function readLegacyFence(tx, boardId, binding) {
-    const refs = legacyRefs(boardId, binding);
-    const head = await tx.get(refs.head);
-    const share = await tx.get(refs.share);
-    const privateBoard = refs.privateBoard ? await tx.get(refs.privateBoard) : null;
-    return legacyFence(head.data(), share.data(), privateBoard?.data());
-}
-/** Binding resolution mirrors ensureScene: share first, then the legacy head, then the request. */
+/** Binding resolution: share first, then the legacy head, then the request. */
 export async function readLegacyBoard(boardId, fallbackOwnerId, requestedProjectId) {
     const db = getFirestore();
     const [headSnapshot, shareSnapshot] = await Promise.all([
@@ -70,15 +51,13 @@ export async function readLegacyBoard(boardId, fallbackOwnerId, requestedProject
         ownerId: share?.ownerId ?? head?.ownerId ?? fallbackOwnerId,
         projectId: share?.projectId ?? head?.projectId ?? requestedProjectId ?? null,
     };
-    const privateRef = legacyRefs(boardId, binding).privateBoard;
-    const privateBoard = privateRef ? (await privateRef.get()).data() : undefined;
-    const fence = legacyFence(head, share, privateBoard);
-    if (head?.headRevisionId) {
-        const { scene } = await loadSceneRevision(boardId, head);
-        return { binding, source: 'chunked', head, scene, fence };
-    }
+    if (head?.headRevisionId)
+        return { binding, source: 'chunked', head, scene: await loadLegacySceneRevision(boardId, head) };
+    const privateBoard = binding.projectId
+        ? (await db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`).get()).data()
+        : undefined;
     const scene = mergeEmbedded(privateBoard?.scene, share?.scene);
-    return { binding, source: scene ? 'embedded' : 'none', head, scene, fence };
+    return { binding, source: scene ? 'embedded' : 'none', head, scene };
 }
 const toMillis = (value) => value instanceof Timestamp
     ? value.toMillis()
@@ -168,5 +147,5 @@ export async function listLegacyVersionCandidates(boardId, head, nowMs, max) {
 }
 /** Load one legacy revision's scene. Throws if it was swept or is corrupt. */
 export async function loadLegacyRevision(boardId, revisionId, generation) {
-    return (await loadSceneRevision(boardId, { headRevisionId: revisionId, generation })).scene;
+    return loadLegacySceneRevision(boardId, { headRevisionId: revisionId, generation });
 }

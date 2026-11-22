@@ -7,8 +7,13 @@
  * the old bug — skips the server comparison entirely and leaves the record forever.
  */
 import { getDatabase, type Reference } from 'firebase-admin/database'
-import { canonicalStringify } from '../scene-codec.js'
-import { roomElementsPath, roomPresencePath, roomSessionsPath, type SceneElement } from './format.js'
+import {
+  canonicalStringify,
+  roomElementsPath,
+  roomPresencePath,
+  roomSessionsPath,
+  type SceneElement,
+} from './format.js'
 
 type RoomRecord = { version?: unknown; versionNonce?: unknown }
 

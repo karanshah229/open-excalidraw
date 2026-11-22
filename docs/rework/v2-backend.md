@@ -231,3 +231,19 @@ Rollback before step 4 is a plain redeploy. After step 4, migrated boards can be
 7. **Deleted heads.** Objects of a board whose head document is deleted are never visited, because the sweep walks `sceneHeads`. Board deletion is soft today, so this does not happen yet.
 8. **New boards while legacy code runs.** `createProjectBoard` still calls the legacy `ensureScene`, so a board created after the functions deploy gets a `boardScenes` document. The v2 rules then refuse a client-created first head (`v2NoLegacyContent`). The v2 client must call `migrateBoardToV2` when `sceneHeads/{id}` is missing (it creates the head from whatever legacy content exists, or an empty one). It does not do this yet.
 9. **onDisconnect arming residual.** Allowing removal of a missing record lets a reader arm removal of a session id that does not exist yet. If a victim later writes under that exact id, the arming client's disconnect removes the victim's record. Session ids are random per instance, so this needs a guessed or reused id, and the effect is only that a session or presence entry disappears until the victim's next write.
+
+## Phase 3 server (v1 backend deleted)
+
+The v1 scene, history, collaboration-fence and maintenance backend is gone from `functions/src`, together with its rules. What is left is the v2 core, project access, speaker notes and the migration path.
+
+| Kept | Notes |
+|---|---|
+| Exports | `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`, `renameBoardV2`, `slideNotes`, `mirrorBoardAccessToRtdb`, and the project-access functions (`manageProject`, `manageBoardAccess`, `listSharedProjects`, `createProjectBoard`, `mirrorProjectAccess`, `publishProjectBoard`, `syncBoardShareView`, `syncProjectShareView`) |
+| Migration | `v2/migrate.ts`, `v2/migrate-all-admin.ts`, `v2/legacy-reader.ts`, `v2/migrate-files.ts`, plus `v2/legacy-scene-read.ts` (chunked revisions) and `v2/legacy-notes.ts` (note snapshots). Admin SDK reads only; delete them once every environment has run `scripts/v2/migrate-all.mjs --apply` and the legacy data is purged |
+| Rules | `v2NoLegacyContent` in `firestore.rules`, until the legacy data is purged |
+
+- **Speaker notes are v2-only.** `slideNotes/{id}/notes/*` are authoritative; writes are revision-checked with receipts under `slideNotes/{id}/receipts` (TTL on `expiresAt` in `firestore.indexes.json`). Migration copies the legacy snapshot into the documents (`flattenLegacyNotes`) and copies each migrated version's snapshot text into `slideNotes/{id}/versions/{rev}/pages/*`, so the legacy purge loses nothing.
+- **No rollout gate and no migration fence.** Nothing can write legacy content any more (no legacy callables; rules refuse `scene`/`sceneId`), so `markLegacyRoomMigrated`, the RTDB `migratedToV2` flag, the legacy-change fence and the "legacy restore in progress" refusal are gone.
+- **Rules.** `boardShares` is written by functions only (editors rename through `renameBoardV2`); private board metadata never carries `scene`/`sceneId`; the `boardScenes/**`, lobby, history, snapshot and legacy asset rules are gone; `database.rules.json` keeps only `boardAccess`, `projectAccess` and `rooms`.
+- **Params removed:** `RTDB_FUNCTION_REGION`, `SCENE_TOMBSTONE_COMPACTION_ENABLED`, `SCENE_COMPACTION_TEST_HOLD_MS`.
+- **Tests.** Legacy content is seeded with raw Admin writes (`tests/v2-wire/legacy-fixture.mjs`: embedded scenes, chunked revisions with history, named versions and note snapshots).

@@ -2,14 +2,17 @@ import { getFirestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { boardRole } from './access-role.js'
 
-export type SceneActor = { uid: string; email?: string; trusted?: boolean }
+export type SceneActor = { uid: string; email?: string }
 export type SceneBinding = { ownerId: string; projectId: string | null }
 function denied(): never {
   throw new HttpsError('permission-denied', 'Current board editing access is required.')
 }
 const live = (value: any) => value && !value.deletedAt && value.active !== false
 
-/** All governing documents are read again inside publication's transaction. */
+/**
+ * Board access for v2 callables (migration, rename): the board's live metadata, the share binding
+ * and role. `editing` requires owner or editor. Reads join `tx` when given.
+ */
 export async function authorizeScene(
   boardId: string,
   binding: SceneBinding,
@@ -39,11 +42,6 @@ export async function authorizeScene(
     )
       denied()
   } else if (!share) denied()
-  if (actor.trusted) {
-    // Trusted compaction remains bound to a live, published board, never private arbitrary IDs.
-    if (!share || share.pending || parentPolicy?.pending) denied()
-    return
-  }
   const role = share
     ? boardRole(share, actor.uid, actor.email, parentPolicy)
     : actor.uid === binding.ownerId

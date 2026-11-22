@@ -1,6 +1,6 @@
 /**
  * The v2 emulator suites run against the REAL repository rules (firestore.rules, storage.rules,
- * database.rules.json), which contain both the legacy and the v2 rules since the integration.
+ * database.rules.json).
  * Copies them (and a short emulator TMP directory helper) for runners that work in a temp dir.
  *
  *   node tests/v2-backend/rules-files.mjs <outDir>

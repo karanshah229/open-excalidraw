@@ -617,9 +617,7 @@ export const createProjectBoard = onCall({ region }, async (request) => {
         });
     });
     await syncPolicyView('board', boardId);
-    // No legacy `boardScenes` document: v2 creates the first head on first open (migrateBoardToV2,
-    // source 'none'), and a v1 client bootstraps its legacy head lazily (`ensureBoardScene` from the
-    // shared-board loader and the first commit), so new boards never carry a legacy head.
+    // No scene is written here: the first open creates the scene head (migrateBoardToV2, source 'none').
     await mirrorCurrentPolicy('board', boardId);
     return board;
 });

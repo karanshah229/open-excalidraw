@@ -15,12 +15,11 @@
  *   --start-after <boardId>    resume the boardScenes walk after this id (printed as nextCursor)
  *   --include-embedded         also migrate never-chunked boards found via users/*\/projects/*\/boards
  *   --bucket <name>            Storage bucket (default <project>.appspot.com)
- *   --database-url <url>       RTDB URL (default https://<project>-default-rtdb.firebaseio.com)
  *   --report <file>            write the full JSON report to this file
  *   --i-understand-production  required in addition to --project for the production project
  *
  * The migration is idempotent: boards that already have sceneHeads/{id} are reported as
- * `already-v2` (with --apply their legacy RTDB room fence is re-asserted). One failing board never
+ * `already-v2`. One failing board never
  * stops the batch; re-run the script to retry failures.
  */
 import { writeFile } from 'node:fs/promises'
@@ -39,7 +38,6 @@ export function parseArgs(argv) {
     '--limit': 'limit',
     '--start-after': 'startAfter',
     '--bucket': 'bucket',
-    '--database-url': 'databaseURL',
     '--report': 'report',
   }
   for (let index = 0; index < argv.length; index++) {
@@ -70,7 +68,7 @@ export function parseArgs(argv) {
 
 const usage = () => {
   console.log(`usage: node scripts/v2/migrate-all.mjs --project <id> [--apply] [--limit n] [--start-after id]
-       [--include-embedded] [--bucket name] [--database-url url] [--report file] [--i-understand-production]
+       [--include-embedded] [--bucket name] [--report file] [--i-understand-production]
 Dry run unless --apply is given.`)
 }
 
@@ -110,7 +108,6 @@ export async function main(argv = process.argv.slice(2)) {
     ...(emulated ? {} : { credential: applicationDefault() }),
     projectId: options.project,
     storageBucket: options.bucket ?? `${options.project}.appspot.com`,
-    databaseURL: options.databaseURL ?? `https://${options.project}-default-rtdb.firebaseio.com`,
   })
   const { migrateAllBoardsToV2 } = await import(pathToFileURL(lib).href)
   const counts = {}

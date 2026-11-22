@@ -7,8 +7,7 @@
  * the old bug — skips the server comparison entirely and leaves the record forever.
  */
 import { getDatabase } from 'firebase-admin/database';
-import { canonicalStringify } from '../scene-codec.js';
-import { roomElementsPath, roomPresencePath, roomSessionsPath } from './format.js';
+import { canonicalStringify, roomElementsPath, roomPresencePath, roomSessionsPath, } from './format.js';
 /** True when the persisted head already contains this record's change (head wins LWW or ties). */
 export function recordPersistedByHead(record, headElement) {
     if (!headElement || !record || typeof record !== 'object')

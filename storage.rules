@@ -15,27 +15,13 @@ service firebase.storage {
       && (readPolicy(data) || (parentExists(data) && data.get('inheritProjectAccess', true) && readPolicy(project(data)))); }
     function editBoard(data) { return live(data) && (!parentExists(data) || live(project(data)))
       && (editPolicy(data) || (parentExists(data) && data.get('inheritProjectAccess', true) && editPolicy(project(data)))); }
-    // Image bytes and metadata are served only by the authorized Admin gateway.
-    match /users/{userId}/boards/{boardId}/assets/{fileId} {
-      allow read, write: if false;
-    }
-    match /boards/{boardId}/assets/{fileId} {
-      allow read, write: if false;
-    }
-    match /boards/{boardId}/snapshots/{snapshotId} {
-      allow read: if readBoard(board(boardId)) && (!firestore.exists(/databases/(default)/documents/boardScenes/$(boardId))
-        || (firestore.get(/databases/(default)/documents/boardScenes/$(boardId)).data.get('historyProtocolVersion', 0) != 1));
-      allow write: if editBoard(board(boardId)) && !v2Migrated(boardId)
-        && (!firestore.exists(/databases/(default)/documents/boardScenes/$(boardId))
-          || firestore.get(/databases/(default)/documents/boardScenes/$(boardId)).data.get('historyProtocolVersion', 0) != 1);
-    }
-
     // =====================================================================================
-    // v2 board core (ADR 008): immutable scene objects and image files under boards/{boardId}/.
-    // Coexists with the legacy paths above during the rollout. Reuses readBoard and editBoard.
+    // Board core (ADR 008): immutable scene objects and image files under boards/{boardId}/.
+    // Reuses readBoard and editBoard. Everything else (including the legacy v1 asset and snapshot
+    // paths, read only by the migration through the Admin SDK) is denied.
     // =====================================================================================
 
-    // ---- Access: the ONLY place v2 Storage decides who may read/edit a board. -----------------
+    // ---- Access: the ONLY place Storage decides who may read/edit a board. --------------------
     // Same model as v2Access() in firestore.rules: live private metadata; boardShares policy if it
     // exists (binding must match, readBoard/editBoard incl. project inheritance); else owner only.
     function v2BoardLive(boardId, ownerId, projectId) {
@@ -106,8 +92,5 @@ service firebase.storage {
         && v2CanAccess(boardId, true, request.resource.metadata);
       allow update, delete: if false;
     }
-
-    // Rollout gate: legacy snapshot writes are refused once the board has a v2 head.
-    function v2Migrated(boardId) { return firestore.exists(/databases/(default)/documents/sceneHeads/$(boardId)); }
   }
 }

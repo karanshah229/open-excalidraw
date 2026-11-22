@@ -1,17 +1,16 @@
 /**
- * v1 parity on v2 boards: speaker notes (migration flattening, writes without the legacy head,
- * version notes for history previews), reader-triggered migration, and editor rename.
+ * v1 parity on v2 boards: speaker notes (migration flattening, writes, version notes for history
+ * previews), reader-triggered migration, and editor rename.
  */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { db, element, headDoc, putSceneObject, seedBoard, unique, v2, legacy } from './helpers.mjs'
+import { db, element, functionsModule, headDoc, putSceneObject, seedBoard, seedLegacyChunkedBoard, unique, v2 } from './helpers.mjs'
 
 const { migrateBoardToV2 } = await v2('migrate')
 const { processHeadWrite } = await v2('checkpoint-trigger')
 const { renameBoardV2 } = await v2('rename')
 const format = await v2('format')
-const { slideNotes } = await legacy('slide-notes')
-const { ensureScene, checkpointScene } = await legacy('board-scenes')
+const { slideNotes } = await functionsModule('slide-notes')
 
 const call = (fn, uid, data, email) =>
   fn.run({ auth: { uid, token: email ? { email, email_verified: true } : {} }, data, rawRequest: {} })
@@ -25,29 +24,15 @@ async function legacyBoardWithNotes() {
   const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
   const viewerEmail = `${unique('vw')}@example.com`.toLowerCase()
   const board = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })
-  const { boardId, ownerId } = board
-  await ensureScene(boardId, { uid: ownerId })
-  let head = (await db.doc(`boardScenes/${boardId}`).get()).data()
-  await checkpointScene(
+  const { boardId, ownerId, projectId } = board
+  // A chunked legacy board whose authoritative notes live in the legacy head's note snapshot.
+  await seedLegacyChunkedBoard({
+    ownerId,
+    projectId,
     boardId,
-    { elements: [element('A', { version: 2, versionNonce: 5 })], appState: {}, files: {} },
-    head,
-    { uid: ownerId },
-  )
-  head = (await db.doc(`boardScenes/${boardId}`).get()).data()
-  // A v1 note write: goes into the legacy note snapshot (needs generation and restore fence).
-  const written = await call(slideNotes, ownerId, {
-    operation: 'write',
-    boardId,
-    slideId: 'slide-1',
-    text: 'snapshot text',
-    revision: 0,
-    mutationId: unique('m'),
-    generation: head.generation,
-    expectedFence: head.restoreFence ?? 0,
+    revisions: [{ scene: { elements: [element('A', { version: 2, versionNonce: 5 })], appState: {}, files: {} } }],
+    notes: { 'slide-1': 'snapshot text' },
   })
-  assert.equal(written.revision, 1)
-  assert.ok((await db.doc(`boardScenes/${boardId}`).get()).data().notesRevisionId, 'legacy snapshot exists')
   // What a v1 restore leaves behind: documents that disagree with the authoritative snapshot.
   await db.doc(`slideNotes/${boardId}/notes/slide-1`).set({ text: 'stale document', revision: 1, generation: 1 })
   await db.doc(`slideNotes/${boardId}/notes/slide-gone`).set({ text: 'removed by restore', revision: 3, generation: 1 })
@@ -80,7 +65,7 @@ describe('v2 parity: notes, reader migration, rename', () => {
     assert.equal((await note(boardId, 'slide-1')).text, 'v2 text')
   })
 
-  test('notes on a migrated board: writes need no generation/fence and skip the legacy head; list and read agree', async () => {
+  test('notes on a migrated board: revision-checked, idempotent writes; legacy head untouched; list and read agree', async () => {
     const { boardId, ownerId, editorEmail, viewerEmail } = await legacyBoardWithNotes()
     await call(migrateBoardToV2, ownerId, { boardId })
     const legacyBefore = (await db.doc(`boardScenes/${boardId}`).get()).data()
@@ -95,14 +80,16 @@ describe('v2 parity: notes, reader migration, rename', () => {
     assert.equal((await call(slideNotes, editor, { ...write, mutationId: unique('m'), text: 'stale base' }, editorEmail)).conflict, true)
     const legacyAfter = (await db.doc(`boardScenes/${boardId}`).get()).data()
     assert.equal(legacyAfter.notesRevisionId, legacyBefore.notesRevisionId, 'legacy documents untouched')
-    assert.equal(legacyAfter.currentVersionId, legacyBefore.currentVersionId)
+    assert.deepEqual(legacyAfter, legacyBefore)
+    const receipt = (await db.doc(`slideNotes/${boardId}/receipts/${mutationId}`).get()).data()
+    assert.ok(receipt?.expiresAt, 'the write receipt lives under slideNotes/{id}/receipts and expires')
     await call(slideNotes, editor, { operation: 'write', boardId, slideId: 'slide-2', text: 'second', revision: 0, mutationId: unique('m') }, editorEmail)
     const listed = await call(slideNotes, editor, { operation: 'list', boardId }, editorEmail)
     assert.deepEqual(listed.notes, { 'slide-1': 'after migration', 'slide-2': 'second' })
     await assert.rejects(call(slideNotes, unique('viewer'), { operation: 'write', ...write, mutationId: unique('m') }, viewerEmail), fails('permission-denied'))
   })
 
-  test('v2 versions keep the notes of their time; migrated versions link the legacy snapshot', async () => {
+  test('v2 versions keep the notes of their time', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const { boardId, ownerId, projectId } = await seedBoard({ members: { [editorEmail]: 'editor' } })
     const editor = unique('editor')

@@ -166,7 +166,7 @@ export async function cleanupBoard(
     }
   }
 
-  // 4. Abandoned room (only for boards with a v2 head; legacy rooms live elsewhere).
+  // 4. Abandoned room (only for boards with a head).
   if (head) {
     result.room = await cleanupRoom(boardId, async () => {
       const loaded = await loadHeadScene()

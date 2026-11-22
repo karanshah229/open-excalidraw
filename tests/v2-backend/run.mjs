@@ -6,7 +6,7 @@
  *
  * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
  *    and adds a tiny entry that exports only the v2 functions.
- * 2. Copies the REAL repository rules (legacy + v2) into the temp dir.
+ * 2. Copies the REAL repository rules into the temp dir.
  * 3. Phase A: firestore, database, storage emulators (ports 9500–9599, project demo-v2-backend);
  *    runs tests/v2-backend/*.test.mjs sequentially (they share emulator state).
  * 4. Phase B: same plus the functions emulator; runs trigger.e2e.mjs against the deployed trigger.
@@ -60,7 +60,7 @@ await writeFile(
 )
 await writeFile(
   join(functionsDir, `.env.${PROJECT}`),
-  'FIRESTORE_FUNCTION_REGION=us-central1\nSYNC_ACCESS_FUNCTION_REGION=us-central1\nRTDB_FUNCTION_REGION=us-central1\nASSET_ENFORCE_APP_CHECK=false\n',
+  'FIRESTORE_FUNCTION_REGION=us-central1\nSYNC_ACCESS_FUNCTION_REGION=us-central1\nASSET_ENFORCE_APP_CHECK=false\n',
 )
 
 // 2. Rules + config.
@@ -102,7 +102,7 @@ const firebase = (only, script) =>
 const testFiles = (await readdir(here)).filter((name) => name.endsWith('.test.mjs')).sort()
 const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
 let failed = false
-console.log('[v2] phase A: rules, checkpoint, cleanup, migration, format')
+console.log('[v2] phase A: rules, checkpoint, cleanup, migration, notes, format')
 if ((await firebase('firestore,database,storage', nodeTest)) !== 0) failed = true
 if (!args.has('--skip-e2e')) {
   console.log('[v2] phase B: deployed trigger on the functions emulator')
