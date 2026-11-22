@@ -26,6 +26,7 @@ import {
 } from '../../apps/whiteboard/src/features/editor/persistence/v2/history-source'
 import { effectiveShareRole } from '../../apps/whiteboard/src/features/editor/persistence/v2/policy-role'
 import { isBoardMigratedError } from '../../apps/whiteboard/src/features/editor/board-upgrade'
+import { readV1CloudDraft } from '../../apps/whiteboard/src/features/editor/persistence/v2/legacy-draft'
 import { MemoryCloudBackend, el, waitFor } from '../v2-client/fakes'
 
 const status = (kind: SyncStatus['kind'], pending = false, extra: Partial<SyncStatus> = {}): SyncStatus => ({
@@ -269,4 +270,116 @@ test('reconnect: a transient head re-read failure is retried, then pending edits
   await waitFor(() => cloud.heads.get(boardId)?.revision === 1, 20000, 'saved after the retry')
   await waitFor(() => !session.status$.get().pending, 5000, 'synced')
   session.dispose()
+})
+
+test('history source: previews carry the speaker notes of the version and of the current entry', async () => {
+  const { session } = await sessionWithHistory()
+  const asked: { id: string; createdAt: number }[] = []
+  const source = createV2HistorySource({
+    history: session.history,
+    isLocal: false,
+    getCurrentScene: () => ({ elements: [el('a', 2), el('b')], appState: {}, files: {} }),
+    getCurrentNotes: async () => ({ a: 'current note' }),
+    getVersionNotes: async (version) => {
+      asked.push(version)
+      return { a: 'old note' }
+    },
+    applyRestore: () => {},
+  })
+  const page = await source.list()
+  assert.deepEqual((await source.preview(CURRENT_VERSION_ID)).notes, { a: 'current note' })
+  const preview = await source.preview(page.entries[1].id)
+  assert.deepEqual(preview.notes, { a: 'old note' })
+  assert.equal(asked[0].id, page.entries[1].id)
+  assert.equal(asked[0].createdAt, Date.parse(page.entries[1].createdAt))
+  // An unavailable notes service never fails the preview.
+  const failing = createV2HistorySource({
+    history: session.history,
+    isLocal: false,
+    getCurrentScene: () => ({ elements: [], appState: {}, files: {} }),
+    getVersionNotes: async () => {
+      throw new Error('offline')
+    },
+    applyRestore: () => {},
+  })
+  // Restore writes the version's notes back after the scene restore is durable (v1 parity).
+  let restoredNotes: Record<string, string> | null = null
+  const restoring = createV2HistorySource({
+    history: session.history,
+    isLocal: false,
+    getCurrentScene: () => ({ elements: [], appState: {}, files: {} }),
+    getVersionNotes: async () => ({ a: 'old note' }),
+    restoreNotes: async (notes) => {
+      restoredNotes = notes
+    },
+    applyRestore: () => {},
+  })
+  const restorePage = await restoring.list()
+  await restoring.restore(restorePage.entries[1].id, 'op-notes')
+  assert.deepEqual(restoredNotes, { a: 'old note' })
+  const failingPage = await failing.list()
+  const quiet = console.warn
+  console.warn = () => {}
+  try {
+    const result = await failing.preview(failingPage.entries[1].id)
+    assert.deepEqual(result.notes, {})
+    assert.ok(result.scene.elements.length > 0, 'the scene still previews')
+  } finally {
+    console.warn = quiet
+  }
+  session.dispose()
+})
+
+test('v1 local drafts: only unsynced shared drafts and owned scenes with unacknowledged scene changes import', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  const sources = (options: { shared?: any; outbox?: any[]; committed?: any }) => ({
+    readSharedDraft: async () => options.shared,
+    listOutbox: async () => options.outbox ?? [],
+    readCommittedScene: async () => options.committed,
+  })
+  const committed = {
+    elements: [el('own', 2)],
+    appState: {},
+    files: { f1: { id: 'f1', mimeType: 'image/png', dataURL: png, created: 1 }, f2: { id: 'f2', mimeType: 'image/png' } },
+  }
+  assert.equal(await readV1CloudDraft('b', 'u', sources({})), null, 'nothing stored')
+  assert.equal(
+    await readV1CloudDraft('b', 'u', sources({ committed, outbox: [{ changedFields: { name: true } }] })),
+    null,
+    'a rename-only outbox entry is not a scene draft',
+  )
+  assert.equal(
+    await readV1CloudDraft(
+      'b',
+      'u',
+      sources({ committed, outbox: [{ changedFields: { scene: true }, headAcknowledged: true }] }),
+    ),
+    null,
+    'an acknowledged scene change is synced',
+  )
+  const owned = await readV1CloudDraft('b', 'u', sources({ committed, outbox: [{ changedFields: { scene: true } }] }))
+  assert.deepEqual(
+    owned?.elements.map((e) => e.id),
+    ['own'],
+  )
+  assert.deepEqual(Object.keys(owned!.files), ['f1'], 'only inline image bytes are carried')
+  const both = await readV1CloudDraft(
+    'b',
+    'u',
+    sources({
+      shared: { scene: { elements: [el('own', 3), el('shared', 1)], appState: {}, files: {} } },
+      committed,
+      outbox: [{ changedFields: { scene: true } }],
+    }),
+  )
+  assert.deepEqual(
+    both?.elements.map((e) => `${e.id}:${e.version}`).sort(),
+    ['own:3', 'shared:1'],
+    'drafts merge LWW',
+  )
+  assert.equal(
+    await readV1CloudDraft('b', null, sources({ shared: { scene: { elements: [el('x')], appState: {}, files: {} } } })),
+    null,
+    'shared drafts are per account',
+  )
 })

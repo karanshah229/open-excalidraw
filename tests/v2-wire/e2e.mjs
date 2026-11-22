@@ -26,6 +26,9 @@ import {
   shareAsLinkEditor,
   signIn,
   waitForAdminDoc,
+  adminDoc,
+  openSlideNotes,
+  writeSlideNote,
   addElements,
   stamps,
   waitForCollab,
@@ -47,11 +50,18 @@ const only =
     .split(',') ?? null
 
 const results = []
+/** The last step reached in the running scenario (printed on failure). */
+let lastStep = ''
+const step = (label) => {
+  lastStep = label
+  trace(label)
+}
 const pageErrors = []
 const diagnostics = {}
 async function scenario(id, name, fn) {
   if (only && !only.includes(id)) return
   const start = Date.now()
+  lastStep = ''
   try {
     await fn()
     results.push({ id, name, ok: true, ms: Date.now() - start })
@@ -76,7 +86,7 @@ async function scenario(id, name, fn) {
       }
     }
     results.push({ id, name, ok: false, ms: Date.now() - start, error: String(error?.stack ?? error) })
-    console.log(`FAIL ${id}: ${name}: ${error?.message ?? error}`)
+    console.log(`FAIL ${id}: ${name}: ${error?.message ?? error}${lastStep ? ` (last step: ${lastStep})` : ''}`)
   }
 }
 const trace = (label) => process.env.V2_E2E_TRACE && console.log(`  trace ${label}`)
@@ -554,6 +564,37 @@ await scenario('image', 'image upload persists, shows after reload and in a hist
   await owner.keyboard.press('Escape')
 })
 
+await scenario('rename', 'a non-owner editor renames the shared board like in v1 (metadata + share policy)', async () => {
+  if (!editor.url().includes(`/boards/${boardId}`)) await openBoard(editor, boardId)
+  await editor.bringToFront()
+  const name = `Renamed by editor ${Date.now() % 100000}`
+  step("rename: edit name")
+  await editor.click('button.breadcrumb-edit-btn')
+  await editor.waitForSelector('input.breadcrumb-name-input')
+  // The input is focused on the next tick; keys typed before that would reach the canvas.
+  await editor.waitForFunction(() => document.activeElement?.classList.contains('breadcrumb-name-input'))
+  await editor.evaluate(() => document.querySelector('input.breadcrumb-name-input').select())
+  await editor.keyboard.type(name)
+  await editor.keyboard.press('Enter')
+  await waitForAdminDoc(`boardShares/${boardId}`, (doc) => doc?.fields?.boardName?.stringValue === name, 20000)
+  await waitForAdminDoc(
+    `users/${ownerUser.uid}/projects/${projectId}/boards/${boardId}`,
+    (doc) => doc?.fields?.name?.stringValue === name,
+    20000,
+  )
+  // A refused rename reverts the header; this one stays, also after a reload.
+  await sleep(800)
+  assert.equal(await editor.$eval('.breadcrumb-current', (node) => node.textContent), name)
+  step("rename: reload")
+  await editor.reload({ waitUntil: 'domcontentloaded' })
+  await waitForCanvas(editor)
+  await editor.waitForFunction(
+    (expected) => document.querySelector('.breadcrumb-current')?.textContent === expected,
+    { timeout: 20000 },
+    name,
+  )
+})
+
 await guest?.browserContext().close()
 untrack('guest')
 
@@ -622,6 +663,90 @@ await scenario('copy', 'Make a copy writes the first head of a new board', async
   await waitForLiveCount(owner, head.live.length)
 })
 
+await scenario('spectator', 'beyond the live editor cap a session only watches (banner), and edits once a slot frees', async () => {
+  // The cap is 10 (v1); DEV/emulator builds read a lower cap from localStorage so 3 tabs suffice.
+  const CAP_KEY = 'board-core:max-live-editors'
+  const setCap = (page) => page.evaluate((key) => localStorage.setItem(key, '2'), CAP_KEY)
+  const pages = []
+  try {
+    await owner.goto(base, { waitUntil: 'domcontentloaded' })
+    await owner.waitForFunction(
+      async () => Boolean((await import('/src/lib/firebase.ts')).getFirebaseAuth()?.currentUser),
+      { timeout: 20000 },
+    )
+    await setCap(owner)
+    const { boardId: capBoard } = await createBoard(owner, 'Spectator board')
+    await openBoard(owner, capBoard)
+    await shareAsLinkEditor(owner, capBoard, 'editor')
+    await owner.waitForFunction(() => window.__boardCoreV2?.roomMode === 'solo', { timeout: 20000 })
+    step("spectator: second joins")
+    const second = await newPage(browser, 'cap-second', pageErrors)
+    pages.push(second)
+    track('cap-second', second)
+    await signIn(second, await signUpUser('cap-second'))
+    await setCap(second)
+    await openBoard(second, capBoard)
+    await waitForCollab(owner, 1)
+    await waitForCollab(second, 1)
+    step("spectator: third joins")
+    const third = await newPage(browser, 'cap-third', pageErrors)
+    pages.push(third)
+    track('cap-third', third)
+    // Anonymous link editor, joins last. Set the cap on the board page itself and reload: leaving
+    // the workspace page right after its first Firestore start can strand the next page's client.
+    await third.goto(`${base}/boards/${capBoard}`, { waitUntil: 'domcontentloaded' })
+    await setCap(third)
+    await third.reload({ waitUntil: 'domcontentloaded' })
+    await waitForCanvas(third)
+    await third.waitForFunction(() => window.__boardCoreV2?.spectator === true, { timeout: 30000 })
+    await third.waitForSelector('.spectator-mode-banner', { timeout: 10000 })
+    assert.equal(await third.evaluate(() => window.__excalidrawAPI.getAppState().viewModeEnabled), true)
+    assert.equal(await owner.evaluate(() => window.__boardCoreV2.spectator), false)
+    assert.equal(await second.evaluate(() => window.__boardCoreV2.spectator), false)
+    // Spectators publish no presence: the owner lists only the second session.
+    await sleep(1500)
+    assert.equal(await owner.evaluate(() => window.__boardCoreV2.peers), 1, 'the spectator has no avatar')
+    // It still watches live edits.
+    await drawRectangle(owner, 400, 300)
+    await waitForLiveCount(third, 1)
+    step("spectator: slot frees")
+    // A slot frees up: the spectator becomes an editor.
+    await second.browserContext().close()
+    untrack('cap-second')
+    await third.waitForFunction(() => window.__boardCoreV2?.spectator === false, { timeout: 30000 })
+    await third.waitForFunction(() => !document.querySelector('.spectator-mode-banner'), { timeout: 10000 })
+    await third.waitForFunction(() => window.__excalidrawAPI.getAppState().viewModeEnabled === false, { timeout: 10000 })
+    await drawRectangle(third, 700, 500)
+    await waitForLiveCount(owner, 2, 30000)
+    await waitForSynced(owner)
+    assert.equal((await readHead(owner, capBoard)).live.length, 2)
+  } catch (error) {
+    for (const page of pages)
+      console.log(
+        '  diag cap',
+        JSON.stringify(
+          await page
+            .evaluate(() => ({
+              url: location.pathname,
+              api: Boolean(window.__excalidrawAPI),
+              loading: window.__excalidrawAPI?.getAppState().isLoading,
+              status: window.__boardCoreV2?.status,
+              spectator: window.__boardCoreV2?.spectator,
+              mode: window.__boardCoreV2?.roomMode,
+              text: document.body.innerText.slice(0, 200),
+            }))
+            .catch((e) => String(e)),
+        ),
+      )
+    throw error
+  } finally {
+    await owner.evaluate((key) => localStorage.removeItem(key), CAP_KEY).catch(() => {})
+    for (const page of pages) await page.browserContext().close().catch(() => {})
+    untrack('cap-second')
+    untrack('cap-third')
+  }
+})
+
 // ---- migration -----------------------------------------------------------------------------
 const v1Base = process.env.V2_V1_BASE ?? 'http://127.0.0.1:5191'
 const v1Up = await fetch(v1Base)
@@ -686,12 +811,319 @@ await scenario(
   },
 )
 
+/** A board created by the v1 core with one rectangle, committed to the legacy store. */
+async function v1SyncedBoard(label) {
+  const user = await signUpUser(label)
+  const v1 = await newPage(browser, `v1-${label}`, pageErrors)
+  track(`v1-${label}`, v1)
+  try {
+    step("v1: sign in + create")
+    await signIn(v1, user, v1Base)
+    const created = await createBoard(v1, `${label} board`)
+    step("v1: open + draw")
+    await openBoard(v1, created.boardId, v1Base)
+    await drawRectangle(v1, 400, 300)
+    await waitForLiveCount(v1, 1)
+    step("v1: wait synced")
+    await v1.waitForFunction(() => window.__hasUnsavedChanges?.() === false, { timeout: 60000 })
+    await waitForAdminDoc(`boardScenes/${created.boardId}`, (doc) => Boolean(doc?.fields?.headRevisionId), 40000)
+    return { user, ...created }
+  } finally {
+    await v1.browserContext().close()
+    untrack(`v1-${label}`)
+  }
+}
+const noteValue = (page) => page.$eval('#slide-notes-input', (node) => node.value)
+
+await scenario(
+  'notes',
+  'speaker notes on a migrated board save, survive reload, reach a collaborator; history previews show version notes',
+  async () => {
+    if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
+    const { user, boardId: notesBoard } = await v1SyncedBoard('notes')
+    const page = await newPage(browser, 'notes-owner', pageErrors)
+    track('notes-owner', page)
+    const collab = await newPage(browser, 'notes-editor', pageErrors)
+    track('notes-editor', collab)
+    try {
+      step("notes: v2 open (migrate)")
+      await signIn(page, user)
+      await openBoard(page, notesBoard)
+      assert.equal((await readHead(page, notesBoard)).reason, 'migrate', 'board migrated on first v2 open')
+      assert.ok(await adminDoc(`boardScenes/${notesBoard}`), 'the board keeps its legacy head')
+      const [slideId] = await addElements(page, [{ type: 'frame', slide: true, x: -600, y: -400, width: 400, height: 300 }])
+      await waitForSynced(page)
+      step("notes: write first note")
+      await openSlideNotes(page)
+      await writeSlideNote(page, 'First talking point')
+      const stored = await adminDoc(`slideNotes/${notesBoard}/notes/${slideId}`)
+      assert.equal(stored?.fields?.text?.stringValue, 'First talking point', 'the note reached the cloud')
+      assert.equal(stored?.fields?.v2?.booleanValue, true)
+
+      step("notes: reload")
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await waitForCanvas(page)
+      await openSlideNotes(page)
+      await page.waitForFunction(
+        () => document.querySelector('#slide-notes-input')?.value === 'First talking point',
+        { timeout: 20000 },
+      )
+
+      step("notes: collaborator")
+      await shareAsLinkEditor(page, notesBoard, 'editor')
+      await signIn(collab, await signUpUser('notes-editor'))
+      await openBoard(collab, notesBoard)
+      await openSlideNotes(collab)
+      await collab.waitForFunction(
+        () => document.querySelector('#slide-notes-input')?.value === 'First talking point',
+        { timeout: 20000 },
+      )
+
+      // History: a named version keeps the notes of its time; the note changes afterwards.
+      step("notes: named version")
+      await page.evaluate(() => window.__boardCoreV2.session.history.checkpoint('With notes'))
+      await page.waitForFunction(
+        async () =>
+          (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.some((v) => v.label === 'With notes'),
+        { timeout: 30000, polling: 500 },
+      )
+      const named = await page.evaluate(async () =>
+        (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.find((v) => v.label === 'With notes'),
+      )
+      await openSlideNotes(page)
+      step("notes: change note")
+      await writeSlideNote(page, 'Changed later')
+      await collab.reload({ waitUntil: 'domcontentloaded' })
+      await waitForCanvas(collab)
+      await openSlideNotes(collab)
+      await collab.waitForFunction(() => document.querySelector('#slide-notes-input')?.value === 'Changed later', {
+        timeout: 20000,
+      })
+      assert.equal(await noteValue(page), 'Changed later')
+
+      step("notes: history previews")
+      await page.keyboard.press('Escape')
+      await openHistory(page)
+      await page.waitForSelector(`[data-version-id="${named.id}"]`, { timeout: 20000 })
+      await page.click(`[data-version-id="${named.id}"]`)
+      await page.waitForFunction(
+        () => /First talking point/.test(document.querySelector('[data-testid="history-preview-notes"]')?.textContent ?? ''),
+        { timeout: 20000 },
+      )
+      await screenshot(page, out, '7-history-notes')
+      await page.click('[data-version-id="current"]')
+      await page.waitForFunction(
+        () => /Changed later/.test(document.querySelector('[data-testid="history-preview-notes"]')?.textContent ?? ''),
+        { timeout: 20000 },
+      )
+      step("notes: restore")
+      // Restoring the version restores its notes too (v1 parity), for everyone.
+      await page.click(`[data-version-id="${named.id}"]`)
+      await page.waitForFunction(() => !document.querySelector('[data-testid="history-restore"]')?.disabled, {
+        timeout: 20000,
+      })
+      await page.click('[data-testid="history-restore"]')
+      await page.waitForSelector('[data-testid="board-history-dialog"]', { hidden: true, timeout: 30000 })
+      await waitForAdminDoc(
+        `slideNotes/${notesBoard}/notes/${slideId}`,
+        (doc) => doc?.fields?.text?.stringValue === 'First talking point',
+        30000,
+      )
+      await openSlideNotes(page)
+      await page.waitForFunction(
+        () => document.querySelector('#slide-notes-input')?.value === 'First talking point',
+        { timeout: 20000 },
+      )
+      await collab.reload({ waitUntil: 'domcontentloaded' })
+      await waitForCanvas(collab)
+      await openSlideNotes(collab)
+      await collab.waitForFunction(
+        () => document.querySelector('#slide-notes-input')?.value === 'First talking point',
+        { timeout: 20000 },
+      )
+    } finally {
+      await page.browserContext().close()
+      await collab.browserContext().close()
+      untrack('notes-owner')
+      untrack('notes-editor')
+    }
+  },
+)
+
+await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are imported once on the first v2 open', async () => {
+  if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
+  const { user, boardId: draftBoard, projectId: draftProject } = await v1SyncedBoard('draft')
+  const page = await newPage(browser, 'draft-owner', pageErrors)
+  track('draft-owner', page)
+  const other = await newPage(browser, 'draft-editor', pageErrors)
+  track('draft-editor', other)
+  // In production v1 and v2 share an origin, so this device's v1 IndexedDB is visible to v2. The
+  // test's v1 app runs on another origin; the v1 storage is written here through the same modules.
+  const element = async (page, id, x) =>
+    page.evaluate(
+      async ({ id, x }) => {
+        const { prepareInitialElements } = await import('/src/features/editor/initial-elements.ts')
+        return prepareInitialElements([{ id, type: 'rectangle', x, y: 100, width: 80, height: 60, version: 1, versionNonce: 7 }])[0]
+      },
+      { id, x },
+    )
+  try {
+    await signIn(page, user)
+    step("draft: seed owned v1 draft")
+    const ownedDraft = await element(page, 'v1-offline-owned', 900)
+    await page.evaluate(
+      async ({ boardId, projectId, draft }) => {
+        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+        const firebase = await import('/src/lib/firebase.ts')
+        await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
+        const source = await (await fetch('/src/features/slides/notes-store.ts')).text()
+        const storageUrl = source.match(/from\s*"([^"]*storage[^"]*)"/)[1]
+        const { boardHistoryStore } = await import(storageUrl)
+        const now = new Date().toISOString()
+        // v1's local history of a synced board, then an edit made offline that never synced.
+        await boardHistoryStore.initialize({
+          id: boardId,
+          projectId,
+          name: 'draft board',
+          active: true,
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: 'synced',
+          cloudRevisionId: 'v1-synced-revision',
+          revision: 1,
+          baseRevision: 1,
+          syncAttempts: 0,
+          nextSyncAt: null,
+          lastSyncError: null,
+          formatVersion: 1,
+          scene: { elements: [], appState: {}, files: {} },
+        })
+        const committed = await boardHistoryStore.getCommittedContent(boardId)
+        await boardHistoryStore.save(
+          { ...committed.document, scene: { elements: [draft], appState: {}, files: {} } },
+          { changedFields: { scene: true } },
+        )
+      },
+      { boardId: draftBoard, projectId: draftProject, draft: ownedDraft },
+    )
+    step("draft: owner opens")
+    await openBoard(page, draftBoard)
+    await waitForLiveCount(page, 2, 30000)
+    await waitForSynced(page)
+    assert.ok((await readHead(page, draftBoard)).live.includes('v1-offline-owned'), 'owned v1 draft saved through v2')
+
+    step("draft: shared draft")
+    // Shared board: a collaborator's unsynced v1 draft.
+    await shareAsLinkEditor(page, draftBoard, 'editor')
+    const otherUser = await signUpUser('draft-editor')
+    await signIn(other, otherUser)
+    const sharedDraft = await element(other, 'v1-offline-shared', 1100)
+    await other.evaluate(
+      async ({ boardId, uid, draft }) => {
+        const { saveSharedSceneDraft } = await import('/src/features/sharing/shared-scene-drafts.ts')
+        await saveSharedSceneDraft(boardId, uid, { elements: [draft], appState: {}, files: {} })
+      },
+      { boardId: draftBoard, uid: otherUser.uid, draft: sharedDraft },
+    )
+    await openBoard(other, draftBoard)
+    await waitForLiveCount(other, 3, 30000)
+    await waitForSynced(other)
+    await waitForLiveCount(page, 3, 30000)
+    assert.ok((await readHead(other, draftBoard)).live.includes('v1-offline-shared'), 'shared v1 draft saved through v2')
+
+    step("draft: imported once")
+    // Imported once: a later deletion is not undone by the (still stored) v1 drafts on reload.
+    await page.evaluate(() => {
+      const api = window.__excalidrawAPI
+      window.__setUserInteracted()
+      api.updateScene({
+        elements: api
+          .getSceneElementsIncludingDeleted()
+          .map((e) => (e.id === 'v1-offline-owned' ? { ...e, isDeleted: true, version: e.version + 1 } : e)),
+        captureUpdate: 'IMMEDIATELY',
+      })
+    })
+    await waitForLiveCount(page, 2)
+    await waitForSynced(page)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await waitForCanvas(page)
+    await waitForSynced(page)
+    await sleep(1000)
+    assert.ok(!(await liveIds(page)).includes('v1-offline-owned'), 'the v1 draft is not imported a second time')
+  } finally {
+    await page.browserContext().close()
+    await other.browserContext().close()
+    untrack('draft-owner')
+    untrack('draft-editor')
+  }
+})
+
+await scenario(
+  'projectboard',
+  'createProjectBoard writes no legacy head; a v1 client bootstraps it lazily and round-trips edits',
+  async () => {
+    if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
+    const user = await signUpUser('project-board')
+    const v1 = await newPage(browser, 'v1-project', pageErrors)
+    track('v1-project', v1)
+    try {
+      await signIn(v1, user, v1Base)
+      step("project: create via callable")
+      const created = await v1.evaluate(async () => {
+        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+        const { projectService } = await import('/src/features/sharing/project-service.ts')
+        const firebase = await import('/src/lib/firebase.ts')
+        await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
+        const project = await workspaceApi.createProject('Shared project')
+        await workspaceApi.flushCloud()
+        await projectService.manage(project.id, 'share', {
+          policy: { generalAccess: 'restricted', generalRole: 'viewer', invitedEmails: [], collaborators: {} },
+          expectedRevision: 0,
+        })
+        const board = await projectService.createBoard(project.id, 'Project board')
+        return { boardId: board.id, projectId: project.id }
+      })
+      assert.equal(await adminDoc(`boardScenes/${created.boardId}`), null, 'no legacy boardScenes document')
+      assert.ok(await adminDoc(`boardShares/${created.boardId}`), 'the board is published to the project')
+      step("project: v1 open + draw")
+      // The first open bootstraps the legacy head server-side; under load that can take a while.
+      await v1.goto(`${v1Base}/boards/${created.boardId}`, { waitUntil: 'domcontentloaded' })
+      await waitForCanvas(v1, 120000)
+      await drawRectangle(v1, 400, 300)
+      await waitForLiveCount(v1, 1)
+      await waitForAdminDoc(`boardScenes/${created.boardId}`, (doc) => Boolean(doc?.fields?.headRevisionId), 120000)
+      await v1.waitForFunction(() => window.__hasUnsavedChanges?.() === false, { timeout: 120000 })
+      step("project: reload")
+      await v1.reload({ waitUntil: 'domcontentloaded' })
+      await waitForCanvas(v1)
+      await waitForLiveCount(v1, 1, 30000)
+    } catch (error) {
+      const info = await v1
+        .evaluate(() => ({
+          url: location.pathname,
+          api: Boolean(window.__excalidrawAPI),
+          loading: window.__excalidrawAPI?.getAppState().isLoading,
+          live: window.__excalidrawAPI?.getSceneElements().filter((e) => !e.isDeleted).length,
+          unsaved: window.__hasUnsavedChanges?.(),
+          text: document.body.innerText.slice(0, 300),
+        }))
+        .catch(() => null)
+      console.log('  diag v1-project', JSON.stringify(info))
+      await screenshot(v1, out, 'fail-projectboard-v1')
+      throw error
+    } finally {
+      await v1.browserContext().close()
+      untrack('v1-project')
+    }
+  },
+)
+
 await browser.close()
 const relevantErrors = pageErrors.filter(
   (e) =>
     !/ResizeObserver|ws:\/\/127\.0\.0\.1:9999/.test(e.error) &&
-    // The v1 tab of the legacy scenario is expected to fail its legacy writes after migration.
-    !(e.role === 'v1' && /bootstrap reservation changed|upgraded/i.test(e.error)),
+    // v1 tabs: legacy writes fail after migration, and the v1 bootstrap race reports a retried conflict.
+    !(e.role.startsWith('v1') && /bootstrap reservation changed|upgraded/i.test(e.error)),
 )
 await writeFile(resolve(out, 'results.json'), JSON.stringify({ base, results, pageErrors: relevantErrors }, null, 2))
 console.log(

@@ -1,8 +1,10 @@
 import { boardHistoryStore } from '@agentic-whiteboard/storage'
 import { historyEditingState, assertHistoryMutationAllowed } from '../history/history-editing-gate'
 import { useEffect, useRef, useState } from 'react'
+import { isBoardCoreV2 } from '../board-core/core-flag'
 import {
   acknowledgeNote,
+  appendNoteLog,
   callNote,
   MAX_NOTE_LENGTH,
   noteKey,
@@ -76,19 +78,24 @@ export function SlideNotes({
         const draft = draftRef.current!
         const gateEpoch = historyEditingState(boardId).epoch
         if (draft.dirty && !readOnly) {
-          const current = await boardHistoryStore.getCommittedContent(boardId)
-          if (!current) throw new Error('Load the complete board before saving notes.')
-          assertHistoryMutationAllowed(boardId, gateEpoch)
-          const generation = historyEditingState(boardId).generation
-          if (generation !== undefined && (draft.generation ?? 1) !== generation) throw new Error('BOARD_GENERATION_CONFLICT')
-          await boardHistoryStore.saveNotes(boardId, { ...current.notes, [slideId]: draft.text }, {
-            changedFields: { notes: [slideId] },
-            ...(historyEditingState(boardId).restoreFence !== undefined ? { expectedFence: historyEditingState(boardId).restoreFence } : {}),
-            fieldBases: { notes: { [slideId]: draft.revision } },
-          })
-          if (!active || gateEpoch !== historyEditingState(boardId).epoch) return
-          window.dispatchEvent(new CustomEvent('board-history-local-save', { detail: { boardId } }))
+          // v2 keeps no v1 local history (its versions come from the v2 core), so notes are saved
+          // in the drafts and the cloud notes store only; local boards also log them for previews.
+          if (!isBoardCoreV2) {
+            const current = await boardHistoryStore.getCommittedContent(boardId)
+            if (!current) throw new Error('Load the complete board before saving notes.')
+            assertHistoryMutationAllowed(boardId, gateEpoch)
+            const generation = historyEditingState(boardId).generation
+            if (generation !== undefined && (draft.generation ?? 1) !== generation) throw new Error('BOARD_GENERATION_CONFLICT')
+            await boardHistoryStore.saveNotes(boardId, { ...current.notes, [slideId]: draft.text }, {
+              changedFields: { notes: [slideId] },
+              ...(historyEditingState(boardId).restoreFence !== undefined ? { expectedFence: historyEditingState(boardId).restoreFence } : {}),
+              fieldBases: { notes: { [slideId]: draft.revision } },
+            })
+            if (!active || gateEpoch !== historyEditingState(boardId).epoch) return
+            window.dispatchEvent(new CustomEvent('board-history-local-save', { detail: { boardId } }))
+          }
           if (!cloud) {
+            if (isBoardCoreV2) await appendNoteLog(identity, boardId, slideId, draft.text)
             const next = await acknowledgeNote(draft, { text: draft.text, revision: draft.revision, conflict: false, updatedAt: null })
             if (!active || gateEpoch !== historyEditingState(boardId).epoch) return
             draftRef.current = next
@@ -212,8 +219,10 @@ export function SlideNotes({
     const gate = historyEditingState(boardId)
     await queue.current
     assertHistoryMutationAllowed(boardId, gate.epoch)
-    if (useRemote) await boardHistoryStore.acceptRemoteNote(boardId, slideId, remote.text)
-    else await boardHistoryStore.rebaseNoteIntent(boardId, slideId, remote.revision)
+    if (!isBoardCoreV2) {
+      if (useRemote) await boardHistoryStore.acceptRemoteNote(boardId, slideId, remote.text)
+      else await boardHistoryStore.rebaseNoteIntent(boardId, slideId, remote.revision)
+    }
     assertHistoryMutationAllowed(boardId, gate.epoch)
     const next = {
       ...draft,

@@ -22,7 +22,12 @@ export async function waitSettledSynced(
   while (Date.now() < deadline) {
     const log = await statusLog(page)
     const after = log.filter((e) => e.t >= since)
-    const left = after.some((e) => e.s !== 'Synced')
+    // The status in force at `since` counts too: the v2 core already shows "Saving" during the
+    // gesture, before `since`, so the board has left "Synced" even if no later change says so. The
+    // measure keeps its meaning for both cores: since -> the last transition to "Synced".
+    const atSince = log.filter((e) => e.t < since).at(-1)?.s
+    const savingAtSince = atSince === 'Saving' || atSince === 'Synced locally'
+    const left = savingAtSince || after.some((e) => e.s !== 'Synced')
     const now = Date.now()
     if (!left && now - since < graceMs) {
       await sleep(100)

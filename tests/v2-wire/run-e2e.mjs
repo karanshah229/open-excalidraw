@@ -91,12 +91,18 @@ try {
   )
   await waitHttp('http://127.0.0.1:5190/', 120_000, 'Vite v2')
   await waitHttp('http://127.0.0.1:5191/', 120_000, 'Vite v1')
-  const result = spawnSync(process.execPath, [resolve(root, 'tests/v2-wire/e2e.mjs'), ...e2eArgs], {
-    cwd: root,
-    env,
-    stdio: 'inherit',
+  // Asynchronous on purpose: a blocking spawnSync stops this process from draining the children's
+  // stdout pipes, and on Windows pipe writes are synchronous, so the Firebase CLI (with the auth
+  // emulator inside it) froze once its log filled the pipe buffer during long runs.
+  code = await new Promise((done) => {
+    const child = spawn(process.execPath, [resolve(root, 'tests/v2-wire/e2e.mjs'), ...e2eArgs], {
+      cwd: root,
+      env,
+      stdio: 'inherit',
+    })
+    child.on('error', () => done(1))
+    child.on('exit', (status) => done(status ?? 1))
   })
-  code = result.status ?? 1
 } catch (error) {
   console.error(error)
 } finally {

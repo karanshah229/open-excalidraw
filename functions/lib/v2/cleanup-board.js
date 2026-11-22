@@ -11,6 +11,7 @@
  */
 import { Timestamp } from 'firebase-admin/firestore';
 import { fileObjectPrefix, isSceneObjectPathFor, ORPHAN_GRACE_MS, parseFileObjectPath, sceneObjectPrefix, } from './format.js';
+import { deleteVersionNotes } from './notes.js';
 import { cleanupRoom } from './room-cleanup.js';
 import { deleteObjectIfExists, listObjectsPage, loadSceneObject } from './storage-io.js';
 import { headRef, readHead, versionsCollection } from './versions.js';
@@ -65,6 +66,8 @@ export async function cleanupBoard(boardId, nowMs = Date.now(), limits = DEFAULT
             // which the next run deletes again (idempotent).
             await doc.ref.delete();
             result.expiredVersionsDeleted++;
+            // The version's speaker-note snapshot goes with it (best effort; an orphan is harmless).
+            await deleteVersionNotes(boardId, doc.id).catch(() => { });
         }
     }
     // Retained versions after step 1 (one read of the whole collection; boards keep ~30 days).

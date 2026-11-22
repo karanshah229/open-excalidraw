@@ -1,0 +1,148 @@
+// Unit tests: v1-parity additions to the v2 session (live editor cap / spectators, one-time import
+// of unsynced v1 local drafts). In-memory fakes, no emulators.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { BoardScene } from '../../apps/whiteboard/src/features/board-core/board-session'
+import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
+import { isSpectatorSession } from '../../apps/whiteboard/src/features/board-core/live-room'
+import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
+import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import {
+  createV2BoardSession,
+  type V2BoardSessionOptions,
+} from '../../apps/whiteboard/src/features/board-core/v2-board-session'
+import { FakeRoomServer, FakeRoomTransport, MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from './fakes'
+
+const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 }
+let n = 0
+const newBoard = () => `parity-${++n}`
+const scene = (elements: El[]): BoardScene<El> => ({ elements, appState: {}, files: {} })
+
+function make(overrides: Partial<V2BoardSessionOptions<El>> & { boardId: string }) {
+  return createV2BoardSession<El>({
+    mode: 'cloud',
+    role: 'owner',
+    identity: { uid: 'user-a', name: 'A', color: '#f00' },
+    ownerUid: 'user-a',
+    local: new MemoryKeyValueBackend(),
+    connectivity: new ManualConnectivity(true),
+    activity: manualActivity(),
+    cloudOptions: fast,
+    peerFallbackMs: 60,
+    peerJitterMs: 20,
+    ...overrides,
+  })
+}
+async function headElements(backend: MemoryCloudBackend, boardId: string) {
+  return (await decodeSceneObject(backend.objects.get(backend.heads.get(boardId)!.objectPath)!)).elements as El[]
+}
+const idle = (session: ReturnType<typeof make>) =>
+  session.status$.get().kind === 'synced' && !session.status$.get().pending
+
+test('spectator rank: join order (server time), ties by session id; unlisted sessions are not spectators', () => {
+  const sessions = {
+    s1: { uid: 'a', joinedAt: 100 },
+    s2: { uid: 'b', joinedAt: 200 },
+    s0: { uid: 'c', joinedAt: 200 },
+    s3: { uid: 'd', joinedAt: 300 },
+  }
+  assert.equal(isSpectatorSession(sessions, 's1', 2), false)
+  assert.equal(isSpectatorSession(sessions, 's0', 2), false, 'tie broken by session id')
+  assert.equal(isSpectatorSession(sessions, 's2', 2), true)
+  assert.equal(isSpectatorSession(sessions, 's3', 2), true)
+  assert.equal(isSpectatorSession(sessions, 'missing', 2), false)
+  assert.equal(isSpectatorSession(sessions, 's3', 10), false, 'v1 cap of 10')
+})
+
+test('live editor cap: the session over the cap watches only (no edits, writes or presence) until a slot frees', async () => {
+  const cloud = new MemoryCloudBackend()
+  const server = new FakeRoomServer()
+  const boardId = newBoard()
+  const sessions: ReturnType<typeof make>[] = []
+  const transports: FakeRoomTransport[] = []
+  for (const name of ['a', 'b', 'c']) {
+    const transport = new FakeRoomTransport(server, `user-${name}`)
+    const session = make({
+      boardId,
+      cloud,
+      room: transport,
+      maxLiveEditors: 2,
+      identity: { uid: `user-${name}`, name: name.toUpperCase(), color: '#f00' },
+      ownerUid: `user-${name}`,
+    })
+    await session.load()
+    await waitFor(() => server.sessions.has(transport.sessionId))
+    await sleep(5) // distinct join times
+    sessions.push(session)
+    transports.push(transport)
+  }
+  const [a, b, c] = sessions
+  await waitFor(() => c.room.spectator$.get(), 2000, 'third session is a spectator')
+  assert.equal(a.room.spectator$.get(), false)
+  assert.equal(b.room.spectator$.get(), false)
+  await waitFor(() => a.room.mode$.get() === 'collab' && c.room.mode$.get() === 'collab')
+  assert.equal(c.saveLocal(scene([el('c-shape')])).accepted, false, 'a spectator cannot edit')
+  c.room.setCursor({ x: 1, y: 1 })
+  await sleep(60)
+  assert.equal(transports[2].presenceWrites.length, 0, 'a spectator publishes no presence')
+  assert.ok(!transports[2].writes.length, 'a spectator writes no element records')
+  await waitFor(() => a.room.peers$.get().length === 1, 2000, 'A sees B only')
+  assert.ok(!a.room.peers$.get().some((peer) => peer.sessionId === transports[2].sessionId))
+  // Spectators still watch live edits.
+  assert.equal(a.saveLocal(scene([el('a-shape')])).accepted, true)
+  await waitFor(() => server.elements.has('a-shape'))
+
+  a.dispose()
+  await waitFor(() => !c.room.spectator$.get(), 3000, 'C becomes an editor when A leaves')
+  assert.equal(c.saveLocal(scene([el('c-shape')])).accepted, true)
+  await waitFor(() => transports[2].presenceWrites.length > 0, 2000, 'C publishes presence again')
+  b.dispose()
+  c.dispose()
+})
+
+test('v1 draft import: unsynced v1 edits merge LWW on the first v2 open, are saved, and import only once', async () => {
+  const cloud = new MemoryCloudBackend()
+  const boardId = newBoard()
+  const seed = make({ boardId, cloud })
+  await seed.load()
+  seed.saveLocal(scene([el('a', 3, 1), el('b', 1, 1)]))
+  await waitFor(() => idle(seed) && cloud.heads.has(boardId))
+  seed.dispose()
+
+  const local = new MemoryKeyValueBackend()
+  let calls = 0
+  const legacyLocalScene = async () => {
+    calls++
+    // a: older than the cloud (cloud wins); b: edited offline in v1; c: created offline in v1.
+    return scene([el('a', 2, 1, { x: 99 }), el('b', 2, 1, { x: 7 }), el('c', 1, 1)])
+  }
+  const first = make({ boardId, cloud, local, legacyLocalScene })
+  const loaded = await first.load()
+  assert.equal(calls, 1)
+  const ids = loaded.scene.elements.map((element) => `${element.id}:${element.version}`).sort()
+  assert.deepEqual(ids, ['a:3', 'b:2', 'c:1'])
+  assert.equal(loaded.pending, true, 'imported edits are pending until saved')
+  await waitFor(() => idle(first), 3000, 'imported edits saved')
+  const persisted = (await headElements(cloud, boardId)).map((element) => `${element.id}:${element.version}`).sort()
+  assert.deepEqual(persisted, ['a:3', 'b:2', 'c:1'])
+  first.dispose()
+
+  const second = make({ boardId, cloud, local, legacyLocalScene })
+  await second.load()
+  assert.equal(calls, 1, 'a board already opened under v2 on this device is never re-imported')
+  second.dispose()
+
+  const viewer = make({ boardId, cloud, role: 'viewer', legacyLocalScene })
+  await viewer.load()
+  assert.equal(calls, 1, 'viewers never import')
+  viewer.dispose()
+
+  // A draft already contained in the cloud scene writes nothing.
+  const commits = cloud.calls.commit
+  const clean = make({ boardId, cloud, legacyLocalScene: async () => scene([el('b', 2, 1, { x: 7 })]) })
+  const cleanLoaded = await clean.load()
+  assert.equal(cleanLoaded.pending, false)
+  await sleep(60)
+  assert.equal(cloud.calls.commit, commits)
+  clean.dispose()
+})

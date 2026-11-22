@@ -18,6 +18,7 @@ import {
   sceneObjectPrefix,
   type SceneElement,
 } from './format.js'
+import { deleteVersionNotes } from './notes.js'
 import { cleanupRoom, type RoomCleanupResult } from './room-cleanup.js'
 import { deleteObjectIfExists, listObjectsPage, loadSceneObject, type StoredObjectInfo } from './storage-io.js'
 import { headRef, readHead, versionsCollection, type AdminSceneHead, type AdminSceneVersion } from './versions.js'
@@ -98,6 +99,8 @@ export async function cleanupBoard(
       // which the next run deletes again (idempotent).
       await doc.ref.delete()
       result.expiredVersionsDeleted++
+      // The version's speaker-note snapshot goes with it (best effort; an orphan is harmless).
+      await deleteVersionNotes(boardId, doc.id).catch(() => {})
     }
   }
 

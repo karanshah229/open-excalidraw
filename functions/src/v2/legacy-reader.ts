@@ -118,6 +118,8 @@ export type LegacyVersionCandidate = {
   named: boolean
   label: string | null
   expiresAtMs: number | null
+  /** Legacy speaker-note snapshot of this version (null when unknown). */
+  notesRevisionId: string | null
 }
 
 const toMillis = (value: unknown): number =>
@@ -165,6 +167,7 @@ export async function listLegacyVersionCandidates(
       named: false,
       label: null,
       expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : createdAtMs + VERSION_TTL_MS,
+      notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
     })
   }
   const chronological = [...byRevision.values()]
@@ -192,6 +195,7 @@ export async function listLegacyVersionCandidates(
       named: true,
       label: typeof data.name === 'string' ? data.name.slice(0, 200) : null,
       expiresAtMs: null,
+      notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
     })
   }
   const merged = new Map<string, LegacyVersionCandidate>()

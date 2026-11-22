@@ -32,6 +32,14 @@ import { prepareV2Scene, resolveV2BoardAccess, type V2Access } from './board-acc
 import { createV2SceneAdapter, type V2SceneDeps } from './scene-adapter'
 import { createV2HistorySource } from './history-source'
 import { editorStatusFromSync, hasUnsavedV2Changes, syncErrorText } from './status-map'
+import { readV1CloudDraft } from './legacy-draft'
+import { projectCall } from '../../../sharing/project-service'
+import {
+  readCurrentBoardNotes,
+  readVersionBoardNotes,
+  restoreBoardNotes,
+  type BoardNotesContext,
+} from '../../../slides/notes-store'
 
 type Allowed = Extract<V2Access, { kind: 'allowed' }>
 interface Opened {
@@ -47,6 +55,17 @@ const NO_PEERS: Peer[] = []
 /** Banner shown when a second person joins after we were solo for a while (B55). */
 const COLLAB_BANNER_MS = 700
 const SOLO_BEFORE_BANNER_MS = 1000
+
+/** Tests only (DEV / emulator builds): a lower live editor cap, so the spectator view is reachable. */
+function liveEditorCapOverride(): number | undefined {
+  if (!import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATOR !== 'true') return undefined
+  try {
+    const value = Number(window.localStorage.getItem('board-core:max-live-editors'))
+    return Number.isInteger(value) && value > 0 ? value : undefined
+  } catch {
+    return undefined
+  }
+}
 
 function identityFor(sessionId: string): RoomIdentity {
   const user = getFirebaseAuth()?.currentUser
@@ -177,7 +196,11 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
               }
             : null
         }
-      : undefined,
+      : // Cloud boards: unsynced v1 local edits, imported once on the first v2 open (owner/editor).
+        sessionRole !== 'viewer'
+        ? () => readV1CloudDraft(boardId, getFirebaseAuth()?.currentUser?.uid ?? null)
+        : undefined,
+    maxLiveEditors: liveEditorCapOverride(),
   })
   const liveSession = enabled && session?.boardId === boardId ? session : null
   const sessionRef = useRef(liveSession)
@@ -228,6 +251,8 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
   // ---- room: mode, peers, cursors, collab banner ----
   const roomMode = useSubscribable<RoomMode>(liveSession?.room.mode$, 'off')
   const peers = useSubscribable<Peer[]>(liveSession?.room.peers$, NO_PEERS)
+  // v1 parity: beyond the live editor cap a tab only watches, with the spectator banner.
+  const isSpectator = useSubscribable<boolean>(liveSession?.room.spectator$, false)
   const soloSinceRef = useRef<number>(Date.now())
   const previousModeRef = useRef<RoomMode>('off')
   useEffect(() => {
@@ -321,7 +346,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
   const isReadOnly = !allowed || sessionRole === 'viewer' || projectDeleted || (Boolean(loaded) && statusReadOnly)
   const isRefreshingAfterReconnect = status.kind === 'reconnecting'
   // The collab banner is informational in v2 (see board-canvas.tsx): edits continue while it shows.
-  const canEdit = !isReadOnly && !restorationBlocked && !isRefreshingAfterReconnect
+  const canEdit = !isReadOnly && !restorationBlocked && !isRefreshingAfterReconnect && !isSpectator
   const canEditRef = useRef(canEdit)
   canEditRef.current = canEdit
   const hasUnsavedChanges = hasUnsavedV2Changes(status, {
@@ -348,9 +373,15 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
   }, [])
 
   // ---- history ----
+  const noteIdentity = isLocalOnly ? 'local-user' : (authUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? 'local-user')
+  const notesProjectId = allowed?.projectId ?? ''
   const historySource = useMemo(() => {
     if (!liveSession || sessionRole === 'viewer') return undefined
+    const notes: BoardNotesContext = { identity: noteIdentity, boardId, projectId: notesProjectId, cloud: !isLocalOnly }
     return createV2HistorySource({
+      getCurrentNotes: () => readCurrentBoardNotes(notes),
+      getVersionNotes: (version) => readVersionBoardNotes(notes, version),
+      restoreNotes: (target) => restoreBoardNotes(notes, target),
       history: liveSession.history,
       isLocal: isLocalOnly,
       getCurrentScene: () => ({
@@ -360,7 +391,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
       }),
       applyRestore: (result) => adapter.applyScene(result.scene, { clearUndo: true }),
     })
-  }, [liveSession, sessionRole, isLocalOnly])
+  }, [liveSession, sessionRole, isLocalOnly, noteIdentity, notesProjectId])
 
   // ---- rename ----
   const renameBoard = useCallback(
@@ -369,14 +400,21 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
       const epoch = refs.boardEpochRef.current
       try {
         const current = openedRef.current?.access
-        const saved = await workspaceApi.renameBoard(boardId, trimmed)
-        if (current?.kind === 'allowed' && current.isShared && current.mode === 'cloud') {
-          const config = await sharingService.getShareConfig(boardId)
-          if (config.ownerId === getFirebaseAuth()?.currentUser?.uid)
-            await sharingService.saveShareConfig({ ...config, boardName: trimmed })
-          else if (!saved) throw new Error('Only the board owner can rename a shared board.')
-        } else if (!saved && current?.kind === 'allowed' && current.mode === 'cloud') {
-          throw new Error('Only the board owner can rename this board.')
+        const cloud = current?.kind === 'allowed' && current.mode === 'cloud'
+        if (cloud && current.role === 'editor') {
+          // v1 parity: editors rename too. The callable writes the owner's metadata document and the
+          // share policy with the same authorization v1's updateBoardContent used (owner/editor).
+          await projectCall('renameBoardV2', { boardId, name: trimmed })
+        } else {
+          const saved = await workspaceApi.renameBoard(boardId, trimmed)
+          if (cloud && current.isShared) {
+            const config = await sharingService.getShareConfig(boardId)
+            if (config.ownerId === getFirebaseAuth()?.currentUser?.uid)
+              await sharingService.saveShareConfig({ ...config, boardName: trimmed })
+            else if (!saved) throw new Error('Only the board owner or an editor can rename a shared board.')
+          } else if (!saved && cloud) {
+            throw new Error('Only the board owner or an editor can rename this board.')
+          }
         }
         queryClient.invalidateQueries({ queryKey: ['workspace'] })
       } catch (renameError) {
@@ -404,6 +442,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
       session: liveSession,
       status,
       roomMode,
+      spectator: isSpectator,
       peers: peers.length,
       boardId,
       accessRevision,
@@ -413,7 +452,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
           : (win.__boardCoreV2?.sessions ?? 0),
     }
     win.__lazyCollab = { isLazyCollabActive: roomMode === 'collab', isTransitioningCollab, activeCollaborators }
-  }, [liveSession, status, roomMode, peers, isTransitioningCollab, activeCollaborators, boardId, accessRevision])
+  }, [liveSession, status, roomMode, peers, isTransitioningCollab, activeCollaborators, boardId, accessRevision, isSpectator])
 
   const { apiRef, elementsRef, filesRef, appStateRef } = refs
 
@@ -539,7 +578,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
       isLazyCollabActive: roomMode === 'collab',
       activeCollaborators,
       onPointerUpdate,
-      isSpectator: false,
+      isSpectator,
       isTransitioningCollab,
       isRefreshingAfterReconnect,
     },
@@ -550,7 +589,7 @@ export function useBoardPersistenceV2(options: BoardPersistenceOptions): BoardPe
       restorationBlocked,
       restorationError: '',
       isLocal: isLocalOnly,
-      noteIdentity: isLocalOnly ? 'local-user' : (authUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? 'local-user'),
+      noteIdentity,
       // v2 restore merges with pending edits by LWW instead of discarding them, so no data-loss prompt.
       isDirty: async () => false,
       onRestoreStart: () => setRestorationBlocked(true),

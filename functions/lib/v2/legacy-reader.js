@@ -121,6 +121,7 @@ export async function listLegacyVersionCandidates(boardId, head, nowMs, max) {
             named: false,
             label: null,
             expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : createdAtMs + VERSION_TTL_MS,
+            notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
         });
     }
     const chronological = [...byRevision.values()]
@@ -150,6 +151,7 @@ export async function listLegacyVersionCandidates(boardId, head, nowMs, max) {
             named: true,
             label: typeof data.name === 'string' ? data.name.slice(0, 200) : null,
             expiresAtMs: null,
+            notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
         });
     }
     const merged = new Map();

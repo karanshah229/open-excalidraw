@@ -8,7 +8,7 @@
  * - a board with a v2 head is read from the head (Storage object + image bytes);
  * - a board without a v2 head but with a legacy `boardScenes` head is read
  *   through the legacy reader (read-only; readers never migrate);
- * - only the editor migrates (`ensureV2Head`), on open, for owners/editors.
+ * - migration (`ensureV2Head`) runs on open: owners/editors always, viewers for boards with legacy content.
  */
 import type { BoardScene as StorageBoardScene } from '@agentic-whiteboard/storage'
 import { doc, getDocFromServer, onSnapshot } from 'firebase/firestore'

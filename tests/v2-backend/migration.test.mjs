@@ -65,7 +65,7 @@ describe('migrateBoardToV2', () => {
     const legacyScene = (await loadSceneRevision(boardId, legacyHead)).scene
 
     await assert.rejects(call(migrateBoardToV2, unique('stranger'), { boardId }), fails('permission-denied'))
-    await assert.rejects(call(migrateBoardToV2, unique('viewer'), { boardId }, viewerEmail), fails('permission-denied'))
+    // Viewers may migrate too (notes-parity.test.mjs); this test migrates as the editor.
     assert.equal((await db.doc(format.sceneHeadPath(boardId)).get()).exists, false, 'denied calls write nothing')
 
     const result = await call(migrateBoardToV2, unique('editor'), { boardId }, editorEmail)

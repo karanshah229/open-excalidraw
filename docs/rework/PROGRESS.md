@@ -32,7 +32,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | v2 client | `v2-client.firebase.json` | 9600–9699 |
 | Phase 1 editor split | `phase1.firebase.json` | 9700–9799 |
 | v2 backend integration | new configs | 9800–9899 |
-| v2 editor wiring | `v2.firebase.json`, Vite 5190 | 9900–9999 |
+| v2 editor wiring, parity gaps | `v2.firebase.json`, Vite 5190 (v2) / 5191 (v1) | 9900–9999 |
 
 - **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). firebase-tools 15 needs **Java 21+**: set `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, put its `bin` first on PATH, **do not** set `JAVA_TOOL_OPTIONS` (it breaks the Storage emulator), and set `TMP`/`TEMP` to a short directory on D: **private to each agent**, e.g. `.system_generated\tmp-<agent>` (the emulator's unix socket fails under `C:\Users\…\AppData\Local\Temp`, and the Storage emulator keeps blobs under TMP, so concurrent emulators sharing TMP delete each other's files).
 - **Chrome:** `C:\Program Files\Google\Chrome\Application\chrome.exe`, via `puppeteer-core`, headless.

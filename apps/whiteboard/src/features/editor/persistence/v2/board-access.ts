@@ -131,7 +131,9 @@ export async function resolveV2BoardAccess(boardId: string, authUser: AuthUser):
       projectDeleted: local?.document.syncStatus === 'sync-blocked',
       shareConfig,
       meta: {
-        boardName: local?.document.name ?? policy.boardName,
+        // A non-owner's local copy can predate a rename by the owner or another editor; the share
+        // policy carries the current name (renameBoardV2 writes it).
+        boardName: ownsLocal ? (local?.document.name ?? policy.boardName) : (policy.boardName ?? local?.document.name),
         projectId: local?.document.projectId ?? policy.projectId ?? '',
         projectName: local?.project?.name ?? parent?.name ?? 'Shared board',
         projectOwnerId: policy.ownerId,
@@ -225,8 +227,9 @@ export interface PreparedScene {
  * Lazy migration on open (ADR §3). Editors make sure the board has a v2 head
  * before the session loads: a new board's metadata is flushed first (rules bind
  * the head to it), then the server migrates the legacy scene or writes an empty
- * head. Viewers cannot migrate; they get the legacy scene read-only and switch
- * to the v2 head live as soon as an editor migrates the board.
+ * head. Viewers migrate a board that has legacy content (the server only
+ * converts what exists); only if that fails do they get the legacy scene
+ * read-only, switching to the v2 head live once someone migrates the board.
  */
 export async function prepareV2Scene(
   boardId: string,
@@ -244,6 +247,16 @@ export async function prepareV2Scene(
   }
   const head = await readV2Head(boardId).catch(() => null)
   if (head || !(await legacySceneExists(boardId))) return { legacyScene: null }
+  // Readers may migrate too (server-side conversion of existing content, idempotent).
+  const migrated = await ensureV2Head(boardId, access.projectId).then(
+    (outcome) => outcome.status === 'present' || (outcome.status === 'migrated' && outcome.head !== null),
+    (error) => {
+      console.warn('[board-core] lazy migration by a viewer failed; reading the legacy scene', error)
+      return false
+    },
+  )
+  if (migrated) return { legacyScene: null }
+  // Last resort: the legacy scene read-only; the head listener switches to v2 once someone migrates.
   const legacy = await sceneReader.load(boardId).catch(() => null)
   return { legacyScene: legacy?.scene ?? null }
 }

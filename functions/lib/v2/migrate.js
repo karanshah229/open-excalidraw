@@ -5,8 +5,10 @@
  * scene on the board documents for boards that were never chunked), its image bytes (copied to
  * `boards/{id}/files/{fileId}`), and legacy history newer than 30 days thinned to v2 checkpoint
  * granularity (named versions always included). Not migrated: uncheckpointed RTDB deltas, the
- * deletion ledger and other non-scene top-level fields, notes history, branches/receipts.
- * Legacy documents are only read, never changed.
+ * deletion ledger and other non-scene top-level fields, branches/receipts. Speaker notes: the
+ * current legacy note snapshot is copied into `slideNotes/{id}/notes/*` (flattenLegacyNotes,
+ * idempotent, also on later calls) and each migrated version links its legacy note snapshot.
+ * Any user with read access may migrate. Legacy documents are only read, never changed.
  */
 import { randomUUID } from 'node:crypto';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -16,6 +18,7 @@ import { createSceneObject, encodeSceneObject, FORMAT_VERSION, isBoardId, pickPe
 import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard, readLegacyFence } from './legacy-reader.js';
 import { migrateSceneFiles } from './migrate-files.js';
 import { enforceAppCheck, syncAccessFunctionRegion } from './params.js';
+import { flattenLegacyNotes, linkLegacyVersionNotes } from './notes.js';
 import { markLegacyRoomMigrated } from './rollout-gate.js';
 import { createObject, deleteObjectIfExists } from './storage-io.js';
 import { headRef, millis, readHead, versionRef } from './versions.js';
@@ -94,12 +97,14 @@ async function migrateOnce(boardId, options) {
     const existing = readHead((await headRef(boardId).get()).data());
     if (existing) {
         if (!options.skipAuthorization)
-            await authorizeScene(boardId, { ownerId: existing.ownerId, projectId: existing.projectId ?? null }, options.actor);
+            await authorizeScene(boardId, { ownerId: existing.ownerId, projectId: existing.projectId ?? null }, options.actor, undefined, false);
+        await flattenNotes(boardId);
         return { migrated: false, head: summarizeHead(existing) };
     }
     const legacy = await readLegacyBoard(boardId, options.actor.uid, options.projectId);
+    // Read access is enough: migration only converts existing content, server-side and idempotently.
     if (!options.skipAuthorization)
-        await authorizeScene(boardId, legacy.binding, options.actor);
+        await authorizeScene(boardId, legacy.binding, options.actor, undefined, false);
     if (legacy.head?.restoreOperationId)
         throw new HttpsError('unavailable', 'A legacy restore is in progress. Retry shortly.', { retryAfterMs: 5000 });
     if (!legacy.binding.projectId && !legacy.head && legacy.source === 'none')
@@ -119,6 +124,7 @@ async function migrateOnce(boardId, options) {
     try {
         const headObject = await uploadScene(boardId, headRevision, headScene, uploaded);
         const versions = [];
+        const noteLinks = [];
         let versionsFailed = 0;
         let versionsSkippedForTime = 0;
         const budget = options.versionBudgetMs ?? 150_000;
@@ -149,6 +155,8 @@ async function migrateOnce(boardId, options) {
                     label: candidate.label,
                     expiresAt: candidate.expiresAtMs === null ? null : Timestamp.fromMillis(candidate.expiresAtMs),
                 });
+                if (candidate.notesRevisionId)
+                    noteLinks.push([revision, candidate.notesRevisionId]);
             }
             catch (error) {
                 // Best effort: revisions swept by the legacy cleanup (risks R1–R3) cannot be loaded.
@@ -183,11 +191,14 @@ async function migrateOnce(boardId, options) {
                 tx.set(versionRef(boardId, version.revision), version);
             return null;
         });
+        await flattenNotes(boardId);
         if (winner) {
             // A concurrent migration won; our objects are unreferenced.
             await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)));
             return { migrated: false, head: summarizeHead(winner) };
         }
+        // Speaker notes of migrated versions: point at the legacy snapshots (best effort, previews only).
+        await Promise.allSettled(noteLinks.map(([revision, notesRevisionId]) => linkLegacyVersionNotes(boardId, String(revision), notesRevisionId)));
         return {
             migrated: true,
             head: summarizeHead(head),
@@ -203,6 +214,10 @@ async function migrateOnce(boardId, options) {
         await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)));
         throw error;
     }
+}
+/** Best effort: the legacy snapshot still backs reads (notes.ts resolveV2Note) if this fails. */
+async function flattenNotes(boardId) {
+    await flattenLegacyNotes(boardId).catch((error) => console.warn('v2-migrate-notes-failed', boardId, String(error)));
 }
 function actorOf(request) {
     if (!request.auth)

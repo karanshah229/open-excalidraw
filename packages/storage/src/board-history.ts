@@ -21,6 +21,8 @@ export type HistorySaveOptions = {
   reason?: 'create' | 'save' | 'notes' | 'rename' | 'restore'
   /** Only hydration of a previously published cloud head may use this mode. */
   cloudBaseline?: boolean
+  /** Record the local version without a publication outbox entry (v2 core: nothing publishes it). */
+  skipOutbox?: boolean
 }
 export type LocalBoardVersion = {
   localVersionId: string
@@ -428,7 +430,7 @@ export class BoardHistoryStore {
           fieldBases: options.fieldBases ?? { nameRevision: previous?.document.cloudNameRevision ?? document.cloudNameRevision },
           retryState: 'pending',
         }
-        if (!cloudBaseline) await request(tx.objectStore('outbox').add(outbox))
+        if (!cloudBaseline && !options.skipOutbox) await request(tx.objectStore('outbox').add(outbox))
         const current: Current = {
           key: key(identity, saved.id), identity, boardId: saved.id, document: saved, notes,
           headVersionId: id, branchId: version.branchId, generation: version.generation,

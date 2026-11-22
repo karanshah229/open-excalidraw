@@ -921,6 +921,8 @@ export const workspaceApi = {
       reason: 'rename', changedFields: { name: true },
       expectedFence: options.expectedFence ?? document.cloudRestoreFence,
       fieldBases: { nameRevision: options.nameRevision ?? document.cloudNameRevision },
+      // v2: the workspace sync publishes the name with the metadata; no legacy history outbox entry.
+      ...(isBoardCoreV2 ? { skipOutbox: true } : {}),
     })
   },
   async saveBoard(document: BoardDocument, options: HistorySaveOptions = {}) {

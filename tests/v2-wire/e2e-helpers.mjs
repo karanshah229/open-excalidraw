@@ -306,3 +306,52 @@ export async function waitForAdminDoc(path, predicate = Boolean, timeout = 20_00
     await sleep(250)
   }
 }
+
+/** Opens the slides panel, selects the first slide and shows its speaker notes editor. */
+export async function openSlideNotes(page) {
+  await page.bringToFront()
+  const panelVisible = await page.$eval('.slides-panel', (panel) => panel.getClientRects().length > 0).catch(() => false)
+  if (!panelVisible) await page.click('.slides-toggle')
+  await page.waitForFunction(() => document.querySelector('.slides-panel')?.getClientRects().length > 0, { timeout: 20_000 })
+  await page.waitForSelector('.slide-card', { timeout: 20_000 })
+  await page.waitForFunction(
+    () => {
+      if (document.querySelector('.slide-properties')) return true
+      document.querySelector('.slide-card')?.click()
+      return false
+    },
+    { timeout: 20_000, polling: 300 },
+  )
+  await page.waitForFunction(
+    () => {
+      if (document.querySelector('#slide-notes-input')) return true
+      const button = [...(document.querySelector('.slide-properties')?.querySelectorAll('button') ?? [])].find(
+        (candidate) => candidate.textContent.trim() === 'Notes',
+      )
+      button?.click()
+      return false
+    },
+    { timeout: 20_000, polling: 300 },
+  )
+  await page.waitForSelector('#slide-notes-input:not([disabled])', { timeout: 30_000 })
+}
+
+export const noteStatus = (page) =>
+  page.$eval('.slide-notes p[role="status"]', (node) => node.textContent ?? '').catch(() => '')
+
+/** Replaces the speaker note text and waits until the cloud confirmed it. */
+export async function writeSlideNote(page, text) {
+  await page.click('#slide-notes-input', { clickCount: 3 })
+  await page.keyboard.down('Control')
+  await page.keyboard.press('a')
+  await page.keyboard.up('Control')
+  await page.keyboard.press('Backspace')
+  await page.type('#slide-notes-input', text)
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('#slide-notes-input')?.value === expected &&
+      document.querySelector('.slide-notes p[role="status"]')?.textContent === 'All notes saved',
+    { timeout: 30_000 },
+    text,
+  )
+}

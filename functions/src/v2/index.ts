@@ -5,3 +5,4 @@
 export { checkpointSceneHead } from './checkpoint-trigger.js'
 export { cleanupV2Scenes } from './cleanup-scheduled.js'
 export { migrateBoardToV2 } from './migrate.js'
+export { renameBoardV2 } from './rename.js'

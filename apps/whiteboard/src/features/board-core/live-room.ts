@@ -10,12 +10,15 @@
  * - Presence: throttled cursor (~33 ms), cleared on blur / hidden / 8 s idle
  *   (B47), republished on reconnect and when the tab becomes visible (B45),
  *   no client-clock liveness pruning (B46), own session filtered out (B48).
+ * - Spectator cap (v1 parity): sessions after the first MAX_LIVE_EDITORS by
+ *   join time only watch (`spectator$`): no element writes, no presence.
  * - `.info/connected`: the first `true` is not a reconnect (B61); later ones
  *   re-join and tell the session to re-read the head from the server (B18, B60).
  */
 import type { BoardRole, LiveRoom, Peer, RoomMode, Unsubscribe } from './board-session'
 import {
   CURSOR_IDLE_MS,
+  MAX_LIVE_EDITORS,
   PRESENCE_THROTTLE_MS,
   MAX_ROOM_ELEMENT_DATA_CHARS,
   type PresenceRecord,
@@ -74,11 +77,32 @@ export interface LiveRoomOptions<E extends SceneElement> {
   throttleMs?: number
   idleMs?: number
   maxRecordBytes?: number
+  /** Live editor cap (default MAX_LIVE_EDITORS); sessions ranked after it are spectators. */
+  maxEditors?: number
+}
+
+/**
+ * v1 parity (`computeSessionEditorStatus`): sessions ranked by join time (server timestamp), ties by
+ * session id; the first `maxEditors` may edit. A session that is not listed yet is not a spectator.
+ */
+export function isSpectatorSession(
+  sessions: Record<string, RoomSessionRecord | null | undefined>,
+  sessionId: string,
+  maxEditors: number,
+): boolean {
+  if (!sessions[sessionId]) return false
+  const joinedAt = (record: RoomSessionRecord | null | undefined) =>
+    typeof record?.joinedAt === 'number' ? record.joinedAt : Number.POSITIVE_INFINITY
+  const ranked = Object.entries(sessions)
+    .filter(([, record]) => Boolean(record))
+    .sort(([a, left], [b, right]) => joinedAt(left) - joinedAt(right) || a.localeCompare(b))
+  return ranked.findIndex(([id]) => id === sessionId) >= maxEditors
 }
 
 export class LiveRoomController<E extends SceneElement = SceneElement> implements LiveRoom<E> {
   readonly mode$ = new ValueStore<RoomMode>('off')
   readonly peers$ = new ValueStore<Peer[]>([])
+  readonly spectator$ = new ValueStore<boolean>(false)
   private readonly clock: Clock
   private readonly transport: RoomTransport
   private stopped = true
@@ -137,6 +161,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
     if (this.joinTimer != null) this.clock.clearTimeout(this.joinTimer)
     this.mode$.set('off')
+    this.spectator$.set(false)
     await this.transport.leaveSession().catch(() => {})
   }
 
@@ -172,6 +197,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
     const unsubscribe = this.transport.watchSessions(
       (sessions) => {
         this.sessionsRetry = 0
+        this.applySpectator(sessions)
         this.applySessionCount(Object.keys(sessions).length)
       },
       (error) => {
@@ -186,6 +212,22 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
       },
     )
     this.unsubscribers.push(unsubscribe)
+  }
+
+  private applySpectator(sessions: Record<string, RoomSessionRecord>): void {
+    if (this.stopped) return
+    const spectator = isSpectatorSession(
+      sessions,
+      this.transport.sessionId,
+      this.options.maxEditors ?? MAX_LIVE_EDITORS,
+    )
+    if (spectator === this.spectator$.get()) return
+    this.spectator$.set(spectator)
+    if (spectator) {
+      // Spectators publish no presence (v1: no cursor/presence packets), so they show no avatar.
+      if (this.presenceArmed) void this.transport.removePresence().catch(() => {})
+      this.presenceArmed = false
+    } else if (this.mode$.get() === 'collab') this.schedulePresence(true)
   }
 
   private applySessionCount(count: number): void {
@@ -248,7 +290,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
 
   /** Sends changed elements to peers (collab only). Returns the elements written. */
   broadcast(elements: readonly E[]): void {
-    if (this.mode$.get() !== 'collab' || this.options.getRole() === 'viewer') return
+    if (this.mode$.get() !== 'collab' || this.options.getRole() === 'viewer' || this.spectator$.get()) return
     for (const element of elements) this.writeIfNewer(element)
   }
 
@@ -381,7 +423,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
   }
 
   private async publishPresence(): Promise<void> {
-    if (this.stopped || this.mode$.get() !== 'collab') return
+    if (this.stopped || this.mode$.get() !== 'collab' || this.spectator$.get()) return
     this.lastPresenceAt = this.clock.now()
     const { identity } = this.options
     const record: PresenceRecord = {

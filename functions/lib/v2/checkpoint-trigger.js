@@ -14,6 +14,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getFirestore } from 'firebase-admin/firestore';
 import { ALWAYS_KEEP_PREVIOUS_REASONS, CHECKPOINT_INTERVAL_MS, decodeSceneObject, isSceneObjectPathFor, sha256Hex, } from './format.js';
 import { firestoreFunctionRegion } from './params.js';
+import { snapshotVersionNotes } from './notes.js';
 import { deleteObjectIfExists, downloadObject } from './storage-io.js';
 import { headRef, latestVersion, millis, readHead, versionFromHead, versionRef, versionReferencesObject, writeReason, } from './versions.js';
 /** Pure keep/delete policy for the previous object. Returns why it is kept, or null to delete. */
@@ -58,6 +59,14 @@ export async function ensureVersion(boardId, head, keptBecause) {
         logger.warn('v2-checkpoint-undecodable-object', { boardId, objectPath: head.objectPath, error: String(error) });
     }
     const version = versionFromHead(head, keptBecause, fileIds, verified);
+    // Speaker notes are not part of scene objects: keep the notes of this version beside it (before
+    // the version is listed, so a preview never misses them). Best effort: notes never block history.
+    try {
+        await snapshotVersionNotes(boardId, String(head.revision));
+    }
+    catch (error) {
+        logger.warn('v2-checkpoint-notes-snapshot-failed', { boardId, revision: head.revision, error: String(error) });
+    }
     return getFirestore().runTransaction(async (tx) => {
         if ((await tx.get(ref)).exists)
             return 'exists';

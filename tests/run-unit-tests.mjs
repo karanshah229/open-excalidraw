@@ -24,6 +24,18 @@ const suites = [
   ['image-access-policy', ['tests/image-access-policy.test.mjs']],
   ['scene-maintenance-planner', ['--test', 'tests/scene-maintenance-planner.test.mjs']],
   ['scene-generation-transition', ['--test', 'tests/scene-generation-transition.test.mjs']],
+  [
+    'v2-client',
+    [
+      tsx,
+      '--test',
+      'tests/v2-client/cloud-scene-store.test.ts',
+      'tests/v2-client/merge.test.ts',
+      'tests/v2-client/parity.test.ts',
+      'tests/v2-client/v2-board-session.test.ts',
+    ],
+  ],
+  ['v2-wire', [tsx, '--test', 'tests/v2-wire/scene-adapter.test.ts', 'tests/v2-wire/boundary.test.ts']],
 ]
 const only = process.env.UNIT_TESTS?.split(',')
 const output = resolve(root, '.system_generated/unit')

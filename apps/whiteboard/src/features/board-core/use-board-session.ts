@@ -29,6 +29,8 @@ export interface UseBoardSessionOptions<E extends SceneElement> {
   /** Clear Excalidraw undo history (disconnect/offline; B62). */
   onUndoReset?: () => void
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
+  /** Live editor cap (tests); defaults to MAX_LIVE_EDITORS. */
+  maxLiveEditors?: number
 }
 
 export interface UseBoardSessionResult<E extends SceneElement> {
@@ -89,6 +91,7 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
       room: mode === 'cloud' && collaboration && services ? services.createRoom(boardId) : null,
       getRenderedElements: () => latest.current.getRenderedElements?.() ?? [],
       legacyLocalScene: current.legacyLocalScene,
+      maxLiveEditors: current.maxLiveEditors,
     })
     let cancelled = false
     const unsubscribeRemote = session.remote$.subscribe((update) => {

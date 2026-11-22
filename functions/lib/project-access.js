@@ -1,4 +1,3 @@
-import { ensureScene } from './board-scenes.js';
 import { policyRole, strongestRole } from './access-role.js';
 export { policyRole } from './access-role.js';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -618,7 +617,9 @@ export const createProjectBoard = onCall({ region }, async (request) => {
         });
     });
     await syncPolicyView('board', boardId);
-    await ensureScene(boardId, { uid, email: verifiedEmail(request) }, projectId);
+    // No legacy `boardScenes` document: v2 creates the first head on first open (migrateBoardToV2,
+    // source 'none'), and a v1 client bootstraps its legacy head lazily (`ensureBoardScene` from the
+    // shared-board loader and the first commit), so new boards never carry a legacy head.
     await mirrorCurrentPolicy('board', boardId);
     return board;
 });

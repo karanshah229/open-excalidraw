@@ -10,13 +10,18 @@ Status: planned (2026-11-22). Source: a read-only inventory of the tree at `ec71
 4. **Migration flattens speaker notes** into `slideNotes/{board}/notes/*` (the parity work adds this), so the v1 note snapshot (`board-history-notes.ts`) can go.
 5. **Deploy safety comes from commit boundaries, not flags.** Phase 3 lands as separate commits. The commit before the server deletion (v2 exported, rollout gate active, viewer migration) is the one to deploy first. See "Deploy order".
 
-## Before deleting (parity work, in progress)
+## Before deleting (parity work, done)
 
-- Speaker notes: no dependency on `boardHistoryStore.getCommittedContent` or `history-editing-gate`; `functions/src/slide-notes.ts` stops reading `boardScenes/{id}/noteRevisions`.
-- Editor rename of shared boards without the v1 `boardShares` client-update rule (or keep a reduced rule).
-- v2 renames create no history-outbox entries.
-- `createProjectBoard` stops creating `boardScenes`.
-- Spectator cap, history-preview notes, v1 local-draft import.
+All landed in the pre-deletion commit: notes without the v1 history store, `renameBoardV2`, `skipOutbox` for v2 renames, `createProjectBoard` without `boardScenes`, spectator cap, history-preview notes (`slideNotes/{id}/versions/*`), v1 local-draft import (`persistence/v2/legacy-draft.ts`), viewer-triggered migration, and notes flattening in `migrateBoardToV2`.
+
+### Follow-ups the parity work adds to Phase 3
+
+- **`legacy-draft.ts`** imports `readSharedSceneDraft` from `shared-scene-drafts.ts` (deleted in step 3). Move a read-only copy of that IndexedDB read into `legacy-draft.ts`. `boardHistoryStore` stays (packages/storage stays).
+- **Notes, client:** remove the now no-op `historyEditingState` calls from `slides/notes-store.ts`.
+- **Notes, server:** after migrate-all, `flattenLegacyNotes` has made `slideNotes/{id}/notes/*` authoritative. `slide-notes.ts` becomes v2-only: no `boardScenes` head, no `loadNoteSnapshot`, receipts under `slideNotes/{id}/receipts`. `flattenLegacyNotes` and `loadNoteSnapshot` move with the migration code into `v2/legacy-scene-read.ts` (or `v2/legacy-notes.ts`).
+- **Version notes of migrated versions** are currently a pointer (`legacyNotesRevisionId`) to the legacy snapshot, which the legacy-data purge (deploy step 5) would delete. Change `linkLegacyVersionNotes` to copy the snapshot's text into `slideNotes/{id}/versions/{rev}/pages/*` instead. Nothing is deployed yet, so no existing pointer needs converting.
+- **Rules:** delete the `boardShares` `boardName` client-update rule (editors rename through `renameBoardV2`).
+- **`skipOutbox`** in `packages/storage/src/board-history.ts`: keep it while `boardHistoryStore` still records local versions; remove the option together with the outbox in Phase 3b.
 
 ## Steps (each keeps `pnpm check`, `pnpm lint`, `pnpm test:unit` green)
 

@@ -65,7 +65,11 @@ await writeFile(
 
 // 2. Rules + config.
 await copyRepositoryRules(join(work, 'rules'))
-await copyFile(join(repoRoot, 'v2-backend.firebase.json'), join(work, 'v2-backend.firebase.json'))
+// V2_BACKEND_FIREBASE_CONFIG: another emulator config (e.g. a different port block) with the same layout.
+await copyFile(
+  process.env.V2_BACKEND_FIREBASE_CONFIG ?? join(repoRoot, 'v2-backend.firebase.json'),
+  join(work, 'v2-backend.firebase.json'),
+)
 const config = join(work, 'v2-backend.firebase.json')
 
 const env = { ...process.env, V2_BUILD_DIR: libDir, GCLOUD_PROJECT: PROJECT }

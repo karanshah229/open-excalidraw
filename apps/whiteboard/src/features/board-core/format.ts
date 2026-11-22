@@ -44,6 +44,8 @@ export const PEER_PERSIST_FALLBACK_MS = 5000
 export const PEER_PERSIST_JITTER_MS = 1500
 export const PRESENCE_THROTTLE_MS = 33
 export const CURSOR_IDLE_MS = 8000
+/** Live sessions that may edit a board at once; later joiners are spectators (v1 parity). */
+export const MAX_LIVE_EDITORS = 10
 /** Local-only boards keep at most this many local checkpoints. */
 export const LOCAL_CHECKPOINT_CAP = 50
 

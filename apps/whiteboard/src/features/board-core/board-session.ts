@@ -112,6 +112,11 @@ export interface LiveRoom<E extends SceneElement = SceneElement> {
   mode$: Subscribable<RoomMode>
   /** Remote sessions only; never includes this tab (B48). */
   peers$: Subscribable<Peer[]>
+  /**
+   * True when this tab joined after the first `MAX_LIVE_EDITORS` sessions (v1's cap of 10 live
+   * editors): it watches live but cannot edit, broadcast or publish presence until a slot frees up.
+   */
+  spectator$: Subscribable<boolean>
   /** Sends changed elements to peers (collab mode only); the session calls this from saveLocal. */
   broadcast(elements: readonly E[]): void
   /** Throttled ~33 ms; pass null to hide the cursor. */

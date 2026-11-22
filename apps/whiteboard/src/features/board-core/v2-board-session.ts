@@ -79,8 +79,14 @@ export interface V2BoardSessionOptions<E extends SceneElement> {
   activity?: ActivitySource
   /** The rendered scene (Excalidraw `getSceneElementsIncludingDeleted`) for dedupe (B40). */
   getRenderedElements?: () => readonly E[]
-  /** One-time import of a v1 local scene when no v2 record exists. */
+  /**
+   * One-time import of a v1 local scene when this device has no v2 record of the board yet.
+   * Local-only boards: the scene becomes the board. Cloud boards (owner/editor): unsynced v1 local
+   * edits, merged LWW on top of the cloud scene and saved through v2, so no work is lost on upgrade.
+   */
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
+  /** Live editor cap (default MAX_LIVE_EDITORS); later joiners are spectators. */
+  maxLiveEditors?: number
   peerFallbackMs?: number
   peerJitterMs?: number
   cloudOptions?: Partial<
@@ -96,6 +102,7 @@ const EMPTY_SCENE: BoardScene = { elements: [], appState: {}, files: {} }
 class OfflineRoom<E extends SceneElement> implements LiveRoom<E> {
   readonly mode$ = new ValueStore<RoomMode>('off')
   readonly peers$ = new ValueStore<Peer[]>([])
+  readonly spectator$ = new ValueStore<boolean>(false)
   broadcast(): void {}
   setCursor(): void {}
 }
@@ -193,6 +200,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
             identity: options.identity,
             clock: this.clock,
             activity: options.activity,
+            maxEditors: options.maxLiveEditors,
             getRole: () => this.role,
             getElements: () => options.getRenderedElements?.() ?? this.view.elements,
             onRemoteElements: (elements) => this.applyRemote('room', { elements, appState: {}, files: {} }),
@@ -247,6 +255,20 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         )
         scene = mergeScenes({ ...record.scene, elements: localElements }, cloudScene)
         pending = true
+      } else if (!record && this.options.legacyLocalScene && this.role !== 'viewer') {
+        // First open on this device under v2: unsynced v1 local edits are merged LWW on top of the
+        // cloud scene and saved (once: the v2 record written below marks the board as opened).
+        const legacy = await this.options.legacyLocalScene().catch((error) => {
+          console.warn('[board-core] v1 local draft unreadable; skipped', errorMessage(error))
+          return null
+        })
+        if (legacy?.elements.length) {
+          const merged = mergeScenes({ ...legacy, appState: cloudScene.appState }, cloudScene)
+          if (this.isDirty(merged)) {
+            scene = merged
+            pending = true
+          }
+        }
       }
       this.guard.observe(cloudScene.elements)
       this.guard.observe(scene.elements)
@@ -345,7 +367,9 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- local edits ----
 
   saveLocal(scene: BoardScene<E>, options: { reason?: SaveReason } = {}): SaveLocalResult<E> {
-    if (this.disposed || !this.loaded || !this.canWrite()) return { accepted: false, bumped: [] }
+    // Spectators (room at the live editor cap) watch only; their pending edits still save.
+    if (this.disposed || !this.loaded || !this.canWrite() || this.room.spectator$.get())
+      return { accepted: false, bumped: [] }
     const { elements, bumped } = this.guard.normalize(this.snapshots.snapshot(scene.elements), this.clock.now())
     const previous = this.view
     const changed = changedElements(elements, previous.elements)
