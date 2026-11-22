@@ -13,7 +13,7 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 0c | Fix critical security holes C1–C5 | done — `2a59f2b`, [security-fixes.md](security-fixes.md) (deploy order: hosting → functions → backfill → rules) |
 | 0d | CI and Windows-safe test runners | done — `f810f5d`, [ci-and-test-baseline.md](ci-and-test-baseline.md): 69/79 suites pass on unchanged code (7 fail, 3 flaky); CI workflow added (not yet run on GitHub) |
 | 1 | Split `BoardEditor` behind a board-session seam, then fix H1, H2, M1, M2 | done — `fc3513b`, BoardEditor 3,770 → 158 lines, [phase1-editor-split.md](phase1-editor-split.md) |
-| 2 | New core: scenes, history, collaboration (simple design) + migration | in progress — backend (`functions/src/v2`) and client (`features/board-core`) modules being built in isolation |
+| 2 | New core: scenes, history, collaboration (simple design) + migration | wired behind `VITE_BOARD_CORE=v2` (`67ee536`, `a68dfa1`); E2E 14/14 ([v2-integration.md](v2-integration.md)); closing parity gaps before Phase 3 |
 | 3 | Delete old core, clean feature modules, compare metrics | not started |
 
 ## Working rules for agents
@@ -50,3 +50,6 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | 2026-11-22 | Baseline measured on `aa5fa0b`: single edit = 22 callables, 26 new Firestore docs, 3.5 s to Synced; 5k-element save 18.8 s / 10.4 MB up. Found a live old-core bug: an anonymous guest's live view drops 1–2 owner elements until reload (4/5 runs) |
 | 2026-11-22 | Phase 1 committed (`fc3513b`): editor split + H1/H2/M1/M2 fixed with regression tests; browser smoke 10/10. v2 editor-wiring agent launched (flag `VITE_BOARD_CORE`) |
 | 2026-11-22 | v2 backend integration committed (`8d81e1c`): rules merged, v2 exported, rollout gate. CI/runners committed (`f810f5d`). Remaining: v2 editor wiring + E2E + v2 metrics, then Phase 3 |
+| 2026-11-22 | v2 wired into the editor behind `VITE_BOARD_CORE` (`67ee536`): lazy migration, scene-reader facade, rollout-gate notice in v1. v2 metrics: single edit 0.49 s / 0 callables (v1 3.5 s / 22); 5k-element save 1.1 s / 0.93 MB (v1 18.8 s / 9.9 MB) |
+| 2026-11-22 | Orchestrator's own check in three tabs (owner ×2 + anonymous guest, real mouse) found a v2 data-loss bug: the final frame of a slow gesture was never saved or broadcast because session state aliased Excalidraw's in-place-mutated element objects. Fixed (`a68dfa1`) with a unit test and an E2E `gesture` scenario that both fail without the fix; E2E 14/14 |
+| 2026-11-22 | Parity-gap agent launched (speaker notes, history-preview notes, editor rename, spectator cap, v1 local-draft import, `createProjectBoard`, harness timing, root scripts); Phase 3 deletion inventory in progress |
