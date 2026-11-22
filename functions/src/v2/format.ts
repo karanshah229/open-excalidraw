@@ -1,0 +1,313 @@
+/**
+ * v2 board-core contract (ADR 008 §2.1–2.3).
+ *
+ * Pure functions and constants only: no Firebase SDK imports, no I/O. The browser mirrors this
+ * file in apps/whiteboard/src/features/board-core/format.ts; tests/v2-backend/format-contract.test.mjs
+ * asserts both agree on paths, constants and the encode/decode round trip.
+ */
+import { createHash } from 'node:crypto'
+import { gunzipSync, gzipSync } from 'node:zlib'
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+export const FORMAT_VERSION = 2 as const
+/** Client-side name for FORMAT_VERSION (apps/whiteboard/src/features/board-core/format.ts). */
+export const SCENE_FORMAT_VERSION = FORMAT_VERSION
+export const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A head write keeps the previous object as a version when the newest version is at least this old. */
+export const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000
+/** Automatic (unnamed) versions expire this many days after their content was written. */
+export const VERSION_TTL_DAYS = 30
+export const VERSION_TTL_MS = VERSION_TTL_DAYS * DAY_MS
+/** Tombstones whose `updated` is older than this are dropped at save time (by the client). */
+export const TOMBSTONE_HORIZON_DAYS = 30
+export const TOMBSTONE_HORIZON_MS = TOMBSTONE_HORIZON_DAYS * DAY_MS
+/** Unreferenced scene objects and image files younger than this are never swept. */
+export const ORPHAN_GRACE_MS = 1 * DAY_MS
+
+/** Upper bound for one stored (gzipped) scene object. Rules enforce the same limit. */
+export const MAX_SCENE_OBJECT_BYTES = 32 * 1024 * 1024
+/** Decompression-bomb guard for decoding a scene object. */
+export const MAX_DECODED_SCENE_BYTES = 256 * 1024 * 1024
+/** Upper bound for one image file (same as the legacy asset gateway). */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024
+export const FILE_MAX_BYTES = MAX_FILE_BYTES
+/** Upper bound for one RTDB element record's `data` JSON string (ASCII-escaped; rules enforce it). */
+export const ROOM_RECORD_MAX_BYTES = 256 * 1024
+export const MAX_LABEL_LENGTH = 200
+
+export const SCENE_CONTENT_TYPE = 'application/gzip'
+
+/** Why a head write happened. `migrate` is written only by the migration function. */
+export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate'] as const
+export type SceneWriteReason = (typeof SCENE_WRITE_REASONS)[number]
+/** Reasons a client may put on a head write (rules enforce this list). */
+export const CLIENT_WRITE_REASONS = ['edit', 'restore', 'import', 'named'] as const
+/** A write with one of these reasons always keeps the previous object as a version (ADR §2.2). */
+export const ALWAYS_KEEP_PREVIOUS_REASONS = ['restore', 'import', 'named'] as const
+export const KEEP_PREVIOUS_REASONS = ALWAYS_KEEP_PREVIOUS_REASONS
+
+/** The only appState keys a scene object persists (scroll, zoom, selection are not). */
+export const PERSISTED_APP_STATE_KEYS = ['theme', 'viewBackgroundColor', 'gridModeEnabled', 'objectsSnapModeEnabled'] as const
+export function pickPersistedAppState(appState: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const picked: Record<string, unknown> = {}
+  if (!appState) return picked
+  for (const key of PERSISTED_APP_STATE_KEYS) if (appState[key] !== undefined) picked[key] = appState[key]
+  return picked
+}
+
+/** Why a version document exists. */
+export const VERSION_KEEP_REASONS = ['first', 'interval', 'restore', 'import', 'named', 'migrated'] as const
+export type VersionKeepReason = (typeof VERSION_KEEP_REASONS)[number]
+
+// ---------------------------------------------------------------------------
+// Identifiers and paths
+// ---------------------------------------------------------------------------
+
+export const BOARD_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/
+export const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/
+export const OBJECT_UUID_PATTERN = /^[A-Za-z0-9-]{8,64}$/
+/** RTDB keys for sessions / presence / element records. */
+export const ROOM_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+
+export const isBoardId = (value: unknown): value is string => typeof value === 'string' && BOARD_ID_PATTERN.test(value)
+export const isFileId = (value: unknown): value is string => typeof value === 'string' && FILE_ID_PATTERN.test(value)
+export const isRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+
+function assertBoardId(boardId: string): void {
+  if (!isBoardId(boardId)) throw new Error(`Invalid board id: ${String(boardId)}`)
+}
+function assertRevision(revision: number): void {
+  if (!isRevision(revision)) throw new Error(`Invalid revision: ${String(revision)}`)
+}
+
+// Firestore
+export const SCENE_HEADS_COLLECTION = 'sceneHeads'
+export const SCENE_VERSIONS_COLLECTION = 'versions'
+export function sceneHeadPath(boardId: string): string {
+  assertBoardId(boardId)
+  return `${SCENE_HEADS_COLLECTION}/${boardId}`
+}
+export function sceneVersionsPath(boardId: string): string {
+  return `${sceneHeadPath(boardId)}/${SCENE_VERSIONS_COLLECTION}`
+}
+/** The version document id is the revision whose object it keeps. */
+export function sceneVersionPath(boardId: string, revision: number): string {
+  assertRevision(revision)
+  return `${sceneVersionsPath(boardId)}/${revision}`
+}
+/** Client-side names for the two helpers above. */
+export const versionsCollectionPath = sceneVersionsPath
+export const versionPath = sceneVersionPath
+
+// Storage
+export function sceneObjectPrefix(boardId: string): string {
+  assertBoardId(boardId)
+  return `boards/${boardId}/scenes/`
+}
+export function sceneObjectPath(boardId: string, revision: number, uuid: string): string {
+  assertRevision(revision)
+  if (!OBJECT_UUID_PATTERN.test(uuid)) throw new Error(`Invalid object uuid: ${uuid}`)
+  return `${sceneObjectPrefix(boardId)}${revision}-${uuid}.json.gz`
+}
+export function fileObjectPrefix(boardId: string): string {
+  assertBoardId(boardId)
+  return `boards/${boardId}/files/`
+}
+export function fileObjectPath(boardId: string, fileId: string): string {
+  if (!isFileId(fileId)) throw new Error(`Invalid file id: ${String(fileId)}`)
+  return `${fileObjectPrefix(boardId)}${fileId}`
+}
+
+const SCENE_OBJECT_PATH = /^boards\/([A-Za-z0-9_-]{1,160})\/scenes\/([1-9][0-9]{0,14})-([A-Za-z0-9-]{8,64})\.json\.gz$/
+const FILE_OBJECT_PATH = /^boards\/([A-Za-z0-9_-]{1,160})\/files\/([A-Za-z0-9_-]{1,160})$/
+
+export type ParsedSceneObjectPath = { boardId: string; revision: number; uuid: string }
+export function parseSceneObjectPath(path: unknown): ParsedSceneObjectPath | null {
+  if (typeof path !== 'string') return null
+  const match = SCENE_OBJECT_PATH.exec(path)
+  if (!match) return null
+  const revision = Number(match[2])
+  return Number.isSafeInteger(revision) ? { boardId: match[1], revision, uuid: match[3] } : null
+}
+export function parseFileObjectPath(path: unknown): { boardId: string; fileId: string } | null {
+  if (typeof path !== 'string') return null
+  const match = FILE_OBJECT_PATH.exec(path)
+  return match ? { boardId: match[1], fileId: match[2] } : null
+}
+/** True only for a well-formed scene object path that belongs to `boardId`. */
+export function isSceneObjectPathFor(boardId: string, path: unknown): path is string {
+  return parseSceneObjectPath(path)?.boardId === boardId
+}
+export const isSceneObjectPathOf = (boardId: string, path: string): boolean => isSceneObjectPathFor(boardId, path)
+
+// Realtime Database
+export function roomPath(boardId: string): string {
+  assertBoardId(boardId)
+  return `rooms/${boardId}`
+}
+export const roomSessionsPath = (boardId: string) => `${roomPath(boardId)}/sessions`
+export const roomElementsPath = (boardId: string) => `${roomPath(boardId)}/elements`
+export const roomPresencePath = (boardId: string) => `${roomPath(boardId)}/presence`
+
+// ---------------------------------------------------------------------------
+// Documents
+// ---------------------------------------------------------------------------
+
+/** Structural timestamp so this file stays independent of the Admin and browser SDKs. */
+export type TimestampLike = { toMillis(): number }
+
+/** Firestore `sceneHeads/{boardId}`. */
+export interface SceneHeadDoc<TTime = TimestampLike> {
+  formatVersion: typeof FORMAT_VERSION
+  ownerId: string
+  projectId: string | null
+  revision: number
+  objectPath: string
+  /** Lowercase hex SHA-256 of the stored (gzipped) object bytes. */
+  sha256: string
+  /** Size of the stored (gzipped) object in bytes. */
+  sizeBytes: number
+  elementCount: number
+  updatedAt: TTime
+  updatedBy: string
+  reason: SceneWriteReason
+  /** Only meaningful with reason `named`. */
+  label: string | null
+}
+
+/** Firestore `sceneHeads/{boardId}/versions/{revision}`; written only by functions. */
+export interface SceneVersionDoc<TTime = TimestampLike> {
+  formatVersion: typeof FORMAT_VERSION
+  revision: number
+  objectPath: string
+  sha256: string | null
+  sizeBytes: number
+  elementCount: number
+  /** File ids referenced by the object (from the object itself), or null if unknown. */
+  fileIds: string[] | null
+  /** When the kept content was written (the head's `updatedAt` at that revision). */
+  createdAt: TTime
+  createdBy: string | null
+  /** The reason of the write that produced this content. */
+  reason: SceneWriteReason
+  keptBecause: VersionKeepReason
+  label: string | null
+  /** Null for named versions (never expire). */
+  expiresAt: TTime | null
+}
+
+// ---------------------------------------------------------------------------
+// Scene object
+// ---------------------------------------------------------------------------
+
+export type SceneElement = Record<string, unknown> & { id: string }
+/** Metadata only; bytes live at fileObjectPath(boardId, id). */
+export type SceneFileMetadata = Record<string, unknown> & { id: string; mimeType?: string }
+
+export interface SceneObject {
+  formatVersion: typeof FORMAT_VERSION
+  elements: SceneElement[]
+  appState: Record<string, unknown>
+  files: Record<string, SceneFileMetadata>
+  /** Sorted, unique ids of every file the scene references (including from tombstoned images). */
+  fileIds: string[]
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/** Every file id the scene references: keys of `files` plus `fileId` of image elements (deleted too). */
+export function collectFileIds(elements: readonly unknown[], files: Record<string, unknown> = {}): string[] {
+  const ids = new Set<string>()
+  for (const key of Object.keys(files)) if (isFileId(key)) ids.add(key)
+  for (const element of elements) {
+    if (isPlainObject(element) && typeof element.fileId === 'string' && isFileId(element.fileId)) ids.add(element.fileId)
+  }
+  return [...ids].sort()
+}
+
+/** Strip byte-carrying fields; the object stores metadata only. */
+export function toFileMetadata(id: string, value: unknown): SceneFileMetadata {
+  const source = isPlainObject(value) ? value : {}
+  const { dataURL: _dataURL, storagePath: _storagePath, ...rest } = source
+  return { ...rest, id }
+}
+
+export function createSceneObject(input: {
+  elements: readonly unknown[]
+  appState?: Record<string, unknown>
+  files?: Record<string, unknown>
+}): SceneObject {
+  const files: Record<string, SceneFileMetadata> = {}
+  for (const [id, value] of Object.entries(input.files ?? {})) files[id] = toFileMetadata(id, value)
+  const elements = input.elements.map((element) => {
+    if (!isPlainObject(element) || typeof element.id !== 'string' || !element.id)
+      throw new Error('Every scene element needs a string id.')
+    return element as SceneElement
+  })
+  return {
+    formatVersion: FORMAT_VERSION,
+    elements,
+    appState: { ...(input.appState ?? {}) },
+    files,
+    fileIds: collectFileIds(elements, files),
+  }
+}
+
+export function validateSceneObject(value: unknown): SceneObject {
+  if (!isPlainObject(value) || value.formatVersion !== FORMAT_VERSION) throw new Error('Not a v2 scene object.')
+  if (!Array.isArray(value.elements)) throw new Error('Scene object elements must be an array.')
+  if (!isPlainObject(value.appState)) throw new Error('Scene object appState must be an object.')
+  if (!isPlainObject(value.files)) throw new Error('Scene object files must be an object.')
+  if (!Array.isArray(value.fileIds) || !value.fileIds.every(isFileId))
+    throw new Error('Scene object fileIds must be an array of file ids.')
+  const seen = new Set<string>()
+  for (const element of value.elements) {
+    if (!isPlainObject(element) || typeof element.id !== 'string' || !element.id)
+      throw new Error('Every scene element needs a string id.')
+    if (!Number.isFinite(element.version) || !Number.isFinite(element.versionNonce))
+      throw new Error(`Element ${element.id} has no numeric version/versionNonce.`)
+    if (seen.has(element.id)) throw new Error(`Duplicate element id ${element.id}.`)
+    seen.add(element.id)
+  }
+  return value as unknown as SceneObject
+}
+
+/** JSON → gzip. Byte output may differ from browser CompressionStream; both decode either. */
+export function encodeSceneObject(scene: SceneObject): Uint8Array {
+  const valid = validateSceneObject(scene)
+  return new Uint8Array(gzipSync(Buffer.from(JSON.stringify(valid), 'utf8')))
+}
+
+export function decodeSceneObject(bytes: Uint8Array): SceneObject {
+  const json = gunzipSync(bytes, { maxOutputLength: MAX_DECODED_SCENE_BYTES }).toString('utf8')
+  return validateSceneObject(JSON.parse(json))
+}
+
+export function sha256Hex(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+// ---------------------------------------------------------------------------
+// Time rules
+// ---------------------------------------------------------------------------
+
+/** A tombstone (isDeleted) whose `updated` is older than the horizon may be dropped at save time. */
+export function isExpiredTombstone(element: unknown, nowMs: number): boolean {
+  if (!isPlainObject(element) || element.isDeleted !== true) return false
+  const updated = element.updated
+  return typeof updated === 'number' && Number.isFinite(updated) && nowMs - updated > TOMBSTONE_HORIZON_MS
+}
+export function dropExpiredTombstones<T>(elements: readonly T[], nowMs: number): T[] {
+  return elements.filter((element) => !isExpiredTombstone(element, nowMs))
+}
+
+/** Expiry for an automatic version, or null for a named one. */
+export function versionExpiresAtMs(createdAtMs: number, named: boolean): number | null {
+  return named ? null : createdAtMs + VERSION_TTL_MS
+}

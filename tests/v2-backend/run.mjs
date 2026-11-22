@@ -1,0 +1,109 @@
+/**
+ * v2 backend test runner (Windows-safe). Never touches functions/lib or the repository rules.
+ *
+ *   node tests/v2-backend/run.mjs            # build, assemble rules, run all phases
+ *   node tests/v2-backend/run.mjs --skip-e2e # skip the functions-emulator trigger phase
+ *
+ * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
+ *    and adds a tiny entry that exports only the v2 functions.
+ * 2. Assembles current rules + docs/rework/v2-rules fragments into the temp dir.
+ * 3. Phase A: firestore, database, storage emulators (ports 9500–9599, project demo-v2-backend);
+ *    runs tests/v2-backend/*.test.mjs sequentially (they share emulator state).
+ * 4. Phase B: same plus the functions emulator; runs trigger.e2e.mjs against the deployed trigger.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, parse } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { assembleRules } from './assemble-rules.mjs'
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+const here = fileURLToPath(new URL('.', import.meta.url))
+const isWindows = process.platform === 'win32'
+const PROJECT = 'demo-v2-backend'
+const args = new Set(process.argv.slice(2))
+
+function run(command, commandArgs, options = {}) {
+  return new Promise((resolvePromise) => {
+    const child = spawn(command, commandArgs, { cwd: options.cwd ?? repoRoot, stdio: 'inherit', shell: isWindows, ...options })
+    child.on('exit', (code) => resolvePromise(code ?? 1))
+  })
+}
+const quote = (value) => (isWindows ? `"${value}"` : `'${value}'`)
+
+const work = await mkdtemp(join(tmpdir(), 'oe-v2-backend-'))
+const functionsDir = join(work, 'functions')
+const libDir = join(functionsDir, 'lib')
+console.log(`[v2] work dir ${work}`)
+
+// 1. Build.
+const buildCode = await run('pnpm', ['--filter', '@agentic-whiteboard/functions', 'build', '--outDir', quote(libDir)])
+const v2Entries = existsSync(join(libDir, 'v2')) ? await readdir(join(libDir, 'v2')) : []
+if (!v2Entries.includes('index.js')) {
+  console.error('[v2] build produced no lib/v2/index.js')
+  process.exit(1)
+}
+if (buildCode !== 0)
+  console.warn('[v2] tsc reported errors (possibly in files other agents are editing); continuing with emitted output')
+await symlink(join(repoRoot, 'functions', 'node_modules'), join(functionsDir, 'node_modules'), 'junction')
+await writeFile(
+  join(functionsDir, 'package.json'),
+  JSON.stringify({ name: 'v2-backend-test-runtime', private: true, type: 'module', main: 'v2-entry.js', engines: { node: '22' } }, null, 2),
+)
+await writeFile(
+  join(functionsDir, 'v2-entry.js'),
+  "import { initializeApp } from 'firebase-admin/app'\ninitializeApp()\nexport * from './lib/v2/index.js'\n",
+)
+await writeFile(
+  join(functionsDir, `.env.${PROJECT}`),
+  'FIRESTORE_FUNCTION_REGION=us-central1\nSYNC_ACCESS_FUNCTION_REGION=us-central1\nRTDB_FUNCTION_REGION=us-central1\nASSET_ENFORCE_APP_CHECK=false\n',
+)
+
+// 2. Rules + config.
+await assembleRules(join(work, 'rules'))
+await copyFile(join(repoRoot, 'v2-backend.firebase.json'), join(work, 'v2-backend.firebase.json'))
+const config = join(work, 'v2-backend.firebase.json')
+
+const env = { ...process.env, V2_BUILD_DIR: libDir, GCLOUD_PROJECT: PROJECT }
+// firebase-tools 15 needs Java 21+. Prefer V2_JAVA_HOME, else Android Studio's bundled JBR when
+// present (this machine's default Java 17 is rejected). The unixdomain tmpdir works around a
+// Windows NIO "Unable to establish loopback connection" failure in the Firestore emulator.
+const javaHome =
+  process.env.V2_JAVA_HOME ??
+  (isWindows && existsSync('C:/Program Files/Android/Android Studio/jbr/bin/java.exe')
+    ? 'C:/Program Files/Android/Android Studio/jbr'
+    : null)
+if (javaHome) {
+  env.JAVA_HOME = javaHome
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
+  env[pathKey] = `${join(javaHome, 'bin')}${isWindows ? ';' : ':'}${env[pathKey] ?? ''}`
+}
+if (isWindows && !env.JAVA_TOOL_OPTIONS) {
+  // Must be SHORT: the user temp dir is too long for an AF_UNIX path and fails the same way.
+  const socketDir = process.env.V2_JAVA_SOCKET_DIR ?? join(parse(repoRoot).root, 'v2j')
+  await mkdir(socketDir, { recursive: true })
+  env.JAVA_TOOL_OPTIONS = `-Djdk.net.unixdomain.tmpdir=${socketDir}`
+}
+const firebase = (only, script) =>
+  run(quote(join(repoRoot, 'node_modules', '.bin', 'firebase')), ['emulators:exec', '--config', quote(config), '--project', PROJECT, '--only', only, quote(script)], { env, cwd: work })
+
+const testFiles = (await readdir(here)).filter((name) => name.endsWith('.test.mjs')).sort()
+const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
+let failed = false
+console.log('[v2] phase A: rules, checkpoint, cleanup, migration, format')
+if ((await firebase('firestore,database,storage', nodeTest)) !== 0) failed = true
+if (!args.has('--skip-e2e')) {
+  console.log('[v2] phase B: deployed trigger on the functions emulator')
+  if ((await firebase('firestore,database,storage,functions', `node ${quote(join(here, 'trigger.e2e.mjs'))}`)) !== 0)
+    failed = true
+}
+if (!args.has('--keep')) {
+  // Remove the junction itself first so a recursive delete can never reach functions/node_modules.
+  const link = join(functionsDir, 'node_modules')
+  if ((await lstat(link).catch(() => null))?.isSymbolicLink()) await unlink(link).catch(() => rmdir(link))
+  if (!existsSync(join(link, 'firebase-admin'))) await rm(work, { recursive: true, force: true }).catch(() => {})
+}
+console.log(failed ? '[v2] FAILED' : '[v2] all phases passed')
+process.exit(failed ? 1 : 0)

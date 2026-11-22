@@ -1,0 +1,7 @@
+/**
+ * v2 board core (ADR 008) deployable functions. Wire with
+ * `export * from './v2/index.js'` in functions/src/index.ts (after initializeApp()).
+ */
+export { checkpointSceneHead } from './checkpoint-trigger.js'
+export { cleanupV2Scenes } from './cleanup-scheduled.js'
+export { migrateBoardToV2 } from './migrate.js'
