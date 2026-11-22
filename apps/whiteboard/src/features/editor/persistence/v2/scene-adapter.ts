@@ -2,7 +2,7 @@
  * The editor side of the v2 seam: Excalidraw `onChange` → `BoardSession.saveLocal`,
  * and `remote$` / restore / undo resets → the Excalidraw API.
  *
- * Rules kept from the v1 handler (bug ledger contract):
+ * Rules (bug ledger contract):
  * - load normalization and pre-interaction changes are never saved (B02, B65);
  * - remote applies use `captureUpdate: NEVER` (B22/B41) and the following
  *   `onChange` (same or next animation frame) is not a user edit (B34); the

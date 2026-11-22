@@ -11,10 +11,8 @@ import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-c
 import {
   SceneCommitError,
   commitWholeScene,
-  legacyIdentity,
   readHeadScene,
 } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
-import { BOARD_CORE } from '../../apps/whiteboard/src/features/board-core/core-flag'
 import {
   editorStatusFromSync,
   hasUnsavedV2Changes,
@@ -25,7 +23,6 @@ import {
   createV2HistorySource,
 } from '../../apps/whiteboard/src/features/editor/persistence/v2/history-source'
 import { effectiveShareRole } from '../../apps/whiteboard/src/features/editor/persistence/v2/policy-role'
-import { isBoardMigratedError } from '../../apps/whiteboard/src/features/editor/board-upgrade'
 import { readV1CloudDraft } from '../../apps/whiteboard/src/features/editor/persistence/v2/legacy-draft'
 import { MemoryCloudBackend, el, waitFor } from '../v2-client/fakes'
 
@@ -37,10 +34,6 @@ const status = (kind: SyncStatus['kind'], pending = false, extra: Partial<SyncSt
   ...extra,
 })
 const open = { readOnly: false, presentation: false, accessDenied: false }
-
-test('the build flag defaults to v1', () => {
-  assert.equal(BOARD_CORE, process.env.VITE_BOARD_CORE === 'v2' ? 'v2' : 'v1')
-})
 
 test('SyncStatus maps to the existing status labels', () => {
   assert.equal(editorStatusFromSync(status('loading')), 'Loading board')
@@ -111,15 +104,6 @@ test('role arithmetic: strongest of direct and inherited grants', () => {
     'inheritance can be switched off',
   )
   assert.equal(effectiveShareRole(null, parent, 'guest'), null)
-})
-
-test('the rollout-gate error is recognised', () => {
-  assert.equal(
-    isBoardMigratedError({ code: 'functions/failed-precondition', details: { reason: 'board-migrated' } }),
-    true,
-  )
-  assert.equal(isBoardMigratedError({ code: 'functions/failed-precondition', details: { reason: 'other' } }), false)
-  assert.equal(isBoardMigratedError(new Error('x')), false)
 })
 
 let n = 0
@@ -217,7 +201,6 @@ test('scene reader: whole-scene commit binds owner/project, reads back with imag
   const read = await readHeadScene(cloud, boardId)
   assert.equal(read?.scene.elements.length, 1)
   assert.equal(read?.scene.files['file-1']?.dataURL, png)
-  assert.deepEqual(legacyIdentity(read!.head), { revisionId: 'v2:1', generation: 1 })
   assert.equal(await readHeadScene(cloud, 'missing'), null)
 })
 

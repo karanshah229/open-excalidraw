@@ -7,7 +7,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import { workspaceApi } from '../workspace/workspace-api'
-import { isBoardCoreV2 } from '../board-core/core-flag'
 import { sceneReader } from '../scenes/scene-reader'
 import type { useAuth } from '../../lib/auth-context'
 
@@ -51,13 +50,9 @@ export function useMakeCopy({
         files: current.files as BoardScene['files'],
         appState: current.appState,
       }
-      if (isBoardCoreV2) {
-        // The first v2 head needs the board metadata in the cloud (rules bind it, B20).
-        await workspaceApi.ensureBoardInCloud(newBoard.id)
-        await sceneReader.seedNewBoard(newBoard.id, scene, { ownerId: targetOwnerId, projectId: targetProjectId })
-      } else {
-        await workspaceApi.saveBoard({ ...newBoard, scene })
-      }
+      // The first head needs the board metadata in the cloud (rules bind it, B20).
+      await workspaceApi.ensureBoardInCloud(newBoard.id)
+      await sceneReader.seedNewBoard(newBoard.id, scene, { ownerId: targetOwnerId, projectId: targetProjectId })
       queryClient.invalidateQueries({ queryKey: ['workspace'] })
       navigate({ to: '/boards/$boardId', params: { boardId: newBoard.id } })
     } catch (err) {

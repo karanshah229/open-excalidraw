@@ -12,7 +12,5 @@ interface ImportMetaEnv {
   readonly VITE_RECAPTCHA_SITE_KEY?: string
   readonly VITE_FIREBASE_APPCHECK_KEY?: string
   readonly VITE_FIREBASE_APPCHECK_DEBUG_TOKEN?: string
-  /** Board core: `v1` (default, legacy chunked scenes) or `v2` (ADR 008 simple core). */
-  readonly VITE_BOARD_CORE?: 'v1' | 'v2'
   readonly VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT?: string
 }

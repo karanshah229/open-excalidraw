@@ -207,3 +207,17 @@ Notes:
 - **Optional `functions/.env.demo-v2-wire`** (copy of `.env.demo-image-persistence`), so the v2 stack can use its own `demo-*` project id.
 - **`docs/rework/PROGRESS.md`:** add the port block row "v2 wiring | `v2.firebase.json` | 9900–9999 (Vite 5190/5191)".
 - **Phase 3:** delete the `boardShares` client-update rule for `boardName` (v2 renames use `renameBoardV2`), the `historyEditingState` calls in the note store, and the `skipOutbox` option together with the v1 history store.
+
+## 9. Phase 3 client: v2 is the only client core
+
+The v1 client core is deleted ([phase3-plan.md](phase3-plan.md) Steps 1–3). There is no `VITE_BOARD_CORE` and no `core-flag.ts`.
+
+- **Boundary.** `features/editor/persistence/use-board-persistence.ts` is the former v2 hook with an explicit `BoardPersistence` interface; the vestigial v1 fields (`activeSessions`, `isLazyCollabActive`, `restorationError`, `retryRestore`, `noteIdentity`, `setBoardMeta`, the conflict-draft actions, `publishToShareIfPrivate`, `document.name/createdAt/updatedAt`) are gone. `actions.resolveConflict` re-reads the head (the "Keep Local Version" button).
+- **No client legacy reader.** `prepareV2Scene` calls `ensureV2Head` for every role when a board has no head; a viewer whose migration fails gets the normal "Could not load board" screen. `installV2SceneService`, `legacySceneExists` and `legacyIdentity` are removed.
+- **Share reader.** `sharingService.getSharedBoard(boardId, knownFiles?)` and `subscribeToSharedBoard(boardId, onUpdate, onError?)` read the policy views and the v2 head (`loadV2Scene`, `onSnapshot(sceneHeads/{id})`). The RTDB lobby, `syncBoardSceneToShare` and `updateSharedScene` are gone.
+- **Workspace.** Metadata-only sync; no history hydration, deferred notes, cloud-scene or sync-status subscriptions, conflict requeue or shared-history retry loop. `board-sync:*` events are no longer dispatched.
+- **Notes.** `notes-store.ts`/`slide-notes.tsx` no longer use the history editing gate or the v1 history store; note drafts carry no generation.
+- **v1 drafts.** `legacy-draft.ts` reads v1's `agentic-whiteboard:shared-drafts` database itself (read-only; a missing database is not created).
+- **Removed with v1:** the rollout-gate notice (`board-upgrade.ts`), `scene-service`, `import-scene`, `scene-signature`, `history-service`, `history-editing-gate`, `history-sync`, `board-loading`, `shared-scene-drafts`, `scene-assets`, `collaboration-service`, `use-collaboration`, `connection-epoch-service`, `reconcile`, `pending-scene`, the v1 persistence sub-hooks and `use-history-sync-status`.
+- **E2E.** `run-e2e.mjs` starts one Vite (5190). The `legacy`, `notes` and `v1draft` scenarios seed legacy content with `tests/v2-wire/legacy-fixture.mjs` (embedded legacy scene on the private board metadata document, optional `boardScenes` stub head, admin REST writes); `legacy` also covers a viewer migrating a never-migrated board. `v1draft` writes v1's IndexedDB stores directly. `projectboard` checks that `createProjectBoard` writes no legacy head and that the board opens and round-trips. 19/19, 0 page errors.
+- **Measure harness:** `--core`/`--mode` removed; measure v1 with `--ref aa5fa0b`.

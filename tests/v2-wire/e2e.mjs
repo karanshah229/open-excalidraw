@@ -40,6 +40,7 @@ import {
   waitForLiveCount,
   waitForSynced,
 } from './e2e-helpers.mjs'
+import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
 const out = fileURLToPath(new URL('../../.system_generated/v2-wire/e2e/', import.meta.url))
 await mkdir(out, { recursive: true })
@@ -748,108 +749,91 @@ await scenario('spectator', 'beyond the live editor cap a session only watches (
 })
 
 // ---- migration -----------------------------------------------------------------------------
-const v1Base = process.env.V2_V1_BASE ?? 'http://127.0.0.1:5191'
-const v1Up = await fetch(v1Base)
-  .then((response) => response.ok)
-  .catch(() => false)
-await scenario(
-  'legacy',
-  'a board created by the v1 core migrates on first v2 open and round-trips; v1 then gets the reload notice',
-  async () => {
-    if (!v1Up) throw new Error(`v1 app not running at ${v1Base} (start: VITE_BOARD_CORE=v1 vite --mode v2 --port 5191)`)
-    const legacyUser = await signUpUser('legacy')
-    const v1 = await newPage(browser, 'v1', pageErrors)
-    track('v1', v1)
-    await signIn(v1, legacyUser, v1Base)
-    const legacyBoard = (await createBoard(v1, 'Legacy board')).boardId
-    await openBoard(v1, legacyBoard, v1Base)
-    await drawRectangle(v1, 400, 300)
-    await drawRectangle(v1, 650, 450)
-    await waitForLiveCount(v1, 2)
-    // v1 saves through the chunked legacy store (boardScenes head) via the workspace sync.
-    await v1.waitForFunction(() => window.__pendingScene?.() === null, { timeout: 30000 })
-    // Owned v1 boards report unsaved changes until the cloud (legacy) sync acknowledged them.
-    await v1.waitForFunction(() => window.__hasUnsavedChanges?.() === false, { timeout: 60000 })
-    await waitForAdminDoc(`boardScenes/${legacyBoard}`, (doc) => Boolean(doc?.fields?.headRevisionId), 40000)
-    const v1Ids = (await liveIds(v1)).sort()
-    assert.equal(await readHead(owner, legacyBoard).catch(() => null), null, 'no v2 head before the first v2 open')
+/**
+ * A board in the user's workspace (metadata synced to the cloud) whose content exists only in the
+ * legacy store: the shape a board created by the v1 core has before its first v2 open.
+ */
+async function legacyBoard(label, elements, { legacyHead = false } = {}) {
+  const user = await signUpUser(label)
+  const page = await newPage(browser, `seed-${label}`, pageErrors)
+  try {
+    await signIn(page, user)
+    const created = await createBoard(page, `${label} board`)
+    await waitForAdminDoc(`users/${user.uid}/projects/${created.projectId}/boards/${created.boardId}`, Boolean, 30000)
+    await seedLegacyBoard({ ownerId: user.uid, ...created, elements, legacyHead })
+    assert.equal(await adminDoc(`sceneHeads/${created.boardId}`), null, 'no v2 head before the first open')
+    return { user, page, ...created }
+  } catch (error) {
+    await page.browserContext().close()
+    throw error
+  }
+}
 
-    const v2 = await newPage(browser, 'v2-legacy', pageErrors)
-    track('v2-legacy', v2)
-    await signIn(v2, legacyUser)
-    await openBoard(v2, legacyBoard)
+await scenario('legacy', 'a legacy board migrates on first open (owner and viewer) and round-trips', async () => {
+  const seeded = [rectangle('legacy-a', 100, 100), rectangle('legacy-b', 400, 250, { index: 'a1' })]
+  const { user, page: v2, boardId: legacyId } = await legacyBoard('legacy', seeded)
+  track('legacy-owner', v2)
+  try {
+    step('legacy: owner opens (migrate)')
+    await openBoard(v2, legacyId)
     await waitForLiveCount(v2, 2)
-    assert.deepEqual(await liveIds(v2), v1Ids, 'migrated scene equals the v1 scene')
-    const migrated = await readHead(v2, legacyBoard)
+    assert.deepEqual(await liveIds(v2), ['legacy-a', 'legacy-b'], 'migrated scene equals the legacy scene')
+    const migrated = await readHead(v2, legacyId)
     assert.equal(migrated.reason, 'migrate')
-    assert.equal(migrated.ownerId, legacyUser.uid, 'migrated head bound to the real owner')
+    assert.equal(migrated.ownerId, user.uid, 'migrated head bound to the real owner')
     await drawRectangle(v2, 900, 250)
     await waitForLiveCount(v2, 3)
     await waitForSynced(v2)
     await v2.reload({ waitUntil: 'domcontentloaded' })
     await waitForCanvas(v2)
     await waitForLiveCount(v2, 3)
-    const after = await readHead(v2, legacyBoard)
+    const after = await readHead(v2, legacyId)
     assert.equal(after.live.length, 3)
     assert.ok(after.revision > migrated.revision)
-
-    // The v1 tab can no longer write the legacy store (rollout gate): it shows the reload notice.
-    await drawRectangle(v1, 300, 600)
-    const noticed = await v1
-      .waitForSelector('[data-testid="board-upgraded"]', { timeout: 30000 })
-      .then(() => true)
-      .catch(() => false)
-    if (!noticed) {
-      await v1.reload({ waitUntil: 'domcontentloaded' })
-      await v1.waitForSelector('[data-testid="board-upgraded"]', { timeout: 30000 })
-    }
-    await screenshot(v1, out, '6-v1-upgraded')
-    await v1.browserContext().close()
-    await v2.browserContext().close()
-    untrack('v1')
-    untrack('v2-legacy')
-  },
-)
-
-/** A board created by the v1 core with one rectangle, committed to the legacy store. */
-async function v1SyncedBoard(label) {
-  const user = await signUpUser(label)
-  const v1 = await newPage(browser, `v1-${label}`, pageErrors)
-  track(`v1-${label}`, v1)
-  try {
-    step("v1: sign in + create")
-    await signIn(v1, user, v1Base)
-    const created = await createBoard(v1, `${label} board`)
-    step("v1: open + draw")
-    await openBoard(v1, created.boardId, v1Base)
-    await drawRectangle(v1, 400, 300)
-    await waitForLiveCount(v1, 1)
-    step("v1: wait synced")
-    await v1.waitForFunction(() => window.__hasUnsavedChanges?.() === false, { timeout: 60000 })
-    await waitForAdminDoc(`boardScenes/${created.boardId}`, (doc) => Boolean(doc?.fields?.headRevisionId), 40000)
-    return { user, ...created }
   } finally {
-    await v1.browserContext().close()
-    untrack(`v1-${label}`)
+    await v2.browserContext().close()
+    untrack('legacy-owner')
   }
-}
+
+  // A viewer who opens a never-migrated board first migrates it (read access is enough).
+  const shared = await legacyBoard('legacy-shared', [rectangle('legacy-viewed', 200, 200)])
+  const viewer = await newPage(browser, 'legacy-viewer', pageErrors)
+  track('legacy-viewer', viewer)
+  try {
+    step('legacy: share as viewer')
+    await shareAsLinkEditor(shared.page, shared.boardId, 'viewer')
+    await signIn(viewer, await signUpUser('legacy-viewer'))
+    step('legacy: viewer opens (migrate)')
+    await openBoard(viewer, shared.boardId)
+    await waitForLiveCount(viewer, 1)
+    assert.deepEqual(await liveIds(viewer), ['legacy-viewed'])
+    assert.equal((await readHead(viewer, shared.boardId)).reason, 'migrate', 'the viewer migrated the board')
+    assert.ok(/View only/i.test(await headerText(viewer)), 'the viewer stays read-only')
+  } finally {
+    await shared.page.browserContext().close()
+    await viewer.browserContext().close()
+    untrack('legacy-viewer')
+  }
+})
+
 const noteValue = (page) => page.$eval('#slide-notes-input', (node) => node.value)
 
 await scenario(
   'notes',
   'speaker notes on a migrated board save, survive reload, reach a collaborator; history previews show version notes',
   async () => {
-    if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
-    const { user, boardId: notesBoard } = await v1SyncedBoard('notes')
+    const seeded = await legacyBoard('notes', [rectangle('notes-rect', 400, 300)], { legacyHead: true })
+    await seeded.page.browserContext().close()
+    const { user, boardId: notesBoard } = seeded
     const page = await newPage(browser, 'notes-owner', pageErrors)
     track('notes-owner', page)
     const collab = await newPage(browser, 'notes-editor', pageErrors)
     track('notes-editor', collab)
     try {
-      step("notes: v2 open (migrate)")
+      step("notes: open (migrate)")
       await signIn(page, user)
       await openBoard(page, notesBoard)
-      assert.equal((await readHead(page, notesBoard)).reason, 'migrate', 'board migrated on first v2 open')
+      assert.equal((await readHead(page, notesBoard)).reason, 'migrate', 'board migrated on first open')
       assert.ok(await adminDoc(`boardScenes/${notesBoard}`), 'the board keeps its legacy head')
       const [slideId] = await addElements(page, [{ type: 'frame', slide: true, x: -600, y: -400, width: 400, height: 300 }])
       await waitForSynced(page)
@@ -950,15 +934,16 @@ await scenario(
   },
 )
 
-await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are imported once on the first v2 open', async () => {
-  if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
-  const { user, boardId: draftBoard, projectId: draftProject } = await v1SyncedBoard('draft')
+await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are imported once on the first open', async () => {
+  const seeded = await legacyBoard('draft', [rectangle('draft-rect', 400, 300)])
+  await seeded.page.browserContext().close()
+  const { user, boardId: draftBoard, projectId: draftProject } = seeded
   const page = await newPage(browser, 'draft-owner', pageErrors)
   track('draft-owner', page)
   const other = await newPage(browser, 'draft-editor', pageErrors)
   track('draft-editor', other)
-  // In production v1 and v2 share an origin, so this device's v1 IndexedDB is visible to v2. The
-  // test's v1 app runs on another origin; the v1 storage is written here through the same modules.
+  // There is no v1 client any more: v1's IndexedDB stores (same origin in production) are written
+  // here directly, in the shape v1 left them.
   const element = async (page, id, x) =>
     page.evaluate(
       async ({ id, x }) => {
@@ -976,7 +961,7 @@ await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are impor
         const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
         const firebase = await import('/src/lib/firebase.ts')
         await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
-        const source = await (await fetch('/src/features/slides/notes-store.ts')).text()
+        const source = await (await fetch('/src/features/editor/persistence/v2/legacy-draft.ts')).text()
         const storageUrl = source.match(/from\s*"([^"]*storage[^"]*)"/)[1]
         const { boardHistoryStore } = await import(storageUrl)
         const now = new Date().toISOString()
@@ -1013,15 +998,30 @@ await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are impor
     assert.ok((await readHead(page, draftBoard)).live.includes('v1-offline-owned'), 'owned v1 draft saved through v2')
 
     step("draft: shared draft")
-    // Shared board: a collaborator's unsynced v1 draft.
+    // Shared board: a collaborator's unsynced v1 draft (v1's `agentic-whiteboard:shared-drafts`).
     await shareAsLinkEditor(page, draftBoard, 'editor')
     const otherUser = await signUpUser('draft-editor')
     await signIn(other, otherUser)
     const sharedDraft = await element(other, 'v1-offline-shared', 1100)
     await other.evaluate(
       async ({ boardId, uid, draft }) => {
-        const { saveSharedSceneDraft } = await import('/src/features/sharing/shared-scene-drafts.ts')
-        await saveSharedSceneDraft(boardId, uid, { elements: [draft], appState: {}, files: {} })
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open('agentic-whiteboard:shared-drafts', 1)
+          open.onupgradeneeded = () => open.result.createObjectStore('drafts', { keyPath: 'key' })
+          open.onsuccess = () => resolve(open.result)
+          open.onerror = () => reject(open.error)
+        })
+        await new Promise((resolve, reject) => {
+          const transaction = db.transaction('drafts', 'readwrite')
+          transaction.objectStore('drafts').put({
+            key: `${uid}:${boardId}`,
+            revision: crypto.randomUUID(),
+            scene: { elements: [draft], appState: {}, files: {} },
+          })
+          transaction.oncomplete = () => resolve()
+          transaction.onerror = () => reject(transaction.error)
+        })
+        db.close()
       },
       { boardId: draftBoard, uid: otherUser.uid, draft: sharedDraft },
     )
@@ -1058,73 +1058,52 @@ await scenario('v1draft', 'unsynced v1 local drafts (owned and shared) are impor
   }
 })
 
-await scenario(
-  'projectboard',
-  'createProjectBoard writes no legacy head; a v1 client bootstraps it lazily and round-trips edits',
-  async () => {
-    if (!v1Up) throw new Error(`v1 app not running at ${v1Base}`)
-    const user = await signUpUser('project-board')
-    const v1 = await newPage(browser, 'v1-project', pageErrors)
-    track('v1-project', v1)
-    try {
-      await signIn(v1, user, v1Base)
-      step("project: create via callable")
-      const created = await v1.evaluate(async () => {
-        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-        const { projectService } = await import('/src/features/sharing/project-service.ts')
-        const firebase = await import('/src/lib/firebase.ts')
-        await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
-        const project = await workspaceApi.createProject('Shared project')
-        await workspaceApi.flushCloud()
-        await projectService.manage(project.id, 'share', {
-          policy: { generalAccess: 'restricted', generalRole: 'viewer', invitedEmails: [], collaborators: {} },
-          expectedRevision: 0,
-        })
-        const board = await projectService.createBoard(project.id, 'Project board')
-        return { boardId: board.id, projectId: project.id }
+await scenario('projectboard', 'createProjectBoard writes no legacy head; the board opens and round-trips edits', async () => {
+  const user = await signUpUser('project-board')
+  const page = await newPage(browser, 'project-owner', pageErrors)
+  track('project-owner', page)
+  try {
+    await signIn(page, user)
+    step("project: create via callable")
+    const created = await page.evaluate(async () => {
+      const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+      const { projectService } = await import('/src/features/sharing/project-service.ts')
+      const firebase = await import('/src/lib/firebase.ts')
+      await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
+      const project = await workspaceApi.createProject('Shared project')
+      await workspaceApi.flushCloud()
+      await projectService.manage(project.id, 'share', {
+        policy: { generalAccess: 'restricted', generalRole: 'viewer', invitedEmails: [], collaborators: {} },
+        expectedRevision: 0,
       })
-      assert.equal(await adminDoc(`boardScenes/${created.boardId}`), null, 'no legacy boardScenes document')
-      assert.ok(await adminDoc(`boardShares/${created.boardId}`), 'the board is published to the project')
-      step("project: v1 open + draw")
-      // The first open bootstraps the legacy head server-side; under load that can take a while.
-      await v1.goto(`${v1Base}/boards/${created.boardId}`, { waitUntil: 'domcontentloaded' })
-      await waitForCanvas(v1, 120000)
-      await drawRectangle(v1, 400, 300)
-      await waitForLiveCount(v1, 1)
-      await waitForAdminDoc(`boardScenes/${created.boardId}`, (doc) => Boolean(doc?.fields?.headRevisionId), 120000)
-      await v1.waitForFunction(() => window.__hasUnsavedChanges?.() === false, { timeout: 120000 })
-      step("project: reload")
-      await v1.reload({ waitUntil: 'domcontentloaded' })
-      await waitForCanvas(v1)
-      await waitForLiveCount(v1, 1, 30000)
-    } catch (error) {
-      const info = await v1
-        .evaluate(() => ({
-          url: location.pathname,
-          api: Boolean(window.__excalidrawAPI),
-          loading: window.__excalidrawAPI?.getAppState().isLoading,
-          live: window.__excalidrawAPI?.getSceneElements().filter((e) => !e.isDeleted).length,
-          unsaved: window.__hasUnsavedChanges?.(),
-          text: document.body.innerText.slice(0, 300),
-        }))
-        .catch(() => null)
-      console.log('  diag v1-project', JSON.stringify(info))
-      await screenshot(v1, out, 'fail-projectboard-v1')
-      throw error
-    } finally {
-      await v1.browserContext().close()
-      untrack('v1-project')
-    }
-  },
-)
+      const board = await projectService.createBoard(project.id, 'Project board')
+      return { boardId: board.id, projectId: project.id }
+    })
+    assert.equal(await adminDoc(`boardScenes/${created.boardId}`), null, 'no legacy boardScenes document')
+    assert.ok(await adminDoc(`boardShares/${created.boardId}`), 'the board is published to the project')
+    step("project: open + draw")
+    await openBoard(page, created.boardId)
+    const first = await readHead(page, created.boardId)
+    assert.ok(first, 'the first open writes the first head')
+    assert.equal(first.ownerId, user.uid)
+    assert.equal(first.projectId, created.projectId)
+    await drawRectangle(page, 400, 300)
+    await waitForLiveCount(page, 1)
+    await waitForSynced(page)
+    step("project: reload")
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await waitForCanvas(page)
+    await waitForLiveCount(page, 1, 30000)
+    assert.equal((await readHead(page, created.boardId)).live.length, 1)
+    assert.equal(await adminDoc(`boardScenes/${created.boardId}`), null, 'still no legacy boardScenes document')
+  } finally {
+    await page.browserContext().close()
+    untrack('project-owner')
+  }
+})
 
 await browser.close()
-const relevantErrors = pageErrors.filter(
-  (e) =>
-    !/ResizeObserver|ws:\/\/127\.0\.0\.1:9999/.test(e.error) &&
-    // v1 tabs: legacy writes fail after migration, and the v1 bootstrap race reports a retried conflict.
-    !(e.role.startsWith('v1') && /bootstrap reservation changed|upgraded/i.test(e.error)),
-)
+const relevantErrors = pageErrors.filter((e) => !/ResizeObserver|ws:\/\/127\.0\.0\.1:9999/.test(e.error))
 await writeFile(resolve(out, 'results.json'), JSON.stringify({ base, results, pageErrors: relevantErrors }, null, 2))
 console.log(
   `\n${results.filter((r) => r.ok).length}/${results.length} scenarios passed; page errors: ${relevantErrors.length}`,

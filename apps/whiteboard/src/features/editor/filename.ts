@@ -30,8 +30,3 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   }
 }
-
-/** File name used when downloading a recovered conflict draft. */
-export function recoveredDraftFilename(boardName: string | undefined): string {
-  return `${(boardName || 'Board').replace(/[\\/:*?"<>|]/g, '_')} (Recovered).excalidraw`
-}

@@ -1,8 +1,8 @@
 /**
  * The seam between the board editor and a board core (ADR 008 §2.4).
  *
- * The editor talks only to `BoardSession`. Phase 1 wraps the v1 core behind it;
- * `createV2BoardSession` (v2-board-session.ts) implements it on the v2 core.
+ * The editor talks only to `BoardSession`; `createV2BoardSession`
+ * (v2-board-session.ts) implements it.
  * Types only; no runtime code.
  */
 import type { PersistedAppState, SaveReason, SceneElement } from './format'

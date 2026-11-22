@@ -1,52 +1,57 @@
 /**
- * The board editor's persistence boundary (ADR 008 §2.4, Phase 1).
+ * The board editor's persistence boundary (ADR 008 §2.4), built on
+ * `BoardSession` (`features/board-core`).
  *
- * Everything the editor needs from the persistence / sync / history /
- * collaboration core goes through this hook. Today it is implemented on the v1
- * core (scene-service, workspace-api, history-sync, use-collaboration,
- * sharing-service) by composing the sub-hooks in this folder. Phase 2 provides
- * a v2 implementation with the same return shape (`BoardPersistence`) on top of
- * `features/board-core` and selects between them with `VITE_BOARD_CORE`.
- *
- * Mapping to `BoardSession`:
- * - `load()`            -> `load` (initialData, boardMeta, access flags, retry)
- * - `saveLocal(scene)`  -> `edits.onChange` (Excalidraw onChange), `edits.flush`
- * - `status$`           -> `status` (+ `hasUnsavedChanges`)
- * - `remote$`           -> applied internally to `refs.apiRef` with captureUpdate NEVER
- * - `room`              -> `room`
- * - `history`           -> `history`
- * - `dispose()`         -> hook unmount / board change
- *
- * Sub-hooks are called in the same order as the effects they replace in the
- * former monolithic component; some effects depend on that order (for example
- * the load effect resets refs that the share subscription reads on the same
- * commit).
+ * Open: resolve access and metadata (v2/board-access.ts) → lazy migration
+ * (`migrateBoardToV2`) when the board has no head yet → `useBoardSession`
+ * loads the head (+ pending local edits) → the loaded scene becomes
+ * Excalidraw's `initialData`.
+ * Edit: Excalidraw `onChange` → `session.saveLocal` after real interaction only.
+ * Remote: `remote$` / restore / undo resets → the Excalidraw API with
+ * `captureUpdate: NEVER` (v2/scene-adapter.ts).
  */
-import { useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { CaptureUpdateAction } from '@excalidraw/excalidraw'
 import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
-import type { BoardScene } from '@agentic-whiteboard/storage'
-import { sharingService, type BoardShareConfig } from '../../sharing/sharing-service'
-import { replaceSceneElementsAndDeletionLedger } from '../../scenes/import-scene'
-import type { HistorySource } from '../../history/history-model'
-import { getFirebaseAuth } from '../../../lib/firebase'
+import { doc, onSnapshot } from 'firebase/firestore'
+import { getFirebaseAuth, getFirestoreDb } from '../../../lib/firebase'
 import type { useAuth } from '../../../lib/auth-context'
+import { resolveCollabUser, type CollaboratorPresence } from '../../collaboration'
+import { sharingService, type BoardShareConfig } from '../../sharing/sharing-service'
+import { projectCall } from '../../sharing/project-service'
+import { workspaceApi } from '../../workspace/workspace-api'
+import { useBoardSession } from '../../board-core/use-board-session'
+import type { BoardRole, Peer, RoomMode, Subscribable } from '../../board-core/board-session'
+import type { RoomIdentity } from '../../board-core/live-room'
+import { replaceSceneTransform } from '../../board-core/merge'
+import type { HistorySource } from '../../history/history-model'
+import {
+  readCurrentBoardNotes,
+  readVersionBoardNotes,
+  restoreBoardNotes,
+  type BoardNotesContext,
+} from '../../slides/notes-store'
 import type { EditorRefs } from '../editor-refs'
-import type { BoardMeta, BoardSessionSetters, EditorInitialData } from '../editor-types'
 import type { EditorStatus } from '../editor-status'
-import { createSceneChangeHandlers, type SceneChangeDeps } from './scene-change-handler'
-import { useLiveCollaboration } from './use-live-collaboration'
-import { useHistoryGate } from './use-history-gate'
-import { useBoardLoader } from './use-board-loader'
-import { useRemoteSubscriptions } from './use-remote-subscriptions'
-import { useSavePipeline } from './use-save-pipeline'
-import { useBoardRename } from './use-board-rename'
-import { useConflictRecovery } from './use-conflict-recovery'
-import { resetPendingSaveForLoad } from '../pending-scene'
-import { isBoardCoreV2 } from '../../board-core/core-flag'
-import { useBoardPersistenceV2 } from './v2/use-board-persistence-v2'
+import type { BoardMeta, EditorInitialData } from '../editor-types'
+import { prepareInitialElements } from '../initial-elements'
+import { loadLibraryItems } from '../library'
+import { prepareV2Scene, resolveV2BoardAccess, type V2Access } from './v2/board-access'
+import { createV2SceneAdapter, type V2SceneAdapter, type V2SceneDeps } from './v2/scene-adapter'
+import { createV2HistorySource } from './v2/history-source'
+import { editorStatusFromSync, hasUnsavedV2Changes, syncErrorText } from './v2/status-map'
+import { readV1CloudDraft } from './v2/legacy-draft'
 
 type AuthUser = ReturnType<typeof useAuth>['user']
 
@@ -56,364 +61,630 @@ export interface BoardPersistenceOptions {
   authUser: AuthUser
   isAuthLoading: boolean
   resolvedTheme: 'light' | 'dark'
-  sceneSession: SceneChangeDeps['sceneSession']
+  sceneSession: V2SceneDeps['sceneSession']
   triggerAutoCenter: () => void
   /** Publishes the scene to the MCP bridge after a local edit. */
   sendScene: (elements: any[]) => void
-  isEditingName: boolean
-  setIsEditingName: (editing: boolean) => void
 }
 
-/** Opaque token for an in-flight file import; stale once the board, account or generation changes. */
+/** Opaque token for an in-flight file import; stale once the board or account changes. */
 export interface ImportContext {
   epoch: number
   request: number
   uid: string | undefined
-  generation: number | undefined
 }
 
-function useBoardPersistenceV1(options: BoardPersistenceOptions) {
-  const {
-    boardId,
-    refs,
-    authUser,
-    isAuthLoading,
-    resolvedTheme,
-    sceneSession,
-    triggerAutoCenter,
-    sendScene,
-    isEditingName,
-    setIsEditingName,
-  } = options
-  const navigate = useNavigate()
+export interface SceneImports {
+  /** True while a restore is saving. */
+  isBlocked(): boolean
+  /** Starts an import; invalidates any older in-flight import. */
+  begin(): ImportContext
+  /** The parsed file may still be applied: same board epoch, request and account, and the board is editable. */
+  isApplicable(context: ImportContext): boolean
+  /** Errors are reported only for the latest import of the current board. */
+  isCurrent(context: ImportContext): boolean
+  /** Replaces the scene as one undoable edit that wins LWW (B05), saved with reason `import`. */
+  apply(
+    api: ExcalidrawImperativeAPI,
+    imported: { elements?: readonly any[] | null; appState?: any; files?: BinaryFiles },
+  ): readonly any[]
+}
+
+/** Programmatic (MCP) access to the scene mirror and board-level actions. */
+export interface PersistenceBridge {
+  getElements(): any[]
+  setElements(next: any[]): void
+  getAppState(): Record<string, unknown>
+  setAppState(next: Record<string, unknown>): void
+  getFiles(): BinaryFiles
+  isShared(): boolean
+  canMutateCanvas(): boolean
+  beginProgrammaticEdit(operationId: string): void
+  endProgrammaticEdit(): void
+  markShared(): void
+  renameBoard(boardId: string, name: string): Promise<void>
+}
+
+export interface BoardPersistence {
+  load: {
+    initialData: EditorInitialData | null
+    /** Bumped when a new scene is mounted; part of the Excalidraw key. */
+    canvasEpoch: number
+    boardMeta: BoardMeta | null
+    accessDenied: boolean
+    boardNotFound: boolean
+    boardLoadFailed: boolean
+    /** Set for Present-role recipients: the route shows `PresentationView` instead of the editor. */
+    presentationConfig: BoardShareConfig | undefined
+    retry(): void
+  }
+  status: {
+    state: EditorStatus
+    isReadOnly: boolean
+    isSharedBoard: boolean
+    /** A share was just created for this board: re-resolve access (live room). */
+    markShared(): void
+    /** Leave guard (B67): edits not yet saved to the cloud. */
+    hasUnsavedChanges: boolean
+    hasUnsavedChangesRef: MutableRefObject<boolean>
+    hasPendingSave(): boolean
+    isRestoreGated(): boolean
+    document: { lastSyncError: string | null; revision: number | undefined }
+    /** Bytes of the JSON payload for the info/status dropdowns. */
+    getSceneSize(): { bytes: number; elementsCount: number }
+  }
+  edits: {
+    onChange: V2SceneAdapter['onChange']
+    flush(): Promise<void>
+    imports: SceneImports
+    /** Current scene mirror (Share dialog, Make a copy). */
+    getScene(): { elements: any[]; appState: Record<string, unknown>; files: BinaryFiles }
+  }
+  room: {
+    activeCollaborators: CollaboratorPresence[]
+    onPointerUpdate(payload: { pointer: { x: number; y: number } }): void
+    /** Beyond the live editor cap: view only, spectator banner. */
+    isSpectator: boolean
+    /** Collaboration banner (B55); informational, the canvas stays editable. */
+    isTransitioningCollab: boolean
+    isRefreshingAfterReconnect: boolean
+  }
+  history: {
+    source: HistorySource | undefined
+    open: boolean
+    setOpen: Dispatch<SetStateAction<boolean>>
+    restorationBlocked: boolean
+    isLocal: boolean
+    isDirty(): Promise<boolean>
+    onRestoreStart(): void
+    onRestoreComplete(): Promise<void>
+    onRestoreFailed(): void
+  }
+  actions: {
+    renameBoard(name: string, meta: BoardMeta): Promise<void>
+    /** "Conflict" (an unreadable head): re-read and merge the cloud scene. */
+    resolveConflict(): Promise<void>
+  }
+  bridge: PersistenceBridge
+}
+
+type Allowed = Extract<V2Access, { kind: 'allowed' }>
+interface Opened {
+  boardId: string
+  access: V2Access | null
+  uid: string | null
+  identity: RoomIdentity
+}
+
+const FALLBACK_IDENTITY: RoomIdentity = { uid: 'local-user', name: 'You', color: '#2563EB' }
+const NO_PEERS: Peer[] = []
+/** Banner shown when a second person joins after we were solo for a while (B55). */
+const COLLAB_BANNER_MS = 700
+const SOLO_BEFORE_BANNER_MS = 1000
+
+/** Tests only (DEV / emulator builds): a lower live editor cap, so the spectator view is reachable. */
+function liveEditorCapOverride(): number | undefined {
+  if (!import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATOR !== 'true') return undefined
+  try {
+    const value = Number(window.localStorage.getItem('board-core:max-live-editors'))
+    return Number.isInteger(value) && value > 0 ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function identityFor(sessionId: string): RoomIdentity {
+  const user = getFirebaseAuth()?.currentUser
+  if (!user) return FALLBACK_IDENTITY
+  const collab = resolveCollabUser(user, sessionId)
+  return {
+    uid: collab.uid,
+    name: collab.displayName,
+    color: collab.color,
+    ...(collab.avatarUrl ? { avatarUrl: collab.avatarUrl } : {}),
+  }
+}
+
+function useSubscribable<T>(source: Subscribable<T> | null | undefined, fallback: T): T {
+  const subscribe = useCallback(
+    (onChange: () => void) => (source ? source.subscribe(() => onChange()) : () => {}),
+    [source],
+  )
+  const getSnapshot = useCallback(() => (source ? source.get() : fallback), [source, fallback])
+  return useSyncExternalStore(subscribe, getSnapshot)
+}
+
+export function useBoardPersistence(options: BoardPersistenceOptions): BoardPersistence {
+  const { boardId, refs, authUser, isAuthLoading, resolvedTheme, sceneSession, triggerAutoCenter, sendScene } = options
   const queryClient = useQueryClient()
-  const resolvedThemeRef = useRef<string>(resolvedTheme)
+  const resolvedThemeRef = useRef(resolvedTheme)
   resolvedThemeRef.current = resolvedTheme
 
-  // Lifecycle
-  const [state, setState] = useState<EditorStatus>('Loading board')
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const openedRef = useRef(opened)
+  openedRef.current = opened
+  const [accessRevision, setAccessRevision] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [initialData, setInitialData] = useState<EditorInitialData | null>(null)
   const [canvasEpoch, setCanvasEpoch] = useState(0)
-  const [boardLoadFailed, setBoardLoadFailed] = useState(false)
-  const [boardNotFound, setBoardNotFound] = useState(false)
   const [boardMeta, setBoardMeta] = useState<BoardMeta | null>(null)
-  const [recoveredSharedScene, setRecoveredSharedScene] = useState<BoardScene | null>(null)
-  // Access
-  const [isReadOnly, setIsReadOnly] = useState(false)
-  const [accessDenied, setAccessDenied] = useState(false)
-  const [accessRevision, setAccessRevision] = useState(0)
-  const [isSharedBoard, setIsSharedBoard] = useState(false)
-  const [presentationConfig, setPresentationConfig] = useState<BoardShareConfig | undefined>()
-  // Collaboration
-  const [isTransitioningCollab, setIsTransitioningCollab] = useState(false)
-  const [isRefreshingAfterReconnect, setIsRefreshingAfterReconnect] = useState(false)
-  // History
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [historySource, setHistorySource] = useState<HistorySource>()
   const [restorationBlocked, setRestorationBlocked] = useState(false)
-  const [restorationError, setRestorationError] = useState('')
-  const [historyGeneration, setHistoryGeneration] = useState<number>()
-  const [historyFence, setHistoryFence] = useState<number>()
+  const restorationBlockedRef = useRef(false)
+  restorationBlockedRef.current = restorationBlocked
+  const [isTransitioningCollab, setIsTransitioningCollab] = useState(false)
+  const [presentationConfig, setPresentationConfig] = useState<BoardShareConfig | undefined>()
+  const initialDataBoardRef = useRef<string | null>(null)
 
-  refs.isSharedBoardRef.current = isSharedBoard
-  refs.accessDeniedRef.current = accessDenied
+  // ---- open: access, metadata, lazy migration ----
+  useEffect(() => {
+    if (isAuthLoading) return
+    let active = true
+    const previous = openedRef.current
+    const refresh = Boolean(previous && previous.boardId === boardId && previous.access)
+    if (!refresh) {
+      refs.boardEpochRef.current++
+      initialDataBoardRef.current = null
+      setOpened(null)
+      setInitialData(null)
+      setBoardMeta(null)
+      setHistoryOpen(false)
+      setRestorationBlocked(false)
+      setPresentationConfig(undefined)
+      setLoadFailed(false)
+      refs.elementsRef.current = []
+      refs.filesRef.current = {}
+      refs.appStateRef.current = {}
+    }
+    void (async () => {
+      try {
+        const access = await resolveV2BoardAccess(boardId, authUser)
+        if (!active) return
+        if (access.kind === 'allowed' && !refresh) await prepareV2Scene(boardId, access)
+        if (!active) return
+        const uid =
+          access.kind === 'allowed' && access.mode === 'local-only'
+            ? null
+            : (getFirebaseAuth()?.currentUser?.uid ?? null)
+        setOpened({ boardId, access, uid, identity: identityFor(refs.sessionIdRef.current) })
+        if (access.kind === 'allowed') {
+          setBoardMeta((current) =>
+            refresh && current ? { ...access.meta, boardName: current.boardName } : access.meta,
+          )
+          if (access.role === 'presentation') setPresentationConfig((current) => current ?? access.shareConfig)
+        }
+      } catch (error) {
+        console.error('Failed to open board:', error)
+        if (active && !refresh) setLoadFailed(true)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [boardId, authUser?.uid, isAuthLoading, accessRevision])
 
-  // React state setters are stable, so this object is too.
-  const setters = useMemo<BoardSessionSetters>(
-    () => ({
-      setState,
-      setIsReadOnly,
-      setAccessDenied,
-      setBoardNotFound,
-      setBoardLoadFailed,
-      setAccessRevision,
-      setIsSharedBoard,
-      setPresentationConfig,
-      setInitialData,
-      setCanvasEpoch,
-      setBoardMeta,
-      setRecoveredSharedScene,
-      setHistoryOpen,
-      setHistorySource,
-      setRestorationBlocked,
-      setRestorationError,
-      setHistoryGeneration,
-      setHistoryFence,
-      setIsTransitioningCollab,
-      setIsRefreshingAfterReconnect,
-    }),
-    [],
+  const access = opened?.boardId === boardId ? opened.access : null
+  const allowed: Allowed | null = access?.kind === 'allowed' ? access : null
+  const accessDenied = access?.kind === 'denied'
+  const boardNotFound = access?.kind === 'not-found'
+  const role = allowed?.role ?? null
+  const isPresentation = role === 'presentation'
+  const sessionRole: BoardRole = role === 'owner' ? 'owner' : role === 'editor' ? 'editor' : 'viewer'
+  const isLocalOnly = allowed?.mode === 'local-only'
+  const collaboration = Boolean(allowed?.isShared && allowed.mode === 'cloud' && !allowed.projectDeleted)
+  const enabled = Boolean(allowed && !isPresentation)
+
+  // ---- the session ----
+  const adapterDeps = useRef<V2SceneDeps>(null!)
+  const [adapter] = useState(() => createV2SceneAdapter(refs, () => adapterDeps.current))
+  const { session, loaded, status, error } = useBoardSession(boardId, {
+    enabled,
+    mode: isLocalOnly ? 'local-only' : 'cloud',
+    role: sessionRole,
+    identity: opened?.identity ?? FALLBACK_IDENTITY,
+    ownerUid: opened?.uid ?? null,
+    projectId: allowed?.projectId ?? null,
+    boardOwnerId: allowed?.ownerId ?? null,
+    collaboration,
+    getRenderedElements: () => (refs.apiRef.current?.getSceneElementsIncludingDeleted() as any[]) ?? [],
+    onRemote: (update) => adapter.applyRemote(update),
+    onUndoReset: () => adapter.clearUndo(),
+    legacyLocalScene: isLocalOnly
+      ? async () => {
+          const document = await workspaceApi.loadBoard(boardId)
+          return document?.scene?.elements?.length
+            ? {
+                elements: document.scene.elements as any[],
+                appState: (document.scene.appState ?? {}) as any,
+                files: (document.scene.files ?? {}) as any,
+              }
+            : null
+        }
+      : // Cloud boards: unsynced v1 local edits, imported once on the first open on this device (owner/editor).
+        sessionRole !== 'viewer'
+        ? () => readV1CloudDraft(boardId, getFirebaseAuth()?.currentUser?.uid ?? null)
+        : undefined,
+    maxLiveEditors: liveEditorCapOverride(),
+  })
+  const liveSession = enabled && session?.boardId === boardId ? session : null
+  const sessionRef = useRef(liveSession)
+  sessionRef.current = liveSession
+
+  useEffect(() => {
+    if (enabled && error && !loaded) setLoadFailed(true)
+  }, [enabled, error, loaded])
+
+  // ---- loaded scene → initialData (or a merge when the session was re-created on the same board) ----
+  useEffect(() => {
+    if (!liveSession || !loaded || loaded.boardId !== boardId) return
+    const api = refs.apiRef.current
+    if (initialDataBoardRef.current === boardId && api) {
+      adapter.reset(api.getSceneElementsIncludingDeleted())
+      adapter.applyScene(loaded.scene, { clearUndo: false })
+      return
+    }
+    const scene = loaded.scene
+    adapter.reset(scene.elements)
+    refs.elementsRef.current = [...scene.elements]
+    refs.filesRef.current = scene.files as unknown as BinaryFiles
+    refs.appStateRef.current = { ...scene.appState }
+    refs.awaitingInitialSceneRef.current = true
+    initialDataBoardRef.current = boardId
+    setCanvasEpoch((epoch) => epoch + 1)
+    setInitialData({
+      elements: prepareInitialElements(scene.elements),
+      files: scene.files as unknown as BinaryFiles,
+      appState: {
+        ...scene.appState,
+        theme: resolvedThemeRef.current,
+        viewBackgroundColor: (scene.appState as Record<string, unknown>).viewBackgroundColor || 'transparent',
+      },
+      libraryItems: loadLibraryItems(),
+    })
+    triggerAutoCenter()
+  }, [liveSession, loaded])
+
+  // ---- room: mode, peers, cursors, collab banner ----
+  const roomMode = useSubscribable<RoomMode>(liveSession?.room.mode$, 'off')
+  const peers = useSubscribable<Peer[]>(liveSession?.room.peers$, NO_PEERS)
+  // Beyond the live editor cap a tab only watches, with the spectator banner.
+  const isSpectator = useSubscribable<boolean>(liveSession?.room.spectator$, false)
+  const soloSinceRef = useRef<number>(Date.now())
+  const previousModeRef = useRef<RoomMode>('off')
+  useEffect(() => {
+    const previous = previousModeRef.current
+    previousModeRef.current = roomMode
+    if (roomMode === 'solo' && previous !== 'solo') soloSinceRef.current = Date.now()
+    if (roomMode !== 'collab' || previous !== 'solo' || Date.now() - soloSinceRef.current < SOLO_BEFORE_BANNER_MS)
+      return
+    setIsTransitioningCollab(true)
+    const timer = window.setTimeout(() => setIsTransitioningCollab(false), COLLAB_BANNER_MS)
+    return () => {
+      window.clearTimeout(timer)
+      setIsTransitioningCollab(false)
+    }
+  }, [roomMode])
+
+  const activeCollaborators = useMemo<CollaboratorPresence[]>(
+    () =>
+      peers.map((peer) => ({
+        userId: peer.uid,
+        sessionId: peer.sessionId,
+        displayName: peer.name,
+        color: peer.color,
+        avatarUrl: peer.avatarUrl,
+        isAnonymous: peer.name.startsWith('Anonymous '),
+        cursor: peer.cursor,
+        selectedElementIds: peer.selectedIds,
+        lastSeen: 0,
+      })),
+    [peers],
   )
+  useEffect(() => {
+    const api = refs.apiRef.current
+    if (!api) return
+    const collaborators = new Map<string, any>()
+    for (const peer of peers) {
+      if (!peer.cursor) continue
+      collaborators.set(peer.sessionId, {
+        pointer: { x: peer.cursor.x, y: peer.cursor.y, tool: 'pointer' },
+        button: 'up',
+        username: peer.name,
+        color: { background: peer.color, stroke: peer.color },
+        avatarUrl: peer.avatarUrl,
+        selectedElementIds: Object.fromEntries(peer.selectedIds.map((id) => [id, true])),
+      })
+    }
+    api.updateScene({ collaborators } as any)
+  }, [peers, initialData])
 
-  // onChange / remote-apply bracket: stable handlers that read the latest render's values.
-  const sceneChangeDeps = useRef<SceneChangeDeps | null>(null)
-  const [sceneHandlers] = useState(() => createSceneChangeHandlers(refs, () => sceneChangeDeps.current!))
-  const { onChange, onRemoteSceneApply } = sceneHandlers
+  const onPointerUpdate = useCallback((payload: { pointer: { x: number; y: number } }) => {
+    const room = sessionRef.current?.room
+    if (!room || !payload?.pointer) return
+    const selected = Object.keys((refs.appStateRef.current.selectedElementIds as Record<string, boolean>) ?? {})
+    room.setCursor({ x: payload.pointer.x, y: payload.pointer.y }, selected)
+  }, [])
 
-  const room = useLiveCollaboration({
-    boardId,
-    refs,
-    setters,
-    authUser,
-    isAuthLoading,
-    isSharedBoard,
+  // ---- live role changes (B48, B72): re-resolve when the share policy changes; poll while denied ----
+  useEffect(() => {
+    const db = getFirestoreDb()
+    if (!db || isLocalOnly) return
+    if (accessDenied) {
+      const timer = window.setInterval(() => setAccessRevision((revision) => revision + 1), 4000)
+      return () => window.clearInterval(timer)
+    }
+    if (!allowed) return
+    let first = true
+    const unsubscribe = onSnapshot(
+      doc(db, 'boardShareViews', boardId),
+      () => {
+        if (first) first = false
+        else setAccessRevision((revision) => revision + 1)
+      },
+      () => {
+        /* A private board has no readable view; grants arrive through markShared or a reload. */
+      },
+    )
+    return unsubscribe
+  }, [boardId, Boolean(allowed), isLocalOnly, accessDenied])
+
+  // ---- Present role: live slides from the head (via the share reader) ----
+  useEffect(() => {
+    if (!isPresentation) return
+    return sharingService.subscribeToSharedBoard(boardId, (config) => setPresentationConfig(config))
+  }, [boardId, isPresentation])
+
+  // ---- status ----
+  const projectDeleted = Boolean(allowed?.projectDeleted)
+  const state = !allowed ? 'Loading board' : editorStatusFromSync(status, { projectDeleted })
+  const statusReadOnly = status.readOnly !== null && status.readOnly !== 'reconnecting'
+  const isReadOnly = !allowed || sessionRole === 'viewer' || projectDeleted || (Boolean(loaded) && statusReadOnly)
+  const isRefreshingAfterReconnect = status.kind === 'reconnecting'
+  // The collab banner is informational (see board-canvas.tsx): edits continue while it shows.
+  const canEdit = !isReadOnly && !restorationBlocked && !isRefreshingAfterReconnect && !isSpectator
+  const canEditRef = useRef(canEdit)
+  canEditRef.current = canEdit
+  const hasUnsavedChanges = hasUnsavedV2Changes(status, {
+    readOnly: isReadOnly && !(status.pending && status.readOnly === 'blocked'),
+    presentation: isPresentation,
     accessDenied,
-    boardNotFound,
-    presentationConfig,
-    isReadOnly,
-    isTransitioningCollab,
-    isRefreshingAfterReconnect,
-    restorationBlocked,
-    historyGeneration,
-    historyFence,
-    onRemoteSceneApply,
   })
-
-  const history = useHistoryGate({
-    boardId,
-    refs,
-    setters,
-    authUser,
-    boardMeta,
-    accessDenied,
-    presentationConfig,
-    isReadOnly,
-    initialData,
-    historyGeneration,
-    restorationError,
-    resolvedTheme,
-    sceneSession,
-    queryClient,
-    isEditingName,
-    setIsEditingName,
-  })
-
-  useBoardLoader({
-    boardId,
-    refs,
-    setters,
-    authUser,
-    accessRevision,
-    accessDenied,
-    isSharedBoard,
-    resolvedThemeRef,
-    triggerAutoCenter,
-    setRestorationGate: history.setRestorationGate,
-    onLoadStart: () => {
-      resetPendingSaveForLoad(refs, { boardId, uid: getFirebaseAuth()?.currentUser?.uid })
-    },
-  })
-
-  useRemoteSubscriptions({
-    boardId,
-    refs,
-    setters,
-    authUser,
-    isSharedBoard,
-    initialData,
-    accessDenied,
-    boardNotFound,
-    state,
-    resolvedTheme,
-  })
-
-  const save = useSavePipeline({
-    boardId,
-    refs,
-    setters,
-    queryClient,
-    isSharedBoard,
-    boardMeta,
-    isReadOnly,
-    isTransitioningCollab,
-    isLazyCollabActive: room.isLazyCollabActive,
-    activeSessions: room.activeSessions,
-    recoveredSharedScene,
-    initialData,
-    accessDenied,
-    restorationBlocked,
-    setRestorationGate: history.setRestorationGate,
-  })
-
-  sceneChangeDeps.current = {
-    isReadOnly,
-    isTransitioningCollab,
-    sceneSession,
-    triggerAutoCenter,
-    broadcastChanges: room.broadcastChanges,
-    scheduleSave: save.scheduleSave,
-    sendScene,
-  }
-
-  const rename = useBoardRename({ boardId, refs, setBoardMeta, queryClient })
-  const recovery = useConflictRecovery({
-    boardId,
-    refs,
-    boardName: boardMeta?.boardName,
-    navigate,
-    queryClient,
-    setState,
-  })
-
-  const hasUnsavedChanges =
-    !isReadOnly &&
-    !presentationConfig &&
-    !accessDenied &&
-    (state === 'Saving' ||
-      state === 'Sync failed' ||
-      state === 'Local save failed' ||
-      state === 'Conflict' ||
-      refs.pendingSceneRef.current !== null ||
-      (!isSharedBoard && Boolean(authUser && !authUser.isAnonymous) && state === 'Synced locally'))
   const hasUnsavedChangesRef = useRef(hasUnsavedChanges)
   hasUnsavedChangesRef.current = hasUnsavedChanges
+  const statusRef = useRef(status)
+  statusRef.current = status
 
-  const { apiRef, elementsRef, filesRef, appStateRef, deletionLedgerRef, documentRef } = refs
+  refs.isSharedBoardRef.current = Boolean(allowed?.isShared)
 
-  /** Bytes of the JSON payload for the info/status dropdowns. */
-  const getSceneSize = () => {
-    const elements = elementsRef.current.filter((e) => !e.isDeleted)
-    const scene = {
-      elements: elementsRef.current,
-      files: filesRef.current,
-      appState: appStateRef.current,
-      deletionLedger: deletionLedgerRef.current,
+  adapterDeps.current = { session: liveSession, canEdit, sceneSession, triggerAutoCenter, sendScene }
+
+  const flush = useCallback(async () => {
+    await sessionRef.current?.flush()
+  }, [])
+
+  // ---- history ----
+  const noteIdentity = isLocalOnly
+    ? 'local-user'
+    : (authUser?.uid ?? getFirebaseAuth()?.currentUser?.uid ?? 'local-user')
+  const notesProjectId = allowed?.projectId ?? ''
+  const historySource = useMemo(() => {
+    if (!liveSession || sessionRole === 'viewer') return undefined
+    const notes: BoardNotesContext = { identity: noteIdentity, boardId, projectId: notesProjectId, cloud: !isLocalOnly }
+    return createV2HistorySource({
+      getCurrentNotes: () => readCurrentBoardNotes(notes),
+      getVersionNotes: (version) => readVersionBoardNotes(notes, version),
+      restoreNotes: (target) => restoreBoardNotes(notes, target),
+      history: liveSession.history,
+      isLocal: isLocalOnly,
+      getCurrentScene: () => ({
+        elements: refs.elementsRef.current,
+        appState: refs.appStateRef.current as any,
+        files: refs.filesRef.current as any,
+      }),
+      applyRestore: (result) => adapter.applyScene(result.scene, { clearUndo: true }),
+    })
+  }, [liveSession, sessionRole, isLocalOnly, noteIdentity, notesProjectId])
+
+  // ---- rename ----
+  const renameBoard = useCallback(
+    async (trimmed: string, meta: BoardMeta) => {
+      setBoardMeta((prev) => (prev ? { ...prev, boardName: trimmed } : prev))
+      const epoch = refs.boardEpochRef.current
+      try {
+        const current = openedRef.current?.access
+        const cloud = current?.kind === 'allowed' && current.mode === 'cloud'
+        if (cloud && current.role === 'editor') {
+          // Editors rename too: the callable writes the owner's metadata document and the share
+          // policy, authorized for the owner and editors.
+          await projectCall('renameBoardV2', { boardId, name: trimmed })
+        } else {
+          const saved = await workspaceApi.renameBoard(boardId, trimmed)
+          if (cloud && current.isShared) {
+            const config = await sharingService.getShareConfig(boardId)
+            if (config.ownerId === getFirebaseAuth()?.currentUser?.uid)
+              await sharingService.saveShareConfig({ ...config, boardName: trimmed })
+            else if (!saved) throw new Error('Only the board owner or an editor can rename a shared board.')
+          } else if (!saved && cloud) {
+            throw new Error('Only the board owner or an editor can rename this board.')
+          }
+        }
+        queryClient.invalidateQueries({ queryKey: ['workspace'] })
+      } catch (renameError) {
+        console.error('Board rename failed:', renameError)
+        if (epoch === refs.boardEpochRef.current)
+          setBoardMeta((prev) => (prev ? { ...prev, boardName: meta.boardName } : prev))
+      }
+    },
+    [boardId, queryClient],
+  )
+  const renameBoardFromBridge = useCallback(
+    async (targetBoardId: string, newName: string) => {
+      await workspaceApi.renameBoard(targetBoardId, newName)
+      if (targetBoardId === boardId) setBoardMeta((prev) => (prev ? { ...prev, boardName: newName } : prev))
+      queryClient.invalidateQueries({ queryKey: ['workspace'] })
+    },
+    [boardId, queryClient],
+  )
+
+  // ---- DEV diagnostics (tests and the measurement harness read these) ----
+  useEffect(() => {
+    if (!import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATOR !== 'true') return
+    const win = window as any
+    win.__boardCoreV2 = {
+      session: liveSession,
+      status,
+      roomMode,
+      spectator: isSpectator,
+      peers: peers.length,
+      boardId,
+      accessRevision,
+      sessions:
+        win.__boardCoreV2?.boardId === boardId && win.__boardCoreV2.session !== liveSession
+          ? (win.__boardCoreV2.sessions ?? 0) + 1
+          : (win.__boardCoreV2?.sessions ?? 0),
     }
-    const payload = documentRef.current ? { ...documentRef.current, scene } : scene
-    const bytes = new TextEncoder().encode(JSON.stringify(payload)).length
-    return { bytes, elementsCount: elements.length }
+    win.__lazyCollab = { isLazyCollabActive: roomMode === 'collab', isTransitioningCollab, activeCollaborators }
+  }, [
+    liveSession,
+    status,
+    roomMode,
+    peers,
+    isTransitioningCollab,
+    activeCollaborators,
+    boardId,
+    accessRevision,
+    isSpectator,
+  ])
+
+  const { apiRef, elementsRef, filesRef, appStateRef } = refs
+
+  const getSceneSize = () => {
+    const scene = { elements: elementsRef.current, files: filesRef.current, appState: appStateRef.current }
+    return {
+      bytes: new TextEncoder().encode(JSON.stringify(scene)).length,
+      elementsCount: elementsRef.current.filter((element) => !element.isDeleted).length,
+    }
   }
 
-  const imports = {
-    /** True while a restore holds the edit gate. */
-    isBlocked: () => refs.restoreGateRef.current,
-    /** Starts an import; invalidates any older in-flight import. */
-    begin(): ImportContext {
+  const imports: SceneImports = {
+    isBlocked: () => restorationBlockedRef.current,
+    begin() {
       return {
         epoch: refs.boardEpochRef.current,
         request: ++refs.importRequestRef.current,
         uid: getFirebaseAuth()?.currentUser?.uid,
-        generation: refs.sceneGenerationRef.current,
       }
     },
-    /** The parsed file may still be applied: same board epoch, request, account, generation, and no restore gate. */
-    isApplicable(context: ImportContext): boolean {
+    isApplicable(context) {
       return (
         context.epoch === refs.boardEpochRef.current &&
         context.request === refs.importRequestRef.current &&
         context.uid === getFirebaseAuth()?.currentUser?.uid &&
-        context.generation === refs.sceneGenerationRef.current &&
-        !refs.restoreGateRef.current
+        canEditRef.current
       )
     },
-    /** Errors are reported only for the latest import of the current board. */
-    isCurrent(context: ImportContext): boolean {
+    isCurrent(context) {
       return context.epoch === refs.boardEpochRef.current && context.request === refs.importRequestRef.current
     },
-    /** Replaces the scene as one undoable LWW edit (B05) and saves it through the normal path. */
-    apply(
-      api: ExcalidrawImperativeAPI,
-      imported: { elements?: readonly any[] | null; appState?: any; files?: BinaryFiles },
-    ) {
-      const replacement = replaceSceneElementsAndDeletionLedger(
-        api.getSceneElementsIncludingDeleted(),
-        imported.elements ?? [],
-        deletionLedgerRef.current,
+    apply(api, imported) {
+      const elements = replaceSceneTransform(
+        api.getSceneElementsIncludingDeleted() as any[],
+        (imported.elements ?? []) as any[],
       )
-      const elements = replacement.elements
-      deletionLedgerRef.current = replacement.deletionLedger
-      const files = { ...api.getFiles(), ...imported.files }
       refs.userHasInteractedRef.current = true
       refs.awaitingInitialSceneRef.current = false
-      appStateRef.current = { ...appStateRef.current, ...imported.appState }
-      api.addFiles(Object.values(files))
+      if (imported.files) api.addFiles(Object.values(imported.files))
       api.updateScene({
-        elements,
-        appState: { ...imported.appState, theme: resolvedTheme },
+        elements: elements as any,
+        appState: { ...imported.appState, theme: resolvedThemeRef.current },
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       })
-      onChange(elements, api.getAppState(), files)
+      adapter.save('import')
       return elements
     },
   }
 
-  /** Programmatic (MCP) access to the scene mirror and board-level actions. */
-  const bridge = {
+  const bridge: PersistenceBridge = {
     getElements: () => elementsRef.current,
-    setElements: (next: any[]) => {
+    setElements: (next) => {
       elementsRef.current = next
     },
     getAppState: () => appStateRef.current,
-    setAppState: (next: Record<string, unknown>) => {
+    setAppState: (next) => {
       appStateRef.current = next
     },
     getFiles: () => filesRef.current,
     isShared: () => refs.isSharedBoardRef.current,
-    canMutateCanvas: () => !isReadOnly && !refs.restoreGateRef.current && Boolean(apiRef.current),
-    beginProgrammaticEdit: (operationId: string) => {
+    canMutateCanvas: () => canEditRef.current && Boolean(apiRef.current),
+    beginProgrammaticEdit: (operationId) => {
       refs.userHasInteractedRef.current = true
       refs.operationRef.current = operationId
     },
     endProgrammaticEdit: () => {
       refs.operationRef.current = null
     },
-    /** A board opened before its share existed still saves privately: publish once, then switch to shared saves (B94). */
-    publishToShareIfPrivate: async (scene: BoardScene) => {
-      if (refs.isSharedBoardRef.current) return
-      await sharingService.updateSharedScene(boardId, scene, refs.sceneGenerationRef.current)
-    },
-    markShared: () => {
-      refs.isSharedBoardRef.current = true
-      setIsSharedBoard(true)
-    },
-    renameBoard: rename.renameBoardFromBridge,
+    markShared: () => setAccessRevision((revision) => revision + 1),
+    renameBoard: renameBoardFromBridge,
   }
-
-  const document = documentRef.current
 
   return {
     load: {
       initialData,
       canvasEpoch,
       boardMeta,
-      setBoardMeta,
       accessDenied,
       boardNotFound,
-      boardLoadFailed,
-      presentationConfig,
-      retry: () => setAccessRevision((revision) => revision + 1),
+      boardLoadFailed: loadFailed,
+      presentationConfig: isPresentation ? presentationConfig : undefined,
+      retry: () => {
+        setLoadFailed(false)
+        openedRef.current = null
+        setOpened(null)
+        setAccessRevision((revision) => revision + 1)
+      },
     },
     status: {
       state,
       isReadOnly,
-      isSharedBoard,
-      markShared: () => setIsSharedBoard(true),
+      isSharedBoard: Boolean(allowed?.isShared),
+      markShared: () => setAccessRevision((revision) => revision + 1),
       hasUnsavedChanges,
       hasUnsavedChangesRef,
-      hasPendingSave: () => refs.pendingSceneRef.current !== null,
-      isRestoreGated: () => refs.restoreGateRef.current,
-      document: {
-        lastSyncError: document?.lastSyncError,
-        name: document?.name,
-        createdAt: document?.createdAt,
-        updatedAt: document?.updatedAt,
-        revision: document?.revision,
-      },
+      hasPendingSave: () => statusRef.current.pending,
+      isRestoreGated: () => restorationBlockedRef.current,
+      document: { lastSyncError: syncErrorText(status), revision: status.revision ?? undefined },
       getSceneSize,
     },
     edits: {
-      onChange,
-      flush: save.flushSave,
+      onChange: adapter.onChange,
+      flush,
       imports,
-      /** Current scene mirror (Share dialog, Make a copy). */
       getScene: () => ({ elements: elementsRef.current, appState: appStateRef.current, files: filesRef.current }),
     },
     room: {
-      activeSessions: room.activeSessions,
-      isLazyCollabActive: room.isLazyCollabActive,
-      activeCollaborators: room.activeCollaborators,
-      onPointerUpdate: room.onPointerUpdate,
-      isSpectator: room.isSpectator,
+      activeCollaborators,
+      onPointerUpdate,
+      isSpectator,
       isTransitioningCollab,
       isRefreshingAfterReconnect,
     },
@@ -422,26 +693,20 @@ function useBoardPersistenceV1(options: BoardPersistenceOptions) {
       open: historyOpen,
       setOpen: setHistoryOpen,
       restorationBlocked,
-      restorationError,
-      isLocal: history.historyIsLocal,
-      noteIdentity: history.noteIdentity,
-      ...history.dialog,
+      isLocal: isLocalOnly,
+      // A restore merges with pending edits by LWW instead of discarding them, so no data-loss prompt.
+      isDirty: async () => false,
+      onRestoreStart: () => setRestorationBlocked(true),
+      onRestoreComplete: async () => setRestorationBlocked(false),
+      onRestoreFailed: () => setRestorationBlocked(false),
     },
     actions: {
-      renameBoard: rename.renameBoard,
-      ...recovery,
+      renameBoard,
+      // No conflict view for valid scenes (offline edits merge by LWW); an invalid head is re-read.
+      resolveConflict: async () => {
+        await sessionRef.current?.reconcile()
+      },
     },
     bridge,
   }
 }
-
-export type BoardPersistence = ReturnType<typeof useBoardPersistenceV1>
-
-/**
- * The editor's persistence boundary. `VITE_BOARD_CORE` picks the implementation
- * once at module load (never a conditional hook call): v1 (default) or v2
- * (`./v2/use-board-persistence-v2.ts`, on `features/board-core`).
- */
-export const useBoardPersistence: (options: BoardPersistenceOptions) => BoardPersistence = isBoardCoreV2
-  ? useBoardPersistenceV2
-  : useBoardPersistenceV1

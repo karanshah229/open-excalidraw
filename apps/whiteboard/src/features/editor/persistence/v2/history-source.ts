@@ -8,7 +8,7 @@
  * - The first page starts with a synthetic "Current version" entry (the head
  *   itself is not a version), which cannot be restored.
  * - Previews show the speaker notes of the version (`getVersionNotes`) and a
- *   restore writes them back (`restoreNotes`), like v1 did.
+ *   restore writes them back (`restoreNotes`).
  * - Restore is a normal LWW edit saved with reason `restore`; the caller
  *   applies the result with `captureUpdate: NEVER` and clears undo. The
  *   promise resolves when the restore is durable.
@@ -32,7 +32,7 @@ export interface V2HistorySourceOptions {
    * per cloud version, local-only boards a note log (features/slides/notes-store.ts).
    */
   getVersionNotes?(version: { id: string; createdAt: number }): Promise<Record<string, string>>
-  /** Restore writes the version's notes back (v1 parity); called after the scene restore is durable. */
+  /** Restore writes the version's notes back; called after the scene restore is durable. */
   restoreNotes?(notes: Record<string, string>): Promise<void>
   /** Applies the restored scene to the editor (NEVER + clear undo). */
   applyRestore(result: RestoreResult<any>): void

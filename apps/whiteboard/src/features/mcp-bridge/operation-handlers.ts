@@ -10,7 +10,6 @@
  */
 import { convertToExcalidrawElements, exportToSvg, newElementWith } from '@excalidraw/excalidraw'
 import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
-import type { BoardScene } from '@agentic-whiteboard/storage'
 import { getSlides } from '../slides/slide-model'
 import { commitSlideCommand, createSlide, duplicateSlide } from '../slides/slide-commands'
 import { copySlideNotes } from '../slides/notes-store'
@@ -58,8 +57,6 @@ export interface EditorOperationContext {
     context(): SlideDataContext
   }
   share: {
-    isShared(): boolean
-    publishToShareIfPrivate(scene: BoardScene): Promise<void>
     markShared(): void
   }
   workspace: {
@@ -90,21 +87,6 @@ function commitElements(context: EditorOperationContext, next: any[]) {
 const slideDataOperation: Handler = async (operation, context) => {
   const result = await context.slideData.handle(operation, context.slideData.context())
   const sharedCurrentBoard = operation.type === 'share_board' && (!operation.boardId || operation.boardId === context.boardId)
-  if (sharedCurrentBoard && !context.share.isShared()) {
-    // A board opened before its share registration completed still uses
-    // private saves. Publish its current scene once, then use live shared saves.
-    const appState = context.scene.getAppState()
-    await context.share.publishToShareIfPrivate({
-      elements: context.scene.getElements(),
-      files: (context.getApi()?.getFiles() ?? {}) as BoardScene['files'],
-      appState: {
-        theme: context.theme,
-        viewBackgroundColor: appState.viewBackgroundColor,
-        gridModeEnabled: appState.gridModeEnabled,
-        objectsSnapModeEnabled: appState.objectsSnapModeEnabled,
-      },
-    })
-  }
   context.reply(operation.id, true, result)
   if (sharedCurrentBoard) context.share.markShared()
 }

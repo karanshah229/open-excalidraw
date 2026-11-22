@@ -14,7 +14,6 @@ import type { useAuth } from '../../../lib/auth-context'
 import type { BoardPersistence } from '../persistence/use-board-persistence'
 import type { NameEditingState } from '../use-name-editing'
 import { copyToClipboard, getFilenameWithExtension } from '../filename'
-import { isBoardCoreV2 } from '../../board-core/core-flag'
 
 export interface BoardHeaderProps {
   boardId: string
@@ -28,7 +27,7 @@ export interface BoardHeaderProps {
 export function BoardHeader({ boardId, persistence, nameEditing, authUser, onOpenShare, makeCopy }: BoardHeaderProps) {
   const { boardMeta } = persistence.load
   const { isReadOnly, isSharedBoard, state, document, getSceneSize, isRestoreGated } = persistence.status
-  const { renameBoard, keepLocalConflict, saveConflictAsNewBoard, downloadConflictDraft } = persistence.actions
+  const { renameBoard, resolveConflict } = persistence.actions
   const { isEditingName, setIsEditingName, tempName, setTempName, nameInputRef } = nameEditing
   const [copiedFilename, setCopiedFilename] = useState(false)
 
@@ -219,16 +218,12 @@ export function BoardHeader({ boardId, persistence, nameEditing, authUser, onOpe
             ) : (
               <SyncStatusDropdown
                 state={state}
-                boardId={boardId}
-                // v2 keeps history in sceneHeads/*/versions; the v1 upload-outbox indicator does not apply.
-                cloudHistoryEnabled={!persistence.history.isLocal && !isBoardCoreV2}
-                onKeepLocalConflict={keepLocalConflict}
-                onSaveConflictAsNewBoard={saveConflictAsNewBoard}
-                onDownloadConflictDraft={downloadConflictDraft}
+                cloudSync={!persistence.history.isLocal}
+                onResolveConflict={resolveConflict}
                 lastSyncError={document.lastSyncError}
-                boardName={boardMeta?.boardName || document.name || 'Untitled'}
-                createdAt={boardMeta?.createdAt || document.createdAt}
-                updatedAt={boardMeta?.updatedAt || document.updatedAt}
+                boardName={boardMeta?.boardName || 'Untitled'}
+                createdAt={boardMeta?.createdAt}
+                updatedAt={boardMeta?.updatedAt}
                 projectOwnerId={boardMeta?.projectOwnerId}
                 projectOwnerName={boardMeta?.projectOwnerName}
                 projectOwnerEmail={boardMeta?.projectOwnerEmail}

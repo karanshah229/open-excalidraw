@@ -1,8 +1,5 @@
 import type { CSSProperties } from 'react'
 import { Eye, Loader2 } from 'lucide-react'
-import { useParams } from '@tanstack/react-router'
-import { useBoardUpgraded } from '../board-upgrade'
-import { BoardUpgradedNotice } from './board-status-screens'
 
 const floatingBannerStyle: CSSProperties = {
   position: 'absolute',
@@ -37,15 +34,8 @@ export function EditorBanners({
   isTransitioningCollab: boolean
   isRefreshingAfterReconnect: boolean
 }) {
-  const { boardId } = useParams({ strict: false }) as { boardId?: string }
-  const upgraded = useBoardUpgraded(boardId)
   return (
     <>
-      {upgraded && (
-        <div style={{ position: 'absolute', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.35)' }}>
-          <BoardUpgradedNotice />
-        </div>
-      )}
       {isSpectator && (
         <div className="spectator-mode-banner animate-fade-in" role="alert" style={spectatorStyle}>
           <Eye size={13} style={spectatorIconStyle} />

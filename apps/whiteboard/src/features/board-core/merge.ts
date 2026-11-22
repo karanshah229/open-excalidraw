@@ -33,8 +33,7 @@ export function winsOver(candidate: VersionStamp, current: VersionStamp | null |
 
 /**
  * Per-element LWW merge. Order: local order first, then remote-only elements in
- * remote order. Neither input is mutated. Same algorithm as the v1
- * `reconcileElementsLWW`, implemented here without importing the old module.
+ * remote order. Neither input is mutated.
  */
 export function mergeElements<E extends SceneElement>(local: readonly E[] = [], remote: readonly E[] = []): E[] {
   const merged = new Map<string, E>()

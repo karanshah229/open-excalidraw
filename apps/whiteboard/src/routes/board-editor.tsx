@@ -2,8 +2,8 @@
  * The `/boards/$boardId` route: composition only.
  *
  * - Persistence, sync, history and collaboration go through one boundary,
- *   `useBoardPersistence` (features/editor/persistence), shaped after the ADR 008
- *   `BoardSession` seam so Phase 2 can swap the core behind it.
+ *   `useBoardPersistence` (features/editor/persistence), on the ADR 008
+ *   `BoardSession` (features/board-core).
  * - Editor concerns (interaction tracking, import, leave guard, MCP bridge,
  *   header, banners, dialogs, canvas) live in features/editor and
  *   features/mcp-bridge.
@@ -59,8 +59,6 @@ export function BoardEditor() {
     sceneSession,
     triggerAutoCenter,
     sendScene: bridgeSender.sendScene,
-    isEditingName: nameEditing.isEditingName,
-    setIsEditingName: nameEditing.setIsEditingName,
   })
   const { initialData, boardMeta, accessDenied, boardNotFound, boardLoadFailed, presentationConfig } = persistence.load
   const { isReadOnly, hasUnsavedChanges, hasUnsavedChangesRef } = persistence.status

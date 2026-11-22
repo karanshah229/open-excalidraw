@@ -126,8 +126,6 @@ export function useMcpBridge(options: McpBridgeOptions) {
       }),
     },
     share: {
-      isShared: bridge.isShared,
-      publishToShareIfPrivate: bridge.publishToShareIfPrivate,
       markShared: bridge.markShared,
     },
     workspace: {

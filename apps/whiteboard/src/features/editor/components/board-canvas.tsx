@@ -17,7 +17,6 @@ import type { EditorRefs } from '../editor-refs'
 import type { EditorInitialData } from '../editor-types'
 import type { BoardPersistence } from '../persistence/use-board-persistence'
 import { saveLibraryItems } from '../library'
-import { isBoardCoreV2 } from '../../board-core/core-flag'
 import { BoardMainMenu } from './board-main-menu'
 
 const slideFrameTool = { label: 'Slide', createCustomData: newSlideData }
@@ -69,14 +68,11 @@ export function BoardCanvas(props: BoardCanvasProps) {
     isShareModalOpen,
     onOpenShare,
   } = props
-  const { apiRef, userHasInteractedRef, hasAutoZoomedRef, pendingSceneRef } = refs
+  const { apiRef, userHasInteractedRef, hasAutoZoomedRef } = refs
   const { canvasEpoch, boardMeta, accessDenied, presentationConfig } = persistence.load
-  const { isReadOnly, isSharedBoard, hasUnsavedChangesRef } = persistence.status
+  const { isReadOnly, isSharedBoard, hasUnsavedChangesRef, hasPendingSave } = persistence.status
   const { onChange } = persistence.edits
   const { onPointerUpdate, isSpectator, isRefreshingAfterReconnect } = persistence.room
-  // v1 freezes the canvas while live collaboration connects (its reconnect barrier needs it);
-  // v2 merges by LWW at any time, so its banner is informational and edits are never dropped.
-  const isTransitioningCollab = persistence.room.isTransitioningCollab && !isBoardCoreV2
   const history = persistence.history
   const restorationBlocked = history.restorationBlocked
   const [isSlideStageOpen, setIsSlideStageOpen] = useState(false)
@@ -119,7 +115,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
           ...slideFrameTool,
           onSelect: () => {
             const api = apiRef.current
-            if (!api || isReadOnly || isSpectator || isTransitioningCollab || accessDenied) return false
+            if (!api || isReadOnly || isSpectator || accessDenied) return false
             const frames = convertSelectedFramesToSlides(api)
             if (!frames.length) return false
             markSlideInteraction()
@@ -145,7 +141,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
           }
           return normalizeDuplicatedSlides(next, previous)
         }}
-        viewModeEnabled={isReadOnly || isSpectator || isTransitioningCollab || isRefreshingAfterReconnect || restorationBlocked}
+        viewModeEnabled={isReadOnly || isSpectator || isRefreshingAfterReconnect || restorationBlocked}
         detectScroll
         autoFocus={!isShareModalOpen && !history.open && !restorationBlocked}
         handleKeyboardGlobally={!isShareModalOpen && !isSlideStageOpen && !history.open && !restorationBlocked}
@@ -155,7 +151,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
         UIOptions={{
           tools: { image: true },
           canvasActions: {
-            changeViewBackgroundColor: !isReadOnly && !isSpectator && !isTransitioningCollab && !isRefreshingAfterReconnect,
+            changeViewBackgroundColor: !isReadOnly && !isSpectator && !isRefreshingAfterReconnect,
             clearCanvas: !isReadOnly && !isSpectator,
             export: { saveFileToDisk: true },
             loadScene: false,
@@ -177,7 +173,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
             }
             ;(window as any).__hasUserInteracted = () => userHasInteractedRef.current
             ;(window as any).__hasUnsavedChanges = () => hasUnsavedChangesRef.current
-            ;(window as any).__pendingScene = () => pendingSceneRef.current
+            ;(window as any).__pendingScene = () => (hasPendingSave() ? { pending: true } : null)
             ;(window as any).__triggerSceneChange = (elements: any[]) => {
               userHasInteractedRef.current = true
               onChange(elements, api.getAppState())
@@ -223,7 +219,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
             isFirebaseConfigured && boardMeta?.projectOwnerId !== 'local-user' && (authUser || getFirebaseAuth()?.currentUser),
           )}
           canEdit={
-            !isReadOnly && !isSpectator && !isTransitioningCollab && !isRefreshingAfterReconnect && !accessDenied && !restorationBlocked
+            !isReadOnly && !isSpectator && !isRefreshingAfterReconnect && !accessDenied && !restorationBlocked
           }
           onInteraction={markSlideInteraction}
           onStageChange={setIsSlideStageOpen}

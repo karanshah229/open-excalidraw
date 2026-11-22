@@ -1,16 +1,9 @@
-import { boardHistoryStore, RxDbWorkspaceStore, setWorkspaceIdentity } from '@agentic-whiteboard/storage'
+import { RxDbWorkspaceStore, setWorkspaceIdentity } from '@agentic-whiteboard/storage'
 import type { Board, BoardDocument, HistorySaveOptions, Project } from '@agentic-whiteboard/storage'
 import { collection, doc, getDoc, getDocs, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore'
-import { getFirebaseAuth, getFirestoreDb } from '../../lib/firebase'
-import { restoreSceneAssets, storeSceneAssets } from '../assets/scene-assets'
+import { getFirestoreDb } from '../../lib/firebase'
 import { sharingService } from '../sharing/sharing-service'
 import { projectService, type VisibleProject } from '../sharing/project-service'
-import { sceneService, SceneGenerationError } from '../scenes/scene-service'
-import { refreshHistoryFence, syncBoardHistory } from './history-sync'
-import { readHistoryNotes, readHistorySnapshot } from '../history/history-service'
-import { historyEditingState } from '../history/history-editing-gate'
-import { isBoardCoreV2 } from '../board-core/core-flag'
-import { noteBoardMigratedError } from '../editor/board-upgrade'
 
 export type WorkspaceBoard = Board & {
   project: VisibleProject
@@ -20,12 +13,6 @@ export type WorkspaceBoard = Board & {
 }
 export const workspaceStore = new RxDbWorkspaceStore()
 const workspaceRequests = new Map<string, Promise<{ projects: VisibleProject[]; boards: WorkspaceBoard[] }>>()
-const deferredHistoryReads = new Map<string, { contextId: string; notesPageCount: number; generation: number }>()
-const deferredNoteRequests = new Map<string, Promise<void>>()
-const hydrationRequests = new Map<string, Promise<BoardDocument | null>>()
-// React StrictMode and route remounts can issue the same initial hydration back-to-back.
-// Reuse only the just-hydrated local copy; Firestore head changes invalidate it immediately.
-const recentHydrations = new Map<string, { uid: string; activation: number; revisionId: string; generation: number; expiresAt: number }>()
 
 let activeUserId: string | null = null
 let activation = 0
@@ -60,11 +47,9 @@ async function blockProjectSync(projectId: string) {
   projectListeners.delete(projectId)
   const boards = (await workspaceStore.listBoardsForSync(true)).filter((board) => board.projectId === projectId)
   await Promise.all(
-    boards.map(async (board) => {
-      if (board.syncStatus === 'sync-blocked') return
-      await workspaceStore.markBoardSyncBlocked(board.id, PROJECT_DELETED_MESSAGE)
-      window.dispatchEvent(new CustomEvent(`board-sync:${board.id}`, { detail: 'sync-blocked' }))
-    }),
+    boards
+      .filter((board) => board.syncStatus !== 'sync-blocked')
+      .map((board) => workspaceStore.markBoardSyncBlocked(board.id, PROJECT_DELETED_MESSAGE)),
   )
 }
 
@@ -73,12 +58,7 @@ async function resumeProjectSync(projectId: string) {
   const boards = (await workspaceStore.listBoardsForSync(true)).filter(
     (board) => board.projectId === projectId && board.syncStatus === 'sync-blocked',
   )
-  await Promise.all(
-    boards.map(async (board) => {
-      await workspaceStore.resumeBoardSync(board.id)
-      window.dispatchEvent(new CustomEvent(`board-sync:${board.id}`, { detail: 'local-only' }))
-    }),
-  )
+  await Promise.all(boards.map((board) => workspaceStore.resumeBoardSync(board.id)))
   if (boards.length) queueSync()
 }
 const SYNC_DEBOUNCE_MS = 150
@@ -163,32 +143,10 @@ async function performWorkspaceSync(userId: string) {
   const [projects, boards] = await Promise.all([workspaceStore.listProjects(), workspaceStore.listBoardsForSync()])
   if (activation !== generation || activeUserId !== userId) return
   const now = new Date().toISOString()
-  // Permanently blocked historical ancestry is retained for the user but must
-  // not keep an otherwise-synced board in the cloud-sync loop.
-  const historyPending = new Set((await boardHistoryStore.listOutbox())
-    .filter((entry) => entry.retryState === 'pending')
-    .map((entry) => entry.boardId))
-  // A local-only marker can outlive its outbox entry (for example, after an
-  // acknowledgement was committed but the RxDB projection was interrupted).
-  // Every local content save and its outbox record are committed atomically, so
-  // a cloud-bound board with no pending history has no unsynced content to send.
-  // Reconcile this stale marker before selecting work; otherwise the worker
-  // repeatedly registers the same scene and rewrites unchanged metadata.
-  const settledBoardIds = new Set<string>()
-  for (const board of boards) {
-    if (board.syncStatus !== 'local-only' || historyPending.has(board.id) || !board.cloudRevisionId || board.cloudScenePending)
-      continue
-    await workspaceStore.markBoardSynced(board.id, board.revision)
-    const settled = await workspaceStore.loadBoard(board.id)
-    if (activation !== generation || activeUserId !== userId) return
-    if (settled) window.dispatchEvent(new CustomEvent(`board-sync:${board.id}`, { detail: settled.syncStatus }))
-    settledBoardIds.add(board.id)
-  }
   const unsyncedBoards = boards.filter(
     (board) =>
-      (!settledBoardIds.has(board.id) && (board.syncStatus === 'local-only' || board.syncStatus === 'sync-failed' ||
-        (board.syncStatus === 'synced' && historyPending.has(board.id))) &&
-      (!board.nextSyncAt || board.nextSyncAt <= now)),
+      (board.syncStatus === 'local-only' || board.syncStatus === 'sync-failed') &&
+      (!board.nextSyncAt || board.nextSyncAt <= now),
   )
   const projectIds = new Set([...dirtyProjectIds, ...unsyncedBoards.map((board) => board.projectId)])
 
@@ -217,16 +175,13 @@ async function performWorkspaceSync(userId: string) {
     const wait = Math.max(0, nextWriteAt - Date.now())
     if (wait) await new Promise<void>((resolve) => window.setTimeout(resolve, wait))
     nextWriteAt = Date.now() + MIN_WRITE_INTERVAL_MS
-    let saveGeneration: number | undefined
     try {
       await withSyncLock(async () => {
         const current = await workspaceStore.loadBoard(board.id)
-        if (!current || (current.syncStatus !== 'local-only' && current.syncStatus !== 'sync-failed' &&
-          !(current.syncStatus === 'synced' && historyPending.has(current.id)))) return
-        if (current.cloudScenePending) throw new Error('Load the complete board before saving. Your draft is retained.')
-        saveGeneration = current.cloudGeneration ?? 1
+        if (!current || (current.syncStatus !== 'local-only' && current.syncStatus !== 'sync-failed')) return
         const ref = doc(db, 'users', userId, 'projects', current.projectId, 'boards', current.id)
-        // Metadata establishes ownership; it never carries the scene payload.
+        // The metadata document (with the name) is the only workspace write: the scene lives in
+        // sceneHeads, and the rules refuse `scene`/`sceneId` on board metadata.
         await runTransaction(db, async (transaction) => {
           const parent = await transaction.get(doc(db, 'users', userId, 'projects', current.projectId))
           if (!parent.exists() || isProjectDeleted(parent.data()))
@@ -238,71 +193,15 @@ async function performWorkspaceSync(userId: string) {
           // and retrying that write only creates a permanent 403 loop.
           if (!current.active && (!remote.exists() || remote.data().active === false)) return
           const { scene: _scene, ...metadata } = cloudBoard(current)
-          // Preserve legacy payload until trusted registration migrates both copies.
-          const { name: _name, ...remainingMetadata } = metadata
-          // v2: the scene lives in sceneHeads; the metadata document (with the
-          // name, which v2 renames write here) is the only workspace write.
-          // Rules refuse `scene`/`sceneId` on migrated boards (rollout gate), so v2 never sends them.
-          const written = isBoardCoreV2 ? metadata : { ...(remote.exists() ? remainingMetadata : metadata), sceneId: current.id }
-          transaction.set(ref, firestoreValue(written) as Record<string, unknown>, {
-            merge: true,
-          })
+          transaction.set(ref, firestoreValue(metadata) as Record<string, unknown>, { merge: true })
         })
         if (generation !== activation || activeUserId !== userId) return
-        if (!current.active) {
-          await workspaceStore.markBoardSynced(current.id, current.revision)
-          return
-        }
-        if (isBoardCoreV2) {
-          await retireLegacyOutbox(current.id)
-          await workspaceStore.markBoardSynced(current.id, current.revision)
-          window.dispatchEvent(new CustomEvent(`board-sync:${current.id}`, { detail: 'synced' }))
-          return
-        }
-        await sceneService.ensure(current.id, current.projectId)
-        const assetRoot = `users/${userId}/boards/${current.id}/assets`
-        let expectedCloudRevisionId = current.cloudRevisionId
-        const result = await syncBoardHistory({
-          boardId: current.id, projectId: current.projectId, assetRoot,
-          applyLegacyName: async (snapshot) => {
-            if (generation !== activation || activeUserId !== userId) throw new Error('Account changed during sync.')
-            await setDoc(ref, { name: snapshot.document.name }, { merge: true })
-          },
-          applyHead: async (snapshot, entry) => {
-            expectedCloudRevisionId = (await boardHistoryStore.getCommittedContent(current.id))?.document.cloudRevisionId
-            return sceneService.commit(current.id, snapshot.document.scene, {
-              expectedGeneration: entry.generation, expectedFence: entry.expectedFence,
-            })
-          },
-        })
-        if (!result) return
-        if (generation !== activation || activeUserId !== userId) return
-        const restored = await restoreSceneAssets(result.scene, current.scene.files, result.readContextId)
-        await workspaceStore.acknowledgeBoardScene(
-          current.id,
-          current.revision,
-          restored,
-          result.revisionId,
-          result.generation,
-          { expectedCloudRevisionId, cloudVersionId: result.currentVersionId ?? undefined,
-            cloudRestoreFence: result.restoreFence, cloudNameRevision: result.nameRevision, cloudBoardName: result.boardName },
-        )
-        const resolvedBoard = (await workspaceStore.loadBoard(current.id))!
-        window.dispatchEvent(new CustomEvent(`board-sync:${resolvedBoard.id}`, { detail: resolvedBoard.syncStatus }))
+        await workspaceStore.markBoardSynced(current.id, current.revision)
       })
     } catch (error) {
       if (generation !== activation || activeUserId !== userId) return
-      // Rollout gate (v1 bundle, board already on v2): stop and ask for a reload.
-      noteBoardMigratedError(board.id, error)
-      if (error instanceof SceneGenerationError) {
-        await workspaceStore.markBoardConflict(board.id, error.message, saveGeneration)
-        const latest = await workspaceStore.loadBoard(board.id)
-        if (generation === activation && activeUserId === userId)
-          window.dispatchEvent(new CustomEvent(`board-sync:${board.id}`, { detail: latest?.syncStatus ?? 'conflict' }))
-        continue
-      }
-      // The project can be deleted between the metadata write and image upload.
-      const permissionDenied = (error as { code?: string })?.code === 'functions/permission-denied'
+      // The project can be deleted while the metadata is written; the rules then deny the write.
+      const permissionDenied = (error as { code?: string })?.code === 'permission-denied'
       let deleted = error instanceof DeletedProjectError || deletedProjectIds.has(board.projectId)
       if (!deleted && permissionDenied) {
         try {
@@ -318,7 +217,6 @@ async function performWorkspaceSync(userId: string) {
       const current = await workspaceStore.loadBoard(board.id)
       const nextAttempt = (current?.syncAttempts ?? 0) + 1
       await workspaceStore.markBoardSyncFailed(board.id, errorMessage(error), retryAt(nextAttempt))
-      window.dispatchEvent(new CustomEvent(`board-sync:${board.id}`, { detail: 'sync-failed' }))
     }
   }
 
@@ -390,14 +288,15 @@ function subscribeToRemoteWorkspace(userId: string) {
                   void (async () => {
                     if (generation !== activation || activeUserId !== userId || deletedProjectIds.has(project.id))
                       return
-                    // Workspace discovery stays metadata-only. Large scenes are loaded on open,
-                    // or explicitly for export; listing must not fan out into chunk downloads.
+                    // Workspace discovery is metadata-only: scenes live in sceneHeads and are read
+                    // on open, for thumbnails or for export.
                     await workspaceStore.upsertBoardMetadata(
                       cloudBoard({
                         ...remote,
-                        cloudScenePending: Boolean(
-                          (remote as BoardDocument & { sceneId?: string }).sceneId || !remote.scene,
-                        ),
+                        // The scene is never taken from this copy (sceneHeads is authoritative), so
+                        // it is not "pending": a pending flag makes the store refuse later saves,
+                        // such as the owner renaming the board on this device.
+                        cloudScenePending: false,
                         scene: (remote as BoardDocument & { sceneId?: string }).sceneId
                           ? { elements: [], appState: {} }
                           : (remote.scene ?? { elements: [], appState: {} }),
@@ -405,10 +304,7 @@ function subscribeToRemoteWorkspace(userId: string) {
                       }),
                     )
                     emitWorkspaceChange()
-                  })().catch((error) => {
-                    console.error(`Failed to restore cloud board ${remote.id}:`, error)
-                    window.dispatchEvent(new CustomEvent(`board-sync:${remote.id}`, { detail: 'sync-failed' }))
-                  })
+                  })().catch((error) => console.error(`Failed to restore cloud board ${remote.id}:`, error))
                 }
               },
             ),
@@ -419,275 +315,9 @@ function subscribeToRemoteWorkspace(userId: string) {
   })
 }
 
-const sharedHistoryRetry = new Map<string, number>()
-const sharedHistoryRetryAttempts = new Map<string, number>()
-const retryableHistoryOutbox = (entries: Awaited<ReturnType<typeof boardHistoryStore.listOutbox>>) =>
-  entries.some((entry) => entry.retryState === 'pending')
-function clearSharedHistoryRetry(boardId: string) {
-  const retry = sharedHistoryRetry.get(boardId)
-  if (retry) window.clearTimeout(retry)
-  sharedHistoryRetry.delete(boardId)
-}
-function scheduleSharedHistoryRetry(boardId: string) {
-  if (sharedHistoryRetry.has(boardId)) return
-  const attempt = sharedHistoryRetryAttempts.get(boardId) ?? 0
-  // Keep transient history/CAS conflicts moving without leaving an active
-  // editor's outbox idle for minutes. Retryable uploads are idempotent and
-  // server-fenced, so a shorter cap is safe across overlapping publishers.
-  const exponential = Math.min(15_000 * 2 ** attempt, 30_000)
-  const delay = Math.min(exponential * (0.75 + Math.random() * 0.5), 30_000)
-  sharedHistoryRetryAttempts.set(boardId, Math.min(attempt + 1, 5))
-  sharedHistoryRetry.set(boardId, window.setTimeout(() => {
-    sharedHistoryRetry.delete(boardId)
-    void flushSharedHistory(boardId)
-  }, delay))
-}
-/**
- * v2 keeps scene history in `sceneHeads/{id}/versions`; local v1 history
- * captures (renames, note copies) are never published through the legacy
- * protocol. Park them so the sync loop does not retry them forever.
- */
-async function retireLegacyOutbox(boardId: string) {
-  for (const entry of await boardHistoryStore.listOutbox(boardId))
-    if (entry.retryState === 'pending')
-      await boardHistoryStore.markOutboxBlocked(boardId, entry.localVersionId, 'Board uses the v2 core.')
-}
-
-async function flushSharedHistory(boardId: string) {
-  if (isBoardCoreV2) {
-    await retireLegacyOutbox(boardId)
-    return
-  }
-  if (!getFirebaseAuth()?.currentUser || !navigator.onLine || historyEditingState(boardId).blocked) return
-  const queued = await boardHistoryStore.listOutbox(boardId)
-  if (!retryableHistoryOutbox(queued)) {
-    clearSharedHistoryRetry(boardId)
-    sharedHistoryRetryAttempts.delete(boardId)
-    return
-  }
-  const current = await boardHistoryStore.getCommittedContent(boardId)
-  if (!current) return
-  // A guest editor can have a local shadow of a shared board after opening it.
-  // Route only genuinely owned boards through workspace sync; otherwise the
-  // local shadow would keep diverting its history outbox and shared renames
-  // would never reach updateBoardContent.
-  const local = await workspaceStore.loadBoard(boardId)
-  if (local) {
-    const ownedProject = (await workspaceStore.listProjects(true)).find((project) => project.id === local.projectId)
-    if (ownedProject?.ownerId === getFirebaseAuth()?.currentUser?.uid) {
-      queueSync()
-      return
-    }
-  }
-  try {
-    await syncBoardHistory({ boardId, projectId: current.document.projectId, assetRoot: `boards/${boardId}/assets` })
-    clearSharedHistoryRetry(boardId)
-    window.dispatchEvent(new CustomEvent(`board-sync:${boardId}`, { detail: 'synced' }))
-    if (retryableHistoryOutbox(await boardHistoryStore.listOutbox(boardId))) scheduleSharedHistoryRetry(boardId)
-    else sharedHistoryRetryAttempts.delete(boardId)
-  } catch (error) {
-    if (historyEditingState(boardId).blocked) return
-    console.error('Shared board history sync paused:', error)
-    window.dispatchEvent(new CustomEvent(`board-sync:${boardId}`, { detail: 'sync-failed' }))
-    if (retryableHistoryOutbox(await boardHistoryStore.listOutbox(boardId))) scheduleSharedHistoryRetry(boardId)
-  }
-}
-window.addEventListener('board-history-local-save', (event) => {
-  const boardId = (event as CustomEvent<{ boardId: string }>).detail?.boardId
-  if (boardId) void flushSharedHistory(boardId)
-})
-window.addEventListener('board-history-fence-refreshed', (event) => {
-  const detail = (event as CustomEvent<{ boardId: string; generation: number; restoreFence: number }>).detail
-  if (!detail || !navigator.onLine) return
-  void refreshHistoryFence(detail.boardId, detail.generation, detail.restoreFence)
-    .then(() => flushSharedHistory(detail.boardId))
-    .catch((error) => console.error('History fence recovery paused:', error))
-})
-window.addEventListener('online', () => {
-  queueSync()
-  void boardHistoryStore.listOutbox().then((entries) => {
-    for (const boardId of new Set(entries.map((entry) => entry.boardId))) void flushSharedHistory(boardId)
-  })
-})
-
-const hydrationVersions = new Map<string, number>()
-async function hydrateBoardOnOpenOnce(boardId: string): Promise<BoardDocument | null> {
-  const loadVersion = (hydrationVersions.get(boardId) ?? 0) + 1
-  hydrationVersions.set(boardId, loadVersion)
-  const userId = activeUserId
-  const currentActivation = activation
-  const local = await workspaceStore.loadBoard(boardId)
-  // v2 boards load their scene through BoardSession, never through the legacy reader.
-  if (isBoardCoreV2) return local
-  if (!local?.active || !userId || !getFirestoreDb()) return local
-  // A project tombstone intentionally denies scene/asset reads. Keep the owner's
-  // retained local draft available in the explicit read-only deleted-project view.
-  if (local.syncStatus === 'sync-blocked') return local
-  if (deletedProjectIds.has(local.projectId)) {
-    await blockProjectSync(local.projectId)
-    return workspaceStore.loadBoard(boardId)
-  }
-  const localProject = (await workspaceStore.listProjects(true)).find((project) => project.id === local.projectId)
-  if (currentActivation !== activation || userId !== activeUserId) return null
-  if (localProject && isProjectDeleted(localProject as unknown as Record<string, unknown>)) {
-    await blockProjectSync(local.projectId)
-    return workspaceStore.loadBoard(boardId)
-  }
-  if (!navigator.onLine) {
-    if (local.cloudScenePending) throw new Error('Connect to download this board before editing it offline.')
-    return local
-  }
-  let canonical
-  try {
-    canonical = await sceneService.load(boardId)
-  } catch (error) {
-    const code = (error as { code?: string }).code ?? ''
-    if (!local.cloudScenePending && ['unavailable', 'deadline-exceeded'].includes(code)) return local
-    // The parent can be deleted while the page is closed or during chunk fetch.
-    // Only the verified owner gets this local recovery path; other access denials stay denied.
-    if ((code === 'permission-denied' || code === 'functions/permission-denied') && localProject?.ownerId === userId) {
-      try {
-        const parent = await getDoc(doc(getFirestoreDb()!, 'users', userId, 'projects', local.projectId))
-        if (currentActivation !== activation || userId !== activeUserId) return null
-        if (parent.exists() && isProjectDeleted(parent.data())) {
-          await workspaceStore.upsertProject({ ...parent.data(), id: local.projectId, ownerId: userId } as Project)
-          await blockProjectSync(local.projectId)
-          return workspaceStore.loadBoard(boardId)
-        }
-      } catch {
-        // Preserve the original authorization error for unrelated revocations or transport failures.
-      }
-    }
-    throw error
-  }
-  if (currentActivation !== activation || userId !== activeUserId) return null
-  if (hydrationVersions.get(boardId) !== loadVersion) return workspaceStore.loadBoard(boardId)
-  if (!canonical) {
-    if (local.cloudScenePending) throw new Error('Board scene is not available yet. Retry loading before editing.')
-    return local // Legacy migration is performed on the next owner sync.
-  }
-  if (canonical.historyProtocolVersion === 1 && canonical.readContextId && canonical.notesPageCount !== undefined) {
-    deferredHistoryReads.set(boardId, {
-      contextId: canonical.readContextId,
-      notesPageCount: canonical.notesPageCount,
-      generation: canonical.generation,
-    })
-  }
-  const scene = await restoreSceneAssets(canonical.scene, local.scene.files, canonical.readContextId)
-  if (currentActivation !== activation || userId !== activeUserId) return null
-  if (hydrationVersions.get(boardId) !== loadVersion) return workspaceStore.loadBoard(boardId)
-  // Protocol 0 has no complete protected-note gateway. Its absence is not an
-  // empty remote snapshot and must not erase notes already saved on this device.
-  const knownLocal = await boardHistoryStore.getCommittedContent(boardId)
-  if (canonical.historyProtocolVersion === 1 && knownLocal && canonical.currentVersionId &&
-    (knownLocal.document.cloudGeneration === undefined ||
-      (canonical.generation === knownLocal.document.cloudGeneration &&
-        (canonical.restoreFence ?? 0) === (knownLocal.document.cloudRestoreFence ?? 0))))
-    await boardHistoryStore.repairLegacyCloudLineage(boardId, { generation: canonical.generation,
-      restoreFence: canonical.restoreFence ?? 0, currentVersionId: canonical.currentVersionId,
-      cloudRevisionId: canonical.revisionId })
-  const notes = knownLocal?.notes ?? {}
-  const nextCloud = { ...local, scene, cloudRevisionId: canonical.revisionId,
-    cloudGeneration: canonical.generation,
-    cloudVersionId: canonical.currentVersionId ?? undefined, cloudRestoreFence: canonical.restoreFence ?? 0,
-    cloudNameRevision: canonical.nameRevision, cloudScenePending: false }
-  if (nextCloud.cloudGeneration > (local.cloudGeneration ?? 1)) {
-    await boardHistoryStore.applyCloudRestore({ ...nextCloud, name: canonical.boardName ?? local.name,
-      syncStatus: 'synced' }, { notes, restoreFence: canonical.restoreFence ?? 0,
-      currentVersionId: canonical.currentVersionId ?? undefined })
-  } else {
-    await workspaceStore.applyCloudBoardScene(boardId, scene, nextCloud.cloudRevisionId, nextCloud.cloudGeneration, {
-      expectedCloudRevisionId: local.cloudRevisionId,
-      legacyGenerationAdvance: !canonical.historyProtocolVersion,
-      cloudVersionId: nextCloud.cloudVersionId,
-      cloudRestoreFence: nextCloud.cloudRestoreFence,
-      cloudNameRevision: nextCloud.cloudNameRevision,
-      cloudBoardName: canonical.boardName,
-    })
-    const hydrated = await workspaceStore.loadBoard(boardId)
-    if (hydrated) {
-      const pending = await boardHistoryStore.listOutbox(boardId)
-      const document = { ...hydrated, cloudVersionId: nextCloud.cloudVersionId,
-        cloudRestoreFence: nextCloud.cloudRestoreFence, cloudNameRevision: nextCloud.cloudNameRevision,
-        name: pending.some((entry) => !entry.headAcknowledged && entry.changedFields.name)
-          ? hydrated.name : canonical.boardName ?? hydrated.name }
-      if (!(await boardHistoryStore.getCommittedContent(boardId))) await boardHistoryStore.initialize(document, notes)
-      else {
-        await boardHistoryStore.reconcileDocument(document)
-      }
-    }
-  }
-  // Current-content ACKs do not imply immutable history capture ACKs.
-  // Opening a board after a server rollout must wake the retained outbox too.
-  if ((await boardHistoryStore.listOutbox(boardId)).length) queueSync()
-  return workspaceStore.loadBoard(boardId)
-}
-
-async function hydrateBoardOnOpen(boardId: string, expectedHeadRevisionId?: string): Promise<BoardDocument | null> {
-  const active = hydrationRequests.get(boardId)
-  if (active) {
-    const result = await active
-    if (!expectedHeadRevisionId || result?.cloudRevisionId === expectedHeadRevisionId) return result
-  }
-  const cached = recentHydrations.get(boardId)
-  if (cached && cached.uid === (activeUserId ?? 'guest') && cached.activation === activation && cached.expiresAt > Date.now()) {
-    const local = await workspaceStore.loadBoard(boardId)
-    if (local?.cloudRevisionId === cached.revisionId && local.cloudGeneration === cached.generation &&
-      (!expectedHeadRevisionId || local.cloudRevisionId === expectedHeadRevisionId)) return local
-    recentHydrations.delete(boardId)
-  }
-  const request = hydrateBoardOnOpenOnce(boardId).finally(() => {
-    if (hydrationRequests.get(boardId) === request) hydrationRequests.delete(boardId)
-  })
-  hydrationRequests.set(boardId, request)
-  void request.then((document) => {
-    if (document?.cloudRevisionId && document.cloudGeneration !== undefined)
-      recentHydrations.set(boardId, {
-        uid: activeUserId ?? 'guest', activation, revisionId: document.cloudRevisionId,
-        generation: document.cloudGeneration, expiresAt: Date.now() + 2000,
-      })
-  })
-  return request
-}
-
-/** Called after the editor mounts; note history is not on the drawing critical path. */
-export function loadDeferredCloudNotes(
-  boardId: string,
-  seedDocument?: BoardDocument,
-  seedRead?: { contextId: string; notesPageCount: number; generation: number },
-): Promise<void> {
-  const active = deferredNoteRequests.get(boardId)
-  if (active) return active
-  const pending = deferredHistoryReads.get(boardId) ?? seedRead
-  if (!pending || !navigator.onLine) return Promise.resolve()
-  const request = (async () => {
-    try {
-      const snapshot = await readHistoryNotes(boardId, pending.contextId, pending.notesPageCount)
-      const current = await boardHistoryStore.getCommittedContent(boardId)
-      if (!current) {
-        // The board's scene was already downloaded on the drawing path. Seed
-        // local version history from that durable copy and fetch only notes;
-        // re-reading the full scene manifest/chunks here delayed first paint.
-        const local = (await workspaceStore.loadBoard(boardId)) ?? seedDocument
-        if (!local || local.cloudGeneration !== pending.generation || !local.cloudRevisionId) return
-        await boardHistoryStore.initialize(local, snapshot.notes)
-      } else {
-        if (current.document.cloudGeneration !== pending.generation) return
-        await boardHistoryStore.reconcileCloudNotes(boardId, snapshot.notes)
-      }
-      if (deferredHistoryReads.get(boardId) === pending) deferredHistoryReads.delete(boardId)
-    } catch (error) {
-      console.warn('Deferred speaker-note history load paused:', error)
-    }
-  })().finally(() => {
-    if (deferredNoteRequests.get(boardId) === request) deferredNoteRequests.delete(boardId)
-  })
-  deferredNoteRequests.set(boardId, request)
-  return request
-}
+window.addEventListener('online', () => queueSync())
 
 export const workspaceApi = {
-  loadDeferredCloudNotes,
   listWorkspace(projectId?: string): Promise<{ projects: VisibleProject[]; boards: WorkspaceBoard[] }> {
     const uid = activeUserId,
       generation = activation
@@ -795,7 +425,7 @@ export const workspaceApi = {
     await syncWorkspace(activeUserId)
   },
   /**
-   * v2: the first scene head of a board created on this device needs its metadata document in
+   * The first scene head of a board created on this device needs its metadata document in
    * the cloud (rules bind the head to it, B20). Flushes the workspace until the board is synced.
    * Returns false when it could not be confirmed (offline, deleted project, timeout).
    */
@@ -887,74 +517,26 @@ export const workspaceApi = {
     const document = await workspaceStore.loadBoard(boardId)
     return document?.active ? document : null
   },
-  async loadBoardWithProject(boardId: string): Promise<{ document: BoardDocument; project: Project } | null> {
-    await workspaceStore.bootstrap()
-    const document = await hydrateBoardOnOpen(boardId)
-    if (!document?.active) return null
-    const projects = await workspaceStore.listProjects(true)
-    const project = projects.find((p) => p.id === document.projectId) || {
-      id: document.projectId,
-      name: 'Project',
-      ownerId: '',
-      members: [],
-      createdAt: '',
-      updatedAt: '',
-    }
-    return { document, project }
-  },
-  async renameBoard(boardId: string, name: string, options: { nameRevision?: number; expectedFence?: number } = {}): Promise<BoardDocument | null> {
+  async renameBoard(boardId: string, name: string): Promise<BoardDocument | null> {
     await workspaceStore.bootstrap()
     const document = await workspaceStore.loadBoard(boardId)
     if (!document?.active) return null
     const ownedProject = (await workspaceStore.listProjects(true)).find((project) => project.id === document.projectId)
-    // Shared editors can have a local board shadow, but they must publish the
-    // rename through the board-history gateway instead of the owner workspace
-    // outbox. Returning null lets the editor route capture the local version
-    // and issue the authorized updateBoardContent call with its CAS tokens.
+    // Shared editors can have a local board shadow; they rename through `renameBoardV2`.
     if (!ownedProject || ownedProject.ownerId !== (activeUserId ?? 'local-user')) return null
     const trimmed = name.trim() || 'Untitled'
     const updated: BoardDocument = {
       ...document,
       name: trimmed,
     }
-    return workspaceApi.saveBoard(updated, {
-      reason: 'rename', changedFields: { name: true },
-      expectedFence: options.expectedFence ?? document.cloudRestoreFence,
-      fieldBases: { nameRevision: options.nameRevision ?? document.cloudNameRevision },
-      // v2: the workspace sync publishes the name with the metadata; no legacy history outbox entry.
-      ...(isBoardCoreV2 ? { skipOutbox: true } : {}),
+    return saveBoard(updated, {
+      reason: 'rename',
+      changedFields: { name: true },
+      expectedFence: document.cloudRestoreFence,
+      fieldBases: { nameRevision: document.cloudNameRevision },
+      // The workspace sync publishes the name with the metadata; nothing publishes a history entry.
+      skipOutbox: true,
     })
-  },
-  async saveBoard(document: BoardDocument, options: HistorySaveOptions = {}) {
-    try {
-      if (document.cloudScenePending) throw new Error('Load the complete board before saving.')
-      const saved = await workspaceStore.saveBoard(document, options)
-      emitWorkspaceChange()
-      if (deletedProjectIds.has(saved.projectId)) {
-        await blockProjectSync(saved.projectId)
-        return (await workspaceStore.loadBoard(saved.id))!
-      }
-      queueSync()
-      return saved
-    } catch (error) {
-      if (error instanceof Error && error.message === 'BOARD_REVISION_CONFLICT') {
-        window.dispatchEvent(new CustomEvent(`board-sync:${document.id}`, { detail: 'conflict' }))
-      }
-      throw error
-    }
-  },
-  async keepLocalConflict(boardId: string) {
-    const db = getFirestoreDb()
-    const local = await workspaceStore.loadBoard(boardId)
-    if (!local) return
-    let remoteRevision = local.baseRevision
-    if (db && activeUserId) {
-      const remote = await getDoc(doc(db, 'users', activeUserId, 'projects', local.projectId, 'boards', boardId))
-      if (remote.exists() && remote.data().active === true) remoteRevision = Number(remote.data().revision ?? 0)
-    }
-    await workspaceStore.requeueConflictedBoard(boardId, remoteRevision)
-    window.dispatchEvent(new CustomEvent(`board-sync:${boardId}`, { detail: 'local-only' }))
-    queueSync()
   },
   async activateCloudWorkspace(userId: string) {
     if (activeUserId === userId) return
@@ -972,28 +554,20 @@ export const workspaceApi = {
     subscribeToRemoteWorkspace(userId)
     emitWorkspaceChange()
     const boards = await workspaceStore.listBoardsForSync()
-    const historyPending = (await boardHistoryStore.listOutbox())
-      .filter((entry) => entry.retryState === 'pending')
     if (activation !== generation || activeUserId !== userId) return
     if (
       boards.some((board) => board.syncStatus === 'local-only' || board.syncStatus === 'sync-failed') ||
-      historyPending.length || dirtyProjectIds.size
+      dirtyProjectIds.size
     )
       queueSync()
   },
   deactivateCloudWorkspace() {
     activation++
-    hydrationVersions.clear()
-    recentHydrations.clear()
-    deferredHistoryReads.clear()
     if (syncTimer) window.clearTimeout(syncTimer)
     syncTimer = undefined
     dirtyProjectIds.clear()
     deletedProjectIds.clear()
     activeUserId = null
-    for (const retry of sharedHistoryRetry.values()) window.clearTimeout(retry)
-    sharedHistoryRetry.clear()
-    sharedHistoryRetryAttempts.clear()
     setWorkspaceIdentity(null)
     emitWorkspaceChange()
     for (const unsubscribe of projectListeners.values()) unsubscribe()
@@ -1001,59 +575,15 @@ export const workspaceApi = {
     projectsListener?.()
     projectsListener = undefined
   },
-  subscribeToCloudScene(
-    boardId: string,
-    onUpdate: (document: BoardDocument) => void,
-    onError?: (error: unknown) => void,
-  ) {
-    let disposed = false
-    let version = 0
-    const uid = activeUserId
-    const active = activation
-    const unsubscribe = sceneService.subscribeHead(
-      boardId,
-      (head) => {
-        const read = ++version
-        // A restore locks the head before publishing replacement content. The
-        // editor's restore gate handles this interval; hydrating the locked
-        // head would create a guaranteed aborted history read.
-        if (head?.restoreOperationId) return
-        // Firestore also emits metadata-only and local echoes. If the scene,
-        // generation, name, and restore fence match the applied copy, there is
-        // nothing to hydrate and no reason to re-read manifest/chunks.
-        void workspaceStore.loadBoard(boardId).then((current) => {
-          if (disposed || read !== version || !current || !head) return
-          const recent = recentHydrations.get(boardId)
-          if (recent && (recent.revisionId !== head.headRevisionId || recent.generation !== head.generation))
-            recentHydrations.delete(boardId)
-          if (
-            current.cloudRevisionId === head.headRevisionId &&
-            current.cloudGeneration === head.generation &&
-            current.cloudNameRevision === head.nameRevision &&
-            current.cloudRestoreFence === head.restoreFence
-          ) return
-          return hydrateBoardOnOpen(boardId, head.headRevisionId).then((document) => {
-            if (!disposed && read === version && active === activation && uid === activeUserId && document) {
-              onUpdate(document)
-              if (document.syncStatus === 'local-only') queueSync()
-            }
-          })
-        }).catch((error) => {
-          if (!disposed && read === version) onError?.(error)
-        })
-      },
-      onError,
-    )
-    return () => {
-      disposed = true
-      version++
-      unsubscribe()
-    }
-  },
-  subscribeToBoardSyncStatus(boardId: string, listener: (status: Board['syncStatus']) => void) {
-    const eventName = `board-sync:${boardId}`
-    const handler = (event: Event) => listener((event as CustomEvent<Board['syncStatus']>).detail)
-    window.addEventListener(eventName, handler)
-    return () => window.removeEventListener(eventName, handler)
-  },
+}
+
+async function saveBoard(document: BoardDocument, options: HistorySaveOptions) {
+  const saved = await workspaceStore.saveBoard(document, options)
+  emitWorkspaceChange()
+  if (deletedProjectIds.has(saved.projectId)) {
+    await blockProjectSync(saved.projectId)
+    return (await workspaceStore.loadBoard(saved.id))!
+  }
+  queueSync()
+  return saved
 }

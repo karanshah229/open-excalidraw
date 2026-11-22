@@ -17,12 +17,32 @@ import { boardHistoryStore, type BoardScene as StorageBoardScene } from '@agenti
 import type { BoardScene, SceneFile } from '../../../board-core/board-session'
 import type { SceneElement } from '../../../board-core/format'
 import { mergeElements } from '../../../board-core/merge'
-import { readSharedSceneDraft } from '../../../sharing/shared-scene-drafts'
 
 export interface V1DraftSources {
   readSharedDraft(boardId: string, uid: string): Promise<{ scene: StorageBoardScene } | undefined>
   listOutbox(boardId: string): Promise<{ changedFields?: { scene?: boolean }; headAcknowledged?: boolean }[]>
   readCommittedScene(boardId: string): Promise<StorageBoardScene | undefined>
+}
+
+/** Read-only access to v1's shared-board drafts (`agentic-whiteboard:shared-drafts`, keyed `uid:boardId`). */
+function readSharedSceneDraft(boardId: string, uid: string): Promise<{ scene: StorageBoardScene } | undefined> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('agentic-whiteboard:shared-drafts', 1)
+    let missing = false
+    // No database: this device never ran v1. Abort the upgrade so nothing is created.
+    open.onupgradeneeded = () => {
+      missing = true
+      open.transaction!.abort()
+    }
+    open.onerror = () => (missing ? resolve(undefined) : reject(open.error))
+    open.onsuccess = () => {
+      const db = open.result
+      const request = db.transaction('drafts').objectStore('drafts').get(`${uid}:${boardId}`)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+      request.transaction!.oncomplete = () => db.close()
+    }
+  })
 }
 
 const defaultSources: V1DraftSources = {

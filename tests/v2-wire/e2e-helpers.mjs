@@ -112,8 +112,7 @@ export async function waitForCanvas(page, timeout = 60_000) {
       Boolean(window.__excalidrawAPI) &&
       document.querySelector('.excalidraw') &&
       window.__excalidrawAPI.getAppState().isLoading === false &&
-      // v1 pages have no __boardCoreV2 diagnostics.
-      (window.__boardCoreV2 === undefined || window.__boardCoreV2.status?.kind !== 'loading'),
+      window.__boardCoreV2?.status?.kind !== 'loading',
     { timeout },
   )
 }

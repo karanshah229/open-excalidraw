@@ -16,9 +16,7 @@ import { readSharePolicy, type BoardShareConfig } from '../../../sharing/sharing
 import { effectiveShareRole, roleFromPolicy, type PolicyUser } from './policy-role'
 import type { ProjectPolicy } from '../../../sharing/project-service'
 import { workspaceApi, workspaceStore, workspaceValue } from '../../../workspace/workspace-api'
-import { ensureV2Head, legacySceneExists, readV2Head } from '../../../scenes/scene-reader-v2'
-import { sceneReader } from '../../../scenes/scene-reader'
-import type { BoardScene } from '@agentic-whiteboard/storage'
+import { ensureV2Head, readV2Head } from '../../../scenes/scene-reader-v2'
 import type { BoardMeta } from '../../editor-types'
 
 export type V2Role = 'owner' | 'editor' | 'viewer' | 'presentation'
@@ -218,45 +216,24 @@ function deletedProject(local: { document: BoardDocument; project: Project | und
   }
 }
 
-export interface PreparedScene {
-  /** Read-only legacy scene for a viewer of a board that was not migrated yet. */
-  legacyScene: BoardScene | null
-}
-
 /**
- * Lazy migration on open (ADR §3). Editors make sure the board has a v2 head
- * before the session loads: a new board's metadata is flushed first (rules bind
- * the head to it), then the server migrates the legacy scene or writes an empty
- * head. Viewers migrate a board that has legacy content (the server only
- * converts what exists); only if that fails do they get the legacy scene
- * read-only, switching to the v2 head live once someone migrates the board.
+ * Lazy migration on open (ADR §3): make sure the board has a head before the
+ * session loads. A new private board's metadata is flushed first (rules bind
+ * the head to it), then the server migrates the legacy scene or writes an
+ * empty head. Any reader may migrate (the server only converts what exists);
+ * if that fails for a viewer, the board fails to load. Owners and editors open
+ * without a head and retry on their next open.
  */
-export async function prepareV2Scene(
-  boardId: string,
-  access: Extract<V2Access, { kind: 'allowed' }>,
-): Promise<PreparedScene> {
-  if (access.mode !== 'cloud' || access.projectDeleted || !navigator.onLine) return { legacyScene: null }
+export async function prepareV2Scene(boardId: string, access: Extract<V2Access, { kind: 'allowed' }>): Promise<void> {
+  if (access.mode !== 'cloud' || access.projectDeleted || !navigator.onLine) return
+  if (await readV2Head(boardId).catch(() => null)) return
   if (access.role === 'owner' || access.role === 'editor') {
-    const head = await readV2Head(boardId).catch(() => null)
-    if (head) return { legacyScene: null }
     if (access.role === 'owner' && !access.isShared) await workspaceApi.ensureBoardInCloud(boardId)
     await ensureV2Head(boardId, access.projectId).catch((error) => {
       console.warn('[board-core] lazy migration failed; opening without a head', error)
     })
-    return { legacyScene: null }
+    return
   }
-  const head = await readV2Head(boardId).catch(() => null)
-  if (head || !(await legacySceneExists(boardId))) return { legacyScene: null }
-  // Readers may migrate too (server-side conversion of existing content, idempotent).
-  const migrated = await ensureV2Head(boardId, access.projectId).then(
-    (outcome) => outcome.status === 'present' || (outcome.status === 'migrated' && outcome.head !== null),
-    (error) => {
-      console.warn('[board-core] lazy migration by a viewer failed; reading the legacy scene', error)
-      return false
-    },
-  )
-  if (migrated) return { legacyScene: null }
-  // Last resort: the legacy scene read-only; the head listener switches to v2 once someone migrates.
-  const legacy = await sceneReader.load(boardId).catch(() => null)
-  return { legacyScene: legacy?.scene ?? null }
+  const outcome = await ensureV2Head(boardId, access.projectId)
+  if (outcome.status === 'skipped' || !outcome.head) throw new Error(`Board could not be migrated (${outcome.status}).`)
 }

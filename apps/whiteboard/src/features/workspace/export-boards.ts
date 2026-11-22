@@ -1,14 +1,8 @@
 import type { BoardScene } from '@agentic-whiteboard/storage'
-import { collection, doc, getDocs, getDocFromServer as getDoc, query, where } from 'firebase/firestore'
-import { get, ref } from 'firebase/database'
-import { getFirebaseAuth, getFirebaseRtdb, getFirestoreDb } from '../../lib/firebase'
+import { collection, getDocs, query, where } from 'firebase/firestore'
+import { getFirebaseAuth, getFirestoreDb } from '../../lib/firebase'
 import { workspaceApi, workspaceStore, workspaceValue, type WorkspaceBoard } from './workspace-api'
-import { projectCall, projectService, type VisibleProject } from '../sharing/project-service'
-import { sharingService } from '../sharing/sharing-service'
-import { sceneService } from '../scenes/scene-service'
-import { restoreSceneAssets } from '../assets/scene-assets'
-import { mergeDeltaRecordsOntoBase, reconcileElementsLWW } from '../collaboration/reconcile'
-import { isBoardCoreV2 } from '../board-core/core-flag'
+import { projectService, type VisibleProject } from '../sharing/project-service'
 import { sceneReader } from '../scenes/scene-reader'
 import { localKeyValueBackend } from '../board-core/services'
 import { LocalSceneStore } from '../board-core/local-scene-store'
@@ -121,10 +115,10 @@ async function enumerate(projectId?: string, includeShared = false): Promise<Exp
 
 type Capture = { scenes: { scene: BoardScene; variant: '' | 'local' | 'cloud' }[]; localEdits: boolean }
 /**
- * v2: the committed head plus this device's unsynced v2 edits (merged LWW), so
- * an export taken while offline or mid-save still contains the latest drawing.
+ * The committed head plus this device's unsynced edits (merged LWW), so an
+ * export taken while offline or mid-save still contains the latest drawing.
  */
-async function captureV2(board: ExportBoard): Promise<Capture> {
+async function capture(board: ExportBoard): Promise<Capture> {
   const uid = getFirebaseAuth()?.currentUser?.uid ?? null
   const local = await new LocalSceneStore({ backend: localKeyValueBackend(), boardId: board.id, ownerUid: uid })
     .read()
@@ -140,107 +134,6 @@ async function captureV2(board: ExportBoard): Promise<Capture> {
     files: { ...cloud.scene.files, ...(local.scene.files as BoardScene['files']) },
   }
   return { scenes: [{ scene, variant: '' }], localEdits: true }
-}
-
-async function capture(board: ExportBoard): Promise<Capture> {
-  if (isBoardCoreV2) return captureV2(board)
-  const uid = getFirebaseAuth()?.currentUser?.uid
-  const owned = board.project.ownerId === (uid ?? 'local-user')
-  const local = owned ? await workspaceStore.loadBoard(board.id) : null
-  const localEdits = Boolean(local && !local.cloudScenePending && local.syncStatus !== 'synced')
-  let scene = local?.cloudScenePending ? undefined : (local?.scene ?? board.scene)
-  let remoteRevision: number | undefined
-  let remoteSceneRevision: string | undefined
-  let cloudScene: BoardScene | undefined
-  const db = getFirestoreDb()
-  if (db && navigator.onLine) {
-    // Private/share records authorize and locate the same canonical scene; RTDB overlays live collaborative edits.
-    const remote =
-      uid && owned && (board.cloudStored || local?.syncStatus !== 'local-only')
-        ? await getDoc(doc(db, 'users', uid, 'projects', board.projectId, 'boards', board.id))
-        : null
-    if (remote && (!remote.exists() || remote.data()?.active === false)) throw new Error('Board was deleted.')
-    if (remote?.exists()) {
-      const data = workspaceValue(remote.data()) as WorkspaceBoard
-      const canonical = await sceneService.load(board.id)
-      cloudScene =
-        canonical?.scene ?? ((data as WorkspaceBoard & { sceneId?: string }).sceneId ? undefined : data.scene)
-      remoteSceneRevision = canonical?.revisionId
-      remoteRevision = data.revision
-    }
-    const shared = await sharingService.getSharedBoard(
-      board.id,
-      getFirebaseAuth()?.currentUser?.email,
-      uid,
-      local?.scene.files,
-    )
-    if (shared.status === 'restricted') throw new Error('Board access was revoked or the board was deleted.')
-    if (shared.config?.scene) {
-      const published = shared.config.scene
-      cloudScene = cloudScene
-        ? {
-            ...published,
-            elements: reconcileElementsLWW(cloudScene.elements, published.elements),
-            files: { ...cloudScene.files, ...published.files },
-          }
-        : published
-      const rtdb = getFirebaseRtdb()
-      if (rtdb) {
-        const db = getFirestoreDb()
-        const head = db ? (await getDoc(doc(db, 'boardScenes', board.id))).data() : undefined
-        const roomPath =
-          head?.historyProtocolVersion === 1
-            ? `boards/${board.id}/generations/${head.generation}/elements`
-            : `boards/${board.id}/elements`
-        const elementsRef = ref(rtdb, roomPath)
-        let deltas
-        try {
-          deltas = await get(elementsRef)
-        } catch (error) {
-          const code = (error as { code?: string }).code?.toLowerCase()
-          const denied =
-            code?.includes('permission') ||
-            (error instanceof Error && /^permission[_ -]denied[.!]?$/i.test(error.message))
-          if (shared.config.ownerId !== uid || !denied) throw error
-          // Older projections lack the new policy gates. Repair from the server policy,
-          // then retry the authorized read; never discard live edits on a denied read.
-          await projectCall('syncBoardAccessToRtdb', { boardId: board.id })
-          deltas = await get(elementsRef)
-        }
-        cloudScene = {
-          ...cloudScene,
-          elements: mergeDeltaRecordsOntoBase(cloudScene.elements, Object.values(deltas.val() ?? {})),
-        }
-      }
-    } else if (!owned) throw new Error('Board is no longer available.')
-    scene = cloudScene ?? scene
-  }
-  if (!scene) throw new Error('Board has no readable scene.')
-  const conflict =
-    localEdits &&
-    local &&
-    (local.syncStatus === 'conflict' ||
-      (remoteSceneRevision
-        ? Boolean(local.cloudRevisionId && local.cloudRevisionId !== remoteSceneRevision)
-        : remoteRevision !== undefined && local.baseRevision !== remoteRevision))
-  if (conflict) {
-    if (!cloudScene) throw new Error('Connect to the internet to preserve both local and cloud conflict versions.')
-    return {
-      localEdits,
-      scenes: [
-        { variant: 'local', scene: await restoreSceneAssets(local.scene, local.scene.files) },
-        { variant: 'cloud', scene: await restoreSceneAssets(cloudScene) },
-      ],
-    }
-  }
-  if (localEdits && local)
-    scene = {
-      ...scene,
-      elements: reconcileElementsLWW(local.scene.elements, scene.elements),
-      appState: local.scene.appState,
-      files: { ...scene.files, ...local.scene.files },
-    }
-  return { scenes: [{ scene: await restoreSceneAssets(scene, local?.scene.files), variant: '' }], localEdits }
 }
 
 class ArchiveDownloadError extends Error {}

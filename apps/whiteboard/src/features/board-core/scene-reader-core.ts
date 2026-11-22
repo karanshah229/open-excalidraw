@@ -1,7 +1,7 @@
 /**
  * One-shot v2 scene reads and writes for code outside a live `BoardSession`:
- * workspace thumbnails, bulk export, the presentation page, share hydration,
- * "Make a copy" and board creation. Framework-free over the `CloudBackend`
+ * workspace thumbnails, bulk export, the presentation page, share hydration
+ * and "Make a copy". Framework-free over the `CloudBackend`
  * port so it is unit-testable with the in-memory backend.
  */
 import type { BoardScene, SceneFile } from './board-session'
@@ -10,7 +10,6 @@ import { CloudSceneStore } from './cloud-scene-store'
 import {
   decodeSceneObject,
   fileObjectPath,
-  timestampToMillis,
   type SaveReason,
   type SceneElement,
   type SceneHead,
@@ -64,17 +63,6 @@ export async function readHeadScene<E extends SceneElement = SceneElement>(
   return { head, scene: { elements: object.elements, appState: object.appState, files } }
 }
 
-/** v1 `SceneHead`/`LoadedScene` identity fields for a v2 head (legacy callers compare these). */
-export function legacyIdentity(head: SceneHead | null): { revisionId: string; generation: number } | null {
-  if (!head) return null
-  return { revisionId: `v2:${head.revision}`, generation: 1 }
-}
-
-export function headUpdatedAtIso(head: SceneHead | null): string | undefined {
-  const ms = timestampToMillis(head?.updatedAt ?? null)
-  return ms == null ? undefined : new Date(ms).toISOString()
-}
-
 export class SceneCommitError extends Error {
   constructor(
     message: string,
@@ -87,8 +75,7 @@ export class SceneCommitError extends Error {
 
 /**
  * Saves a whole scene through the normal v2 write path (files, object, CAS,
- * conflict merge by LWW). Used for "Make a copy", the first head of a new
- * board and compatibility writes from v1 call sites. The first head binds
+ * conflict merge by LWW). Used for "Make a copy". The first head binds
  * `ownerId`/`projectId` (B20). Rejects on denial instead of retrying forever.
  */
 export async function commitWholeScene<E extends SceneElement = SceneElement>(

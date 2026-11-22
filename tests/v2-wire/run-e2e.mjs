@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // One-shot runner for the v2 wiring E2E: starts the emulators (v2.firebase.json, ports
-// 9900-9999, real rules + functions/lib), a v2 Vite dev server (5190) and a v1 Vite dev server
-// on the same emulators (5191, for the legacy-migration scenario), runs tests/v2-wire/e2e.mjs,
-// then stops everything. Extra arguments are passed to e2e.mjs (e.g. --only=create,live).
+// 9900-9999, real rules + functions/lib), a Vite dev server (5190), runs
+// tests/v2-wire/e2e.mjs, then stops everything. Extra arguments are passed to e2e.mjs
+// (e.g. --only=create,live).
 //
 //   node tests/v2-wire/run-e2e.mjs [--only=...] [--keep]   (--keep leaves the stack running)
 //
@@ -25,10 +25,10 @@ env.PATH = `${resolve(javaHome, 'bin')}${process.platform === 'win32' ? ';' : ':
 delete env.Path
 
 const children = []
-function start(name, command, extraEnv = {}) {
+function start(name, command) {
   const child = spawn(command, {
     cwd: root,
-    env: { ...env, ...extraEnv },
+    env,
     shell: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -73,11 +73,6 @@ try {
     'vite-v2',
     'pnpm --filter @agentic-whiteboard/whiteboard exec vite --mode v2 --host 127.0.0.1 --port 5190 --strictPort',
   )
-  start(
-    'vite-v1',
-    'pnpm --filter @agentic-whiteboard/whiteboard exec vite --mode v2 --host 127.0.0.1 --port 5191 --strictPort',
-    { VITE_BOARD_CORE: 'v1' },
-  )
   await waitHttp('http://127.0.0.1:9920/', 180_000, 'Firestore emulator')
   await waitHttp('http://127.0.0.1:9910/', 180_000, 'Auth emulator')
   await waitHttp('http://127.0.0.1:9930/.json?ns=demo-image-persistence', 180_000, 'RTDB emulator')
@@ -90,7 +85,6 @@ try {
     (response) => response.status !== 404,
   )
   await waitHttp('http://127.0.0.1:5190/', 120_000, 'Vite v2')
-  await waitHttp('http://127.0.0.1:5191/', 120_000, 'Vite v1')
   // Asynchronous on purpose: a blocking spawnSync stops this process from draining the children's
   // stdout pipes, and on Windows pipe writes are synchronous, so the Firebase CLI (with the auth
   // emulator inside it) froze once its log filled the pipe buffer during long runs.

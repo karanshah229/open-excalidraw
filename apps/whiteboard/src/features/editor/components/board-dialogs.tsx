@@ -51,11 +51,7 @@ export function BoardDialogs({ boardId, persistence, authUid, isShareModalOpen, 
           />
         </Suspense>
       ) : null}
-      <RestorationProgress
-        open={history.restorationBlocked}
-        error={history.restorationError || undefined}
-        onRetry={history.retryRestore}
-      />
+      <RestorationProgress open={history.restorationBlocked} />
     </>
   )
 }

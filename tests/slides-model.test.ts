@@ -10,10 +10,7 @@ import {
 } from '../apps/whiteboard/src/features/slides/slide-model'
 import { createSlidePreviewCache } from '../apps/whiteboard/src/features/slides/slide-preview-cache'
 import { createSceneSession } from '../apps/whiteboard/src/features/scene/scene-session'
-import {
-  reconcileElementsLWW,
-  mergeDeltaRecordsOntoBase,
-} from '../apps/whiteboard/src/features/collaboration/reconcile'
+import { mergeElements } from '../apps/whiteboard/src/features/board-core/merge'
 
 const frame = (id: string, key?: string): any => ({
   id,
@@ -57,14 +54,9 @@ const moved = [a, { ...b, version: 2, customData: slideCustomData(b, '-1/1') }, 
 assert.equal(activeSlideAfterChange([a, b, c], [a, c], 'b'), 'c')
 assert.equal(activeSlideAfterChange([a, b, c], [a, b], 'c'), 'b')
 assert.equal(activeSlideAfterChange([a], [], 'a'), null)
-const replicated = reconcileElementsLWW([a, b, c], moved)
+const replicated = mergeElements([a, b, c], moved)
 assert.deepEqual(
   getSlides(replicated).map((entry) => entry.id),
-  ['b', 'a', 'c'],
-)
-const compacted = mergeDeltaRecordsOntoBase([a, b, c], [{ id: 'b', data: JSON.stringify(moved[1]) }])
-assert.deepEqual(
-  getSlides(compacted as any).map((entry) => entry.id),
   ['b', 'a', 'c'],
 )
 const session = createSceneSession()

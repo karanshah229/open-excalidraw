@@ -8,7 +8,6 @@ import {
   Clock,
   Cloud,
   Copy,
-  Download,
   FileText,
   HardDrive,
   Info,
@@ -19,25 +18,13 @@ import {
 } from 'lucide-react'
 import { useUser } from '../lib/user-context'
 import { useAuth } from '../lib/auth-context'
-import { useHistorySyncStatus } from './use-history-sync-status'
-
-export type EditorStatus =
-  | 'Loading board'
-  | 'Saving'
-  | 'Synced locally'
-  | 'Synced'
-  | 'Sync failed'
-  | 'Conflict'
-  | 'Local save failed'
-  | 'Project deleted'
+import type { EditorStatus } from '../features/editor/editor-status'
 
 export interface SyncStatusDropdownProps {
   state: EditorStatus
-  boardId?: string
-  cloudHistoryEnabled?: boolean
-  onKeepLocalConflict?: () => void
-  onSaveConflictAsNewBoard?: () => void
-  onDownloadConflictDraft?: () => void
+  /** The board saves to the cloud (not a device-only board). */
+  cloudSync?: boolean
+  onResolveConflict?: () => void
   lastSyncError?: string | null
   boardName: string
   createdAt?: string
@@ -107,13 +94,6 @@ function getStatusConfig(state: EditorStatus, cloudSyncEnabled: boolean): Status
         icon: AlertCircle,
         colorTheme: 'error',
       }
-    case 'Local save failed':
-      return {
-        title: 'Local save failed',
-        description: 'Could not save on this device. Your latest edits may be unsaved.',
-        icon: AlertCircle,
-        colorTheme: 'error',
-      }
     default:
       return {
         title: 'Sync status unavailable',
@@ -167,11 +147,8 @@ function formatTimestamp(isoString?: string | null): { formatted: string; relati
 
 export function SyncStatusDropdown({
   state,
-  boardId,
-  cloudHistoryEnabled = false,
-  onKeepLocalConflict,
-  onSaveConflictAsNewBoard,
-  onDownloadConflictDraft,
+  cloudSync = false,
+  onResolveConflict,
   lastSyncError,
   boardName,
   createdAt,
@@ -187,37 +164,7 @@ export function SyncStatusDropdown({
   const { fullName, user } = useUser()
   const { user: authUser, isConfigured } = useAuth()
 
-  const cloudSyncEnabled = Boolean(cloudHistoryEnabled && isConfigured)
-  const history = useHistorySyncStatus(boardId, cloudSyncEnabled, isOpen)
-  const baseConfig = getStatusConfig(state, cloudSyncEnabled)
-  const historyDetail = history.failed
-    ? `${history.failed} historical ${history.failed === 1 ? 'version could' : 'versions could'} not upload. ${history.pending} ${history.pending === 1 ? 'version remains' : 'versions remain'} on this device awaiting cloud history.`
-    : `${history.pending} historical ${history.pending === 1 ? 'version is' : 'versions are'} saved on this device and awaiting cloud history.`
-  const config: StatusConfig =
-    state === 'Synced' && (history.pending || history.error || history.checking)
-      ? history.failed
-        ? {
-            title: 'Board synced; history upload failed',
-            description: historyDetail,
-            icon: AlertCircle,
-            colorTheme: 'error',
-          }
-        : history.error
-          ? {
-              title: 'Board synced; history status unavailable',
-              description: 'Current board content is synced. History upload status could not be checked.',
-              icon: AlertCircle,
-              colorTheme: 'error',
-            }
-          : {
-              title: history.checking ? 'Board synced; checking history' : 'Board synced; history pending',
-              description: history.checking
-                ? 'Current board content is synced. Checking saved historical versions.'
-                : historyDetail,
-              icon: Clock,
-              colorTheme: 'local',
-            }
-      : baseConfig
+  const config = getStatusConfig(state, Boolean(cloudSync && isConfigured))
   const StatusIcon = config.icon
 
   // Compute live scene size and element count when popover is open
@@ -264,8 +211,6 @@ export function SyncStatusDropdown({
           className="header-info-trigger"
           data-testid="board-info-open"
           data-sync-status={state}
-          data-history-pending={history.pending}
-          data-history-failed={history.failed}
           title="Sync status and board details"
           aria-label="Sync status and board details"
         >
@@ -286,45 +231,19 @@ export function SyncStatusDropdown({
             <div className={`sync-simple-icon-wrap sync-simple-icon-wrap--${config.colorTheme}`}>
               <StatusIcon size={15} className={`sync-simple-icon ${state === 'Saving' ? 'animate-spin' : ''}`} />
             </div>
-            <div
-              className="sync-simple-text"
-              data-testid={
-                state === 'Synced' && (history.pending || history.error) ? 'history-upload-status' : undefined
-              }
-              role="status"
-            >
+            <div className="sync-simple-text" role="status">
               <span className="sync-simple-title">{config.title}</span>
               <span className="sync-simple-desc">{config.description}</span>
             </div>
           </div>
 
-          {state === 'Conflict' && onKeepLocalConflict && (
+          {state === 'Conflict' && onResolveConflict && (
             <div className="sync-conflict-box">
-              {onSaveConflictAsNewBoard && (
-                <button
-                  type="button"
-                  className="sync-conflict-btn"
-                  onClick={() => { onSaveConflictAsNewBoard(); setIsOpen(false) }}
-                >
-                  <Copy size={12} />
-                  <span>Save local draft as new board</span>
-                </button>
-              )}
-              {onDownloadConflictDraft && (
-                <button
-                  type="button"
-                  className="sync-conflict-btn"
-                  onClick={() => { onDownloadConflictDraft(); setIsOpen(false) }}
-                >
-                  <Download size={12} />
-                  <span>Download local draft</span>
-                </button>
-              )}
               <button
                 type="button"
                 className="sync-conflict-btn"
                 onClick={() => {
-                  onKeepLocalConflict()
+                  onResolveConflict()
                   setIsOpen(false)
                 }}
               >
@@ -334,22 +253,10 @@ export function SyncStatusDropdown({
             </div>
           )}
 
-          {lastSyncError && (state === 'Sync failed' || state === 'Local save failed') && (
+          {lastSyncError && state === 'Sync failed' && (
             <div className="sync-error-banner">
               <AlertCircle size={12} className="sync-error-banner-icon" />
               <span>{lastSyncError}</span>
-            </div>
-          )}
-
-          {state !== 'Synced' && history.pending > 0 && (
-            <div data-testid="history-upload-status" role="status" className="sync-simple-desc">
-              {historyDetail}
-            </div>
-          )}
-          {history.error && (
-            <div className="sync-error-banner">
-              <AlertCircle size={12} className="sync-error-banner-icon" />
-              <span data-testid="history-upload-error">{history.error}</span>
             </div>
           )}
 

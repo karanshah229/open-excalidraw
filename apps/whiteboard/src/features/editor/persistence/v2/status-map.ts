@@ -1,7 +1,7 @@
 /**
  * v2 `SyncStatus` → the editor's existing status labels and close warning.
  *
- * - Pending cloud changes show "Saving" (debounce or upload in flight), as v1 did.
+ * - Pending cloud changes show "Saving" (debounce or upload in flight).
  * - Offline / reconnecting with pending changes shows "Synced locally"
  *   ("Saved to this device. Syncing to cloud.").
  * - Opening a board never shows "Saving" (B02): nothing is pending on load.

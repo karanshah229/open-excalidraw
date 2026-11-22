@@ -10,15 +10,10 @@ import { repoRoot as root } from './helpers/platform.mjs'
 const tsx = 'packages/mcp/node_modules/tsx/dist/cli.mjs'
 const suites = [
   ['board-history-model', [tsx, 'tests/board-history-model.test.ts']],
-  ['board-loading', [tsx, 'tests/board-loading.test.ts']],
-  ['collab-edge-cases', [tsx, 'tests/collab-edge-cases.test.ts']],
   ['collab-load-simulation', [tsx, 'tests/collab-load-simulation.test.ts']],
-  ['import-scene', [tsx, 'tests/import-scene.test.ts']],
   ['mcp-tools-suite', [tsx, 'tests/mcp-tools-suite.test.ts']],
-  ['remote-scene-autosave', [tsx, 'tests/remote-scene-autosave.test.ts']],
   ['scene-codec', [tsx, 'tests/scene-codec.test.ts']],
   ['scene-deletion-ledger', [tsx, 'tests/scene-deletion-ledger.test.ts']],
-  ['scene-signature', [tsx, 'tests/scene-signature.test.ts']],
   ['slides-model', [tsx, 'tests/slides-model.test.ts']],
   ['storage-scene-merge', [tsx, 'tests/storage-scene-merge.test.ts']],
   ['image-access-policy', ['tests/image-access-policy.test.mjs']],

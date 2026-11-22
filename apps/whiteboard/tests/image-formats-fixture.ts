@@ -1,8 +1,8 @@
 import { createUserWithEmailAndPassword, signInAnonymously } from 'firebase/auth'
 import { getFirebaseAuth } from '../src/lib/firebase'
 import { workspaceApi } from '../src/features/workspace/workspace-api'
-import { sceneService } from '../src/features/scenes/scene-service'
-import { readHistorySnapshot } from '../src/features/history/history-service'
+import { ensureV2Head } from '../src/features/scenes/scene-reader-v2'
+import { sceneReader } from '../src/features/scenes/scene-reader'
 import { boardHistoryStore } from '@agentic-whiteboard/storage'
 
 export { boardHistoryStore, workspaceApi }
@@ -27,18 +27,16 @@ export async function createFormatBoard(format: string, cloud: boolean, live: bo
   const project = await workspaceApi.createProject(`Format E2E ${format}`)
   const board = await workspaceApi.createBoard(project.id, `Upload ${format}`)
   if (cloud) {
-    // The test immediately navigates to cloud history after returning. Drain
-    // the initial owner sync and establish the canonical head first so a
-    // snapshot cannot race board publication/migration.
+    // Drain the initial owner sync, then create the first head (the rules bind it to the metadata).
     await workspaceApi.flushCloud()
-    await sceneService.ensure(board.id, project.id)
+    await ensureV2Head(board.id, project.id)
   }
   return board.id
 }
 
 export async function readFormatScene(boardId: string, shared: boolean) {
-  void shared // Both private and link-shared history v1 scenes use the authorized gateway.
-  return (await readHistorySnapshot(boardId, undefined, false, false)).scene
+  void shared // Private and link-shared boards read the same head.
+  return (await sceneReader.load(boardId))?.scene
 }
 
 // Remove cached bytes to make the following reload prove gateway/Storage restoration.
