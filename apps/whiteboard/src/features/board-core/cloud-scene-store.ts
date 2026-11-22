@@ -223,13 +223,19 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     if (this.head && head.revision <= this.head.revision && this.hasBase) return
     const files = await this.hydrateFiles(object)
     this.checkContext()
+    // The commit reply may have adopted this head while files were hydrating.
+    if (this.head && head.revision <= this.head.revision && this.hasBase) return
     this.head = head
     this.baseObject = object
     this.baseFiles = { ...this.baseFiles, ...files }
     this.hasBase = true
-    if (this.unconfirmed.has(head.objectPath)) this.unconfirmed.clear()
+    // Our own commit, seen by the head listener before (or instead of) the commit reply: it becomes
+    // the base, but it is not a remote change. Its content came from this tab's view, so replaying
+    // it to the editor would only open a remote-apply window that swallows the next edit.
+    const own = cached !== undefined
+    if (own) this.unconfirmed.clear()
     this.publish({})
-    this.options.onRemoteHead?.({ head, scene: this.baseScene() })
+    if (!own) this.options.onRemoteHead?.({ head, scene: this.baseScene() })
   }
 
   private baseScene(): BoardScene<E> {
