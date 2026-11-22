@@ -88,6 +88,25 @@ test('concurrent writers converge via CAS conflict → merge → retry; failed u
   b.dispose()
 })
 
+test('a CAS race the rules report as permission-denied is a conflict, not a block', async () => {
+  const backend = new MemoryCloudBackend()
+  backend.denyStaleCommits = true
+  const id = newBoard()
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  await Promise.all([
+    a.enqueue(scene([el('from-a', 1, 1)]), { immediate: true }),
+    b.enqueue(scene([el('from-b', 1, 1)]), { immediate: true }),
+  ])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.equal(backend.heads.get(id)!.revision, 2)
+  assert.notEqual(a.state$.get().phase, 'blocked')
+  assert.notEqual(b.state$.get().phase, 'blocked')
+  a.dispose()
+  b.dispose()
+})
+
 test('a lost commit reply neither loses nor duplicates content (B17)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()

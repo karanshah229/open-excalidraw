@@ -54,6 +54,11 @@ export class MemoryCloudBackend implements CloudBackend {
   loseReplies = 0
   /** Fail the next N commits before applying them. */
   failCommits = 0
+  /**
+   * Like Firestore rules re-checking the CAS against the live head: a commit whose base is stale
+   * fails with permission-denied instead of returning the newer head.
+   */
+  denyStaleCommits = false
   /** Holds commits until released (to test in-flight races). */
   commitGate: Promise<void> | null = null
   currentUid: string | null = 'user-a'
@@ -86,8 +91,10 @@ export class MemoryCloudBackend implements CloudBackend {
       throw sdkError('unavailable')
     }
     const current = this.heads.get(boardId) ?? null
-    if ((current?.revision ?? null) !== baseRevision)
+    if ((current?.revision ?? null) !== baseRevision) {
+      if (this.denyStaleCommits) throw sdkError('permission-denied')
       return { ok: false, current: current ? structuredClone(current) : null }
+    }
     const head: SceneHead = {
       formatVersion: 2,
       ownerId: current?.ownerId ?? write.ownerId,

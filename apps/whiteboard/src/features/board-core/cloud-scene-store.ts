@@ -19,7 +19,7 @@
  *   until `resume()` (role change, focus, reconnect).
  */
 import type { BoardScene, SceneFile } from './board-session'
-import type { CloudBackend } from './cloud-backend'
+import type { CloudBackend, CommitOutcome, HeadWrite } from './cloud-backend'
 import {
   MAX_FILE_BYTES,
   ORPHAN_GRACE_MS,
@@ -394,7 +394,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
         await this.options.backend.putObject(path, encoded.bytes, SCENE_CONTENT_TYPE, this.uploadMetadata())
         this.checkContext()
         this.unconfirmed.set(path, object)
-        const outcome = await this.options.backend.commitHead(this.boardId, baseRevision, {
+        const outcome = await this.commitOrDetectRace(baseRevision, {
           objectPath: path,
           sha256: encoded.sha256,
           sizeBytes: encoded.sizeBytes,
@@ -423,6 +423,23 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       }
     } catch (error) {
       this.handleSaveError(error)
+    }
+  }
+
+  /**
+   * The rules re-check the CAS (`revision == resource.revision + 1`) against the live head, so a
+   * writer that commits between our transaction's read and its commit can surface as
+   * permission-denied instead of a transaction retry. A denial is only real if the head did not
+   * move: otherwise it is an ordinary conflict (merge and retry). A denied re-read stays a denial.
+   */
+  private async commitOrDetectRace(baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome> {
+    try {
+      return await this.options.backend.commitHead(this.boardId, baseRevision, write)
+    } catch (error) {
+      if (classifyError(error) !== 'denied') throw error
+      const current = await this.options.backend.readHead(this.boardId, 'server')
+      if ((current?.revision ?? null) === baseRevision) throw error
+      return { ok: false, current }
     }
   }
 
