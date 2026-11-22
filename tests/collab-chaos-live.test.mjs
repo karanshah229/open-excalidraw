@@ -1,4 +1,5 @@
 import { chromePath } from './helpers/platform.mjs'
+import { collabState, waitForCollab } from './helpers/collab-state.mjs'
 import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -47,48 +48,45 @@ async function openBoard(page, boardUrl) {
   await page.waitForFunction(() => Boolean(window.__excalidrawAPI), { timeout: 15_000 })
 }
 
+/** The tab is in the live room (v2: rooms/{id}/sessions lists >= 2 sessions) with an editable canvas. */
 async function waitForAuthorizedTransport(page) {
-  await page.waitForFunction(() => {
-    const transport = window.__collab?.debugTransport
-    const boardId = location.pathname.split('/').pop()
-    return Boolean(
-      transport?.activeBoardId === boardId &&
-      transport?.activeSessionId &&
-      transport?.connectionEpoch &&
-      !transport?.boardContext?.blocked,
-    )
-  }, { timeout: 15000 })
+  await waitForCollab(page, 1, 15_000)
+  await page.waitForFunction(() => window.__excalidrawAPI?.getAppState().viewModeEnabled === false, { timeout: 15_000 })
 }
 
+/** The tab can edit (solo or collab), e.g. while its only peer is partitioned away. */
+async function waitForEditable(page) {
+  await page.waitForFunction(
+    () =>
+      ['solo', 'collab'].includes(window.__boardCoreV2?.roomMode) &&
+      window.__excalidrawAPI?.getAppState().viewModeEnabled === false,
+    { timeout: 15_000 },
+  )
+}
+
+// A user edit: the v2 session picks it up from Excalidraw's onChange and writes the element
+// record (LWW transaction on rooms/{id}/elements/{elementId}); convergence is asserted by the
+// callers on the other tab.
 async function createElement(page, element) {
   await page.evaluate(async (next) => {
+    window.__setUserInteracted?.()
     const api = window.__excalidrawAPI
     const template = api.getSceneElements()[0]
     const validElement = { ...template, ...next, groupIds: [], frameId: null, boundElements: null, updated: Date.now() }
-    const elements = [...api.getSceneElements(), validElement]
-    api.updateScene({ elements })
-    const { service, collabUser } = window.__collab ?? {}
-    if (!service || !collabUser?.uid) throw new Error('Live collaboration transport is not ready')
-    // Await RTDB acceptance before the opposite tab's convergence assertion;
-    // the normal UI callback intentionally dispatches this write fire-and-forget.
-    const written = await service.broadcastElementDeltas(location.pathname.split('/').pop(), [validElement], collabUser.uid)
-    if (!written) throw new Error(`RTDB rejected complete element ${validElement.id}`)
+    api.updateScene({ elements: [...api.getSceneElements(), validElement], captureUpdate: 'IMMEDIATELY' })
   }, element)
 }
 
 async function updateElement(page, id, patch) {
   await page.evaluate(
     async ({ id: targetId, patch: nextPatch }) => {
+      window.__setUserInteracted?.()
       const api = window.__excalidrawAPI
       const elements = api
         .getSceneElements()
         .map((element) => (element.id === targetId ? { ...element, ...nextPatch } : element))
-      api.updateScene({ elements })
-      const updated = elements.find((element) => element.id === targetId)
-      const { service, collabUser } = window.__collab ?? {}
-      if (!service || !collabUser?.uid || !updated) throw new Error('Live collaboration transport is not ready')
-      const written = await service.broadcastElementDeltas(location.pathname.split('/').pop(), [updated], collabUser.uid)
-      if (!written) throw new Error(`RTDB rejected complete element ${updated.id}: ${JSON.stringify(window.__collab?.debugTransport)}`)
+      if (!elements.some((element) => element.id === targetId)) throw new Error(`Element ${targetId} is missing`)
+      api.updateScene({ elements, captureUpdate: 'IMMEDIATELY' })
     },
     { id, patch },
   )
@@ -162,25 +160,15 @@ async function runChaosSuite() {
     // Avatar awareness may lag the authoritative presence registry. Establish
     // collaboration from the same two-session condition used by the product.
     await eventually(
-      () => Promise.all([host, guest].map((page) => page.evaluate(() => ({
-        active: window.__lazyCollab?.isLazyCollabActive,
-        sessions: window.__lazyCollab?.activeSessions?.length ?? 0,
-        transport: window.__collab?.debugTransport,
-      })))),
-      (states) => states.every((state) =>
-        state.active && state.sessions >= 2 &&
-        state.transport?.activeBoardId === boardId &&
-        Boolean(state.transport?.connectionEpoch) &&
-        !state.transport?.boardContext?.blocked &&
-        state.transport?.activeSessionId,
-      ),
-      'Both tabs did not establish an authorized RTDB editing session',
+      () => Promise.all([host, guest].map((page) => collabState(page))),
+      (states) => states.every((state) => state.collab && state.sessions >= 2 && state.boardId === boardId && !state.transitioning),
+      'Both tabs did not establish a live room editing session',
     )
 
     console.log('✓ Room established in independent browser contexts')
     for (const [name, page] of [['host', host], ['guest', guest]]) {
       const access = await page.evaluate(() => ({
-        isEditor: window.__collab?.isEditor,
+        isEditor: window.__boardCoreV2?.spectator === false && window.__excalidrawAPI?.getAppState().viewModeEnabled === false,
         viewMode: window.__excalidrawAPI?.getAppState().viewModeEnabled,
         viewOnly: Boolean(document.querySelector('.view-only-badge')),
       }))
@@ -202,12 +190,10 @@ async function runChaosSuite() {
       )
     } catch (error) {
       const diagnostics = await Promise.all([host, guest].map((page) => page.evaluate(async (id) => {
-        const response = await fetch(`http://127.0.0.1:49000/boards/${id}/elements.json?ns=demo-regression`)
+        const response = await fetch(`http://127.0.0.1:49000/rooms/${id}/elements.json?ns=demo-regression`)
         return {
           scene: window.__excalidrawAPI?.getSceneElementsIncludingDeleted?.().map((element) => ({ id: element.id, version: element.version, versionNonce: element.versionNonce })),
-          collab: window.__lazyCollab,
-          transport: window.__collab?.debugTransport,
-          isEditor: window.__collab?.isEditor,
+          core: { roomMode: window.__boardCoreV2?.roomMode, peers: window.__boardCoreV2?.peers, spectator: window.__boardCoreV2?.spectator, status: window.__boardCoreV2?.status },
           remoteRecords: await response.json(),
           error: document.body.innerText.slice(0, 300),
         }
@@ -262,7 +248,7 @@ async function runChaosSuite() {
       downloadThroughput: 0,
       uploadThroughput: 0,
     })
-    await waitForAuthorizedTransport(host)
+    await waitForEditable(host)
     await updateElement(host, 'host-box', { y: 360, version: 20, versionNonce: 30 })
     await eventually(
       () => scene(host),
@@ -275,12 +261,28 @@ async function runChaosSuite() {
       downloadThroughput: -1,
       uploadThroughput: -1,
     })
-    await eventually(
-      () => scene(guest),
-      (elements) => elements.find((e) => e.id === 'host-box')?.y === 360,
-      'Guest did not converge after network recovery',
-      20_000,
-    )
+    try {
+      await eventually(
+        () => scene(guest),
+        (elements) => elements.find((e) => e.id === 'host-box')?.y === 360,
+        'Guest did not converge after network recovery',
+        30_000,
+      )
+    } catch (error) {
+      const diagnostics = {
+        guest: await collabState(guest).catch((e) => String(e)),
+        host: await collabState(host).catch((e) => String(e)),
+        guestOnline: await guest.evaluate(() => navigator.onLine).catch(() => null),
+        head: await host
+          .evaluate(async (id) => {
+            const { readCommittedScene } = await import('/tests/regression-fixture.ts')
+            const head = await readCommittedScene(id)
+            return { revision: head?.revisionId, hostBox: head?.scene.elements.find((e) => e.id === 'host-box')?.y }
+          }, boardId)
+          .catch((e) => String(e)),
+      }
+      throw new Error(`${error.message}. Diagnostics: ${JSON.stringify(diagnostics)}`, { cause: error })
+    }
     console.log('✓ Temporary network partition recovers without peer state rollback')
 
     // Late replacement peer joins after the original peer departs. It must get

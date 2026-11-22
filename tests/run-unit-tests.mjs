@@ -14,6 +14,7 @@ const suites = [
   ['mcp-tools-suite', [tsx, 'tests/mcp-tools-suite.test.ts']],
   ['slides-model', [tsx, 'tests/slides-model.test.ts']],
   ['storage-scene-merge', [tsx, 'tests/storage-scene-merge.test.ts']],
+  ['mcp-dispatch', [tsx, 'tests/editor/m2-mcp-dispatch.test.ts']],
   ['image-access-policy', ['tests/image-access-policy.test.mjs']],
   [
     'v2-client',

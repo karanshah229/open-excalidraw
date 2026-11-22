@@ -12,13 +12,14 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createRequire } from 'node:module'
+import { chromePath } from '../helpers/platform.mjs'
 // ws is a dependency of the MCP package, not of the workspace root.
 const { WebSocketServer } = createRequire(new URL('../../packages/mcp/package.json', import.meta.url))('ws')
 
 const base = process.env.SMOKE_BASE ?? 'http://127.0.0.1:9780'
 const authPort = process.env.SMOKE_AUTH_PORT ?? '9710'
 const bridgePort = Number(process.env.SMOKE_BRIDGE_PORT ?? 9799)
-const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const chrome = chromePath()
 const out = fileURLToPath(new URL('../../.system_generated/phase1/smoke/', import.meta.url))
 await mkdir(out, { recursive: true })
 
@@ -34,7 +35,7 @@ async function step(name, fn) {
   } catch (error) {
     for (const [role, pg] of Object.entries(diagnosticPages)) {
       try {
-        const info = await pg.evaluate(() => ({ url: location.pathname, count: window.__excalidrawAPI?.getSceneElements().filter((e) => !e.isDeleted).length, collab: window.__lazyCollab && { ...window.__lazyCollab, activeCollaborators: undefined }, text: document.body.innerText.slice(0, 300) }))
+        const info = await pg.evaluate(() => ({ url: location.pathname, count: window.__excalidrawAPI?.getSceneElements().filter((e) => !e.isDeleted).length, core: window.__boardCoreV2 && { roomMode: window.__boardCoreV2.roomMode, peers: window.__boardCoreV2.peers, status: window.__boardCoreV2.status }, text: document.body.innerText.slice(0, 300) }))
         console.log('  diag', role, JSON.stringify(info))
         await pg.screenshot({ path: resolve(out, `fail-${role}-${results.length}.png`) })
       } catch {
@@ -212,11 +213,11 @@ await step('guest opens the shared board as an editor', async () => {
 })
 
 await step('live edit propagates owner -> guest and guest -> owner', async () => {
-  await owner.waitForFunction(() => window.__lazyCollab?.isLazyCollabActive === true, { timeout: 20000 })
-  await guest.waitForFunction(() => window.__lazyCollab?.isLazyCollabActive === true, { timeout: 20000 })
+  await owner.waitForFunction(() => window.__boardCoreV2?.roomMode === 'collab', { timeout: 20000 })
+  await guest.waitForFunction(() => window.__boardCoreV2?.roomMode === 'collab', { timeout: 20000 })
   await new Promise((r) => setTimeout(r, 1500))
-  await owner.waitForFunction(() => !window.__lazyCollab?.isTransitioningCollab, { timeout: 5000 })
-  await guest.waitForFunction(() => !window.__lazyCollab?.isTransitioningCollab, { timeout: 5000 })
+  await owner.waitForFunction(() => !document.querySelector('.collab-transition-banner'), { timeout: 5000 })
+  await guest.waitForFunction(() => !document.querySelector('.collab-transition-banner'), { timeout: 5000 })
   await drawRectangle(owner, 650, 250)
   await guest.waitForFunction(() => window.__excalidrawAPI.getSceneElements().filter((e) => !e.isDeleted).length === 4, {
     timeout: 20000,

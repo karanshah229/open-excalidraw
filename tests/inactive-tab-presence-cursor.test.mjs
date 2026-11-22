@@ -51,7 +51,7 @@ async function runInactiveTabTest() {
       }
 
       const proj = await workspaceApi.createProject('My Workspace')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Inactive Presence Board',
@@ -117,8 +117,8 @@ async function runInactiveTabTest() {
     let upgraded = false
     for (let i = 0; i < 20; i++) {
       await sleep(500)
-      const p1Active = await page1.evaluate(() => window.__lazyCollab?.isLazyCollabActive)
-      const p2Active = await page2.evaluate(() => window.__lazyCollab?.isLazyCollabActive)
+      const p1Active = await page1.evaluate(() => window.__boardCoreV2?.roomMode === 'collab')
+      const p2Active = await page2.evaluate(() => window.__boardCoreV2?.roomMode === 'collab')
       if (p1Active && p2Active) {
         upgraded = true
         break
@@ -149,8 +149,8 @@ async function runInactiveTabTest() {
     for (let i = 0; i < 10; i++) {
       await sleep(300)
       const p2Collabs = await page2.evaluate(() => {
-        const collabObj = window.__lazyCollab?.activeCollaborators || []
-        return collabObj.filter((c) => c.cursor !== null && c.cursor !== undefined)
+        const collabObj = [...(window.__excalidrawAPI.getAppState().collaborators?.values() ?? [])]
+        return collabObj.filter((c) => c.pointer)
       })
       if (p2Collabs.length > 0) {
         cursorSeenInP2 = true
@@ -174,8 +174,8 @@ async function runInactiveTabTest() {
     for (let i = 0; i < 10; i++) {
       await sleep(200)
       const p2ActiveCursors = await page2.evaluate(() => {
-        const collabs = window.__lazyCollab?.activeCollaborators || []
-        return collabs.filter((c) => c.cursor !== null && c.cursor !== undefined)
+        const collabs = [...(window.__excalidrawAPI.getAppState().collaborators?.values() ?? [])]
+        return collabs.filter((c) => c.pointer)
       })
       if (p2ActiveCursors.length === 0) {
         cursorClearedInP2 = true
@@ -201,12 +201,13 @@ async function runInactiveTabTest() {
 
       const status = await page2.evaluate(() => {
         const avatars = document.querySelectorAll('.collab-avatar').length
-        const collabs = window.__lazyCollab?.activeCollaborators || []
-        const cursorsWithCoords = collabs.filter((c) => c.cursor !== null && c.cursor !== undefined)
+        // Remote cursors are what Excalidraw renders (appState.collaborators); presence is the
+        // v2 peer count.
+        const cursors = [...(window.__excalidrawAPI.getAppState().collaborators?.values() ?? [])]
         return {
           avatars,
-          activeCount: collabs.length,
-          ghostCursors: cursorsWithCoords.length,
+          activeCount: window.__boardCoreV2?.peers ?? 0,
+          ghostCursors: cursors.filter((c) => c.pointer).length,
         }
       })
 
@@ -240,8 +241,8 @@ async function runInactiveTabTest() {
     for (let i = 0; i < 10; i++) {
       await sleep(300)
       const p2Collabs = await page2.evaluate(() => {
-        const collabs = window.__lazyCollab?.activeCollaborators || []
-        return collabs.filter((c) => c.cursor !== null && c.cursor !== undefined)
+        const collabs = [...(window.__excalidrawAPI.getAppState().collaborators?.values() ?? [])]
+        return collabs.filter((c) => c.pointer)
       })
       if (p2Collabs.length > 0) {
         cursorResumedInP2 = true

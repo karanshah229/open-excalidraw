@@ -41,7 +41,7 @@ async function runTest() {
     await page.evaluate(async (id) => {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
       const proj = await workspaceApi.createProject('Test Project')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Flash Test Board',
@@ -134,19 +134,28 @@ async function runTest() {
       `Status pill must NOT indicate save failure, got: "${statusText}"`,
     )
 
-    // Verify saved state in IndexedDB has tombstones (isDeleted: true) and no conflict
-    const fullDoc = await page.evaluate(async (id) => {
-      const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-      return workspaceApi.loadBoard(id)
+    // The deletion is saved: the v2 local record holds tombstones (isDeleted: true) and is no
+    // longer pending once the cloud head covers it; the committed head has no live element.
+    await page.waitForFunction(() => window.__boardCoreV2?.status && !window.__boardCoreV2.status.pending, { timeout: 25_000 })
+    const saved = await page.evaluate(async (id) => {
+      const { readLocalDraft, readCommittedScene } = await import('/tests/regression-fixture.ts')
+      const [local, head] = await Promise.all([readLocalDraft(id), readCommittedScene(id)])
+      return {
+        local: local?.scene?.elements?.map((e) => ({ id: e.id, isDeleted: e.isDeleted })) ?? [],
+        pending: local?.pending ?? null,
+        headLive: head?.scene.elements.filter((e) => !e.isDeleted).length ?? null,
+        status: window.__boardCoreV2?.status?.kind,
+      }
     }, boardId)
-    const stored = fullDoc?.scene?.elements?.map((e) => ({ id: e.id, isDeleted: e.isDeleted })) ?? []
-    console.log('▶ Stored in IndexedDB:', stored)
+    console.log('▶ Stored locally:', saved.local, 'pending:', saved.pending, 'head live:', saved.headLive)
     assert.ok(
-      stored.length > 0 && stored.every((e) => e.isDeleted === true),
-      'All elements in storage must be marked isDeleted: true',
+      saved.local.length > 0 && saved.local.every((e) => e.isDeleted === true),
+      'All elements in the local record must be marked isDeleted: true',
     )
-    assert.notEqual(fullDoc?.syncStatus, 'conflict', 'Document must not be in conflict status')
-    assert.equal(fullDoc?.lastSyncError, null, 'lastSyncError must be null')
+    assert.equal(saved.pending, false, 'The local record must not stay pending (no failed save)')
+    // A local-only board (no sign-in) has no cloud head; a cloud board's head must be empty too.
+    assert.ok(saved.headLive === null || saved.headLive === 0, 'A committed head has no live element')
+    assert.notEqual(saved.status, 'error', 'The board core must not be in an error state')
 
     // Reload the page
     console.log('\n▶ Reloading page...')

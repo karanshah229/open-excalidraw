@@ -54,7 +54,7 @@ async function runTest() {
       }
 
       const proj = await workspaceApi.createProject('Undo Test Project')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Undo Test Board',

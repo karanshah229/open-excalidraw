@@ -36,7 +36,7 @@ async function runTest() {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
 
       const proj = await workspaceApi.createProject('Solo Undo WS')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Solo Undo Board',
@@ -122,13 +122,13 @@ async function runTest() {
 
     const p1CollabState = await page1.evaluate(() => {
       return {
-        collab: window.__lazyCollab,
+        core: window.__boardCoreV2 && { roomMode: window.__boardCoreV2.roomMode, peers: window.__boardCoreV2.peers, spectator: window.__boardCoreV2.spectator, status: window.__boardCoreV2.status },
         active: window.__excalidrawAPI.getSceneElements().filter((e) => !e.isDeleted).length,
       }
     })
     console.log(`   P1 Step 1 collab state:`, JSON.stringify(p1CollabState))
     assert.equal(p1CollabState.active, 1, 'P1 should start with 1 element')
-    assert.equal(p1CollabState.collab.isLazyCollabActive, false, 'P1 should be in solo mode')
+    assert.equal(p1CollabState.core?.roomMode, 'solo', 'P1 should be in solo mode')
 
     // Step 2: Delete all drawing elements - Cmd+A + Del
     console.log('\n▶ Step 2: Delete all drawing elements - Cmd+A + Del in Tab 1...')
@@ -155,7 +155,7 @@ async function runTest() {
         active: window.__excalidrawAPI.getSceneElements().filter((e) => !e.isDeleted).length,
         all: all.map((e) => ({ id: e.id, version: e.version, versionNonce: e.versionNonce, isDeleted: e.isDeleted })),
         status: document.querySelector('[data-testid="board-info-open"]')?.getAttribute('data-sync-status') || '',
-        collab: window.__lazyCollab,
+        core: window.__boardCoreV2 && { roomMode: window.__boardCoreV2.roomMode, peers: window.__boardCoreV2.peers, spectator: window.__boardCoreV2.spectator, status: window.__boardCoreV2.status },
       }
     })
     console.log(`   P1 after delete -> active: ${p1AfterDelete.active}, status: "${p1AfterDelete.status}"`)

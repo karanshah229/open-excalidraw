@@ -29,9 +29,9 @@ npm test
 pnpm test
 ```
 
-This runs build/typecheck/lint, unit and policy tests, project E2E, image persistence/format tests, deleted-project sync, all 19 older browser regression suites, and the confirmed board behavior contract against local demo Firebase emulators. It requires pnpm, Firebase CLI, Java and Google Chrome; the older browser scripts currently expect Chrome's macOS installation path. Logs and results are saved in `.system_generated/all-tests/`.
+This runs build/typecheck/lint, every unit suite (`pnpm test:unit`, including the v2 board-core suites), project E2E, image persistence/format tests, deleted-project sync, the browser regression suites (including the confirmed board behavior contract), the v2 backend, client and editor E2E suites, the security-fix tests, the editor smoke test and the security probes, all against local demo Firebase emulators. It requires pnpm, Java 21+ (firebase-tools 15) and Google Chrome (found at its usual install path, or set `CHROME_PATH`); the Firebase CLI comes from the workspace. Logs and results are saved in `.system_generated/all-tests/`.
 
-Live-account validation and historical security exploit probes are separate checks. See the [regression report](docs/features/full-regression-report-2026-10-04.md) for coverage and unresolved findings. Use `pnpm test:e2e:regression` to run just the 19 older browser suites.
+Single groups: `pnpm test:unit`, `pnpm check:tests`, `pnpm test:e2e:regression` (browser regression suites), `pnpm test:v2-backend`, `pnpm test:v2-client:emulators`, `pnpm test:v2-wire:e2e`, `pnpm test:security-fixes`, `pnpm test:security-probes`, `pnpm test:editor:smoke`, `pnpm test:e2e:projects`, `pnpm test:slides`. Emulator suites use fixed port blocks from their `*.firebase.json`; run suites that share a block one at a time. On Windows, point `TMP`/`TEMP` at a short directory on the repo drive and do not set `JAVA_TOOL_OPTIONS` (see [docs/rework/ci-and-test-baseline.md](docs/rework/ci-and-test-baseline.md)). Live-account checks (`--live=*`, `tests/image-*.py`) touch real projects and are never run by `pnpm test` or CI.
 
 ## Configure an agent
 

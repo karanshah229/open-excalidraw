@@ -34,7 +34,7 @@ async function runAutoZoomCenterTest() {
     await page.evaluate(async (id) => {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
       const proj = await workspaceApi.createProject('Test Project')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Large Diagram Board',
@@ -186,7 +186,7 @@ async function runAutoZoomCenterTest() {
     await page.evaluate(async (id) => {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
       const proj = await workspaceApi.createProject('Small Test')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Small Diagram Board',
@@ -297,7 +297,7 @@ async function runAutoZoomCenterTest() {
         version: 1,
         versionNonce: index + 1,
       }))
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: project.id,
         name: 'Architecture-scale Zoom Fixture',

@@ -6,11 +6,13 @@
 //
 //   node tests/v2-wire/run-e2e.mjs [--only=...] [--keep]   (--keep leaves the stack running)
 //
-// Windows: Android Studio's JBR (Java 21+), JAVA_TOOL_OPTIONS unset, private TMP.
-import { spawn, spawnSync } from 'node:child_process'
+// Java 21+: V2_JAVA_HOME, else Android Studio's JBR on Windows, else JAVA_HOME / PATH
+// (tests/helpers/platform.mjs emulatorEnv). JAVA_TOOL_OPTIONS unset, private TMP.
+import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emulatorEnv, isWindows, killTree } from '../helpers/platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..')
 const tmp = resolve(root, '.system_generated/tmp-wire')
@@ -18,11 +20,7 @@ mkdirSync(tmp, { recursive: true })
 const keep = process.argv.includes('--keep')
 const e2eArgs = process.argv.slice(2).filter((arg) => arg !== '--keep')
 
-const javaHome = process.env.V2_JAVA_HOME ?? 'C:/Program Files/Android/Android Studio/jbr'
-const env = { ...process.env, TMP: tmp, TEMP: tmp, JAVA_HOME: javaHome }
-delete env.JAVA_TOOL_OPTIONS
-env.PATH = `${resolve(javaHome, 'bin')}${process.platform === 'win32' ? ';' : ':'}${env.PATH ?? env.Path ?? ''}`
-delete env.Path
+const env = emulatorEnv({ ...process.env, TMP: tmp, TEMP: tmp })
 
 const children = []
 function start(name, command) {
@@ -30,6 +28,8 @@ function start(name, command) {
     cwd: root,
     env,
     shell: true,
+    // POSIX: own process group, so stopAll() also stops the emulators' Java children.
+    detached: !isWindows,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout.on('data', (chunk) => process.env.V2_RUNNER_VERBOSE && process.stdout.write(`[${name}] ${chunk}`))
@@ -38,11 +38,7 @@ function start(name, command) {
   return child
 }
 function stopAll() {
-  for (const child of children) {
-    if (process.platform === 'win32')
-      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
-    else child.kill('SIGTERM')
-  }
+  for (const child of children) killTree(child, 'SIGTERM')
 }
 async function waitHttp(url, timeoutMs, label, ready = () => true) {
   const deadline = Date.now() + timeoutMs

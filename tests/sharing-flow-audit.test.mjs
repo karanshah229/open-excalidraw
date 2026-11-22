@@ -22,13 +22,21 @@ const auditCalls = [],
   auditFlows = []
 let auditPhase = null
 const auditStarts = new WeakMap()
-const isContentOrAccessMutation = (call) =>
-  !(
-    (call.endpoint === 'boardHistory' && ['manifest', 'pages', 'chunks', 'notes', 'list', 'restore-status'].includes(call.operation)) ||
-    (call.endpoint === 'boardAsset' && ['read', 'stat'].includes(call.operation))
-  )
+// Every recorded call mutates content or access: callables (all v2 board-core callables write)
+// and v2 scene writes (Storage object/file uploads, sceneHeads transactions).
+const isContentOrAccessMutation = () => true
 owner.on('request', (request) => {
-  if (!auditPhase || request.method() !== 'POST' || !request.url().includes(':45001/')) return
+  if (!auditPhase || request.method() !== 'POST') return
+  const url = new URL(request.url())
+  if (
+    url.pathname.startsWith('/v0/b/') ||
+    url.pathname.endsWith('/documents:commit') ||
+    url.pathname.endsWith('/google.firestore.v1.Firestore/Commit')
+  ) {
+    auditCalls.push({ phase: auditPhase, endpoint: 'scene-write', operation: url.pathname, started: Date.now() })
+    return
+  }
+  if (url.port !== '45001') return
   let data
   try {
     data = JSON.parse(request.postData() || '{}').data
@@ -112,7 +120,7 @@ try {
       { regenerateIds: false },
     )
     const scene = { elements, appState: { viewBackgroundColor: '#ffffff', theme: 'light' } }
-    await workspaceApi.saveBoard({ ...board, scene })
+    await (await import('/tests/regression-fixture.ts')).seedBoard({ ...board, scene })
     await workspaceApi.flushCloud()
     const config = await sharingService.getShareConfig(board.id, { ownerId: user.uid, boardName: board.name, scene })
     await sharingService.saveShareConfig({ ...config, generalAccess: 'anyone_with_link', generalRole: 'viewer', scene })
@@ -201,10 +209,9 @@ try {
   await owner.waitForFunction(
     async (id) => {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-      const { sceneService } = await import('/src/features/scenes/scene-service.ts')
       const local = await workspaceApi.loadBoard(id)
-      const cloud = await sceneService.load(id)
-      return !window.__pendingScene?.() && local?.syncStatus === 'synced' && local.cloudRevisionId === cloud?.revisionId
+      const status = window.__boardCoreV2?.status
+      return !window.__pendingScene?.() && local?.syncStatus === 'synced' && status?.kind === 'synced' && !status.pending
     },
     { polling: 200 },
     id,
@@ -272,13 +279,13 @@ try {
   assert.equal(await viewer.$('.excalidraw-container'), null, 'Presentation access does not mount the editor')
   await viewer.screenshot({ path: '.system_generated/slides/sharing-fixed-presentation-landing.png' })
   assert.equal(await viewer.$('.shared-presentation-host.theme--dark'), null)
+  // The owner switches the board to the dark theme (a v2 head commit); the presentation follows live.
   await owner.evaluate(async (boardId) => {
-    const { sharingService } = await import('/src/features/sharing/sharing-service.ts')
-    const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-    const { document } = await workspaceApi.loadBoardWithProject(boardId)
-    await sharingService.updateSharedScene(boardId, {
-      ...document.scene,
-      appState: { ...document.scene.appState, viewBackgroundColor: '#ffffff', theme: 'dark' },
+    const { readCommittedScene, commitSceneForRegression } = await import('/tests/regression-fixture.ts')
+    const current = await readCommittedScene(boardId)
+    await commitSceneForRegression(boardId, {
+      ...current.scene,
+      appState: { ...current.scene.appState, viewBackgroundColor: '#ffffff', theme: 'dark' },
     })
   }, id)
   await viewer.waitForSelector('.shared-presentation-host.theme--dark')

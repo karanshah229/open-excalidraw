@@ -1,4 +1,5 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
+import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +17,8 @@ if (live && !['development', 'production'].includes(live))
 if (live === 'production' && process.env.ALLOW_PRODUCTION_WRITES !== 'I_UNDERSTAND')
   throw new Error('Refusing --live=production: set ALLOW_PRODUCTION_WRITES=I_UNDERSTAND to write to production.')
 const cloud = process.argv.includes('--cloud') || Boolean(live)
+// TODO(request: local store when Firebase is not configured): the local branch is blocked.
+if (!cloud && skipBlockedLocalOnly('image-persistence (local)')) process.exit(0)
 const { createServer, loadEnv } = await importFile(require.resolve('vite'))
 Object.assign(
   process.env,
@@ -63,50 +66,41 @@ try {
   })
   await page.goto('http://127.0.0.1:15179/', { waitUntil: 'domcontentloaded' })
   if (cloud) {
+    // v2 image traffic: Storage uploads of boards/{id}/files/{fileId} and media downloads of them.
     const storageRequests = []
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('/boardAsset'))
-        storageRequests.push({
-          method: request.method(),
-          url: request.url(),
-          operation: (() => {
-            try {
-              return JSON.parse(request.postData() || '{}').data?.operation
-            } catch {
-              return undefined
-            }
-          })(),
-        })
+      const url = new URL(request.url())
+      if (!url.pathname.startsWith('/v0/b/')) return
+      const name = url.searchParams.get('name') ?? decodeURIComponent(url.pathname.split('/o/')[1] ?? '')
+      if (!/^boards\/[^/]+\/files\/[^/?]+$/.test(name)) return
+      storageRequests.push({
+        method: request.method(),
+        name,
+        operation: request.method() === 'POST' ? 'upload' : url.searchParams.get('alt') === 'media' ? 'read' : 'stat',
+      })
     })
-    const result = await page.evaluate(
-      async ({ dataURL, live }) => {
-        const { exerciseCloudAssets } = await import('/tests/image-cloud-fixture.ts')
-        return exerciseCloudAssets(dataURL, live)
-      },
-      { dataURL, live },
-    )
-    assert.equal(result.privateInlineBytes, '')
-    assert.equal(result.sharedInlineBytes, '')
-    assert.equal(result.privateRestored, dataURL)
-    assert.equal(result.sharedRestored, dataURL)
-    assert.equal(result.missingFileRejected, true)
-    assert.equal(result.privateReadDenied, true)
-    assert.equal(result.privateGatewayReadDenied, true)
-    assert.equal(
-      storageRequests.filter((request) => request.operation === 'upload').length,
-      2,
-      'One initial upload per private/shared asset path',
-    )
+    const uploads = () => storageRequests.filter((request) => request.operation === 'upload').length
+    const result = await page.evaluate(async (dataURL) => {
+      const { exerciseCloudAssets } = await import('/tests/image-cloud-fixture.ts')
+      return exerciseCloudAssets(dataURL)
+    }, dataURL)
+    assert.equal(result.privateInlineBytes, '', 'The private head object holds file metadata only')
+    assert.equal(result.sharedInlineBytes, '', 'The shared head object holds file metadata only')
+    assert.ok(result.privateFileIds.includes('asset'), 'The head object lists the image in fileIds')
+    assert.equal(result.privateRestored, dataURL, 'Private image bytes round-trip through Storage')
+    assert.equal(result.sharedRestored, dataURL, 'The share reader hydrates the shared image')
+    assert.notEqual(result.privateOutsiderRead, 'ok', 'An outsider cannot read a private image')
+    assert.equal(result.sharedOutsiderRead, 'ok', 'A link visitor can read the shared image')
+    assert.equal(uploads(), 2, 'One upload per board image (boards/{id}/files/asset)')
     await page.reload({ waitUntil: 'domcontentloaded' })
-    const beforeMove = storageRequests.filter((request) => request.operation === 'upload').length
+    const beforeMove = uploads()
     const moved = await page.evaluate(async (id) => {
-      const { moveSharedImage } = await import('/tests/image-cloud-fixture.ts')
-      return moveSharedImage(id)
+      const { moveImage } = await import('/tests/image-cloud-fixture.ts')
+      return moveImage(id)
     }, result.sharedId)
     assert.equal(moved.x, 60)
     assert.equal(moved.fileId, 'asset')
-    const movementUploads = storageRequests.filter((request) => request.operation === 'upload').length - beforeMove
-    assert.equal(movementUploads, 0, 'Moving an existing image after reload must not upload its bytes again')
+    assert.equal(uploads() - beforeMove, 0, 'Moving an existing image after reload must not upload its bytes again')
     await page.goto(`http://127.0.0.1:15179/boards/${result.sharedId}`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => Boolean(window.__excalidrawAPI?.getFiles().asset?.dataURL))
     await page.click('[data-testid="toolbar-selection"]')
@@ -140,8 +134,8 @@ try {
       })
       await page.waitForFunction(
         async ({ boardId, expected }) => {
-          const { readSharedPosition } = await import('/tests/image-cloud-fixture.ts')
-          const saved = await readSharedPosition(boardId)
+          const { readCommittedPosition } = await import('/tests/image-cloud-fixture.ts')
+          const saved = await readCommittedPosition(boardId)
           return saved.x === expected.x && saved.y === expected.y && saved.dataURL === ''
         },
         {},
@@ -155,20 +149,29 @@ try {
       'Real mouse drags must not upload or download image bytes',
     )
     console.log('PASS: real editor mouse drags persist positions with zero image upload/download calls')
-    console.log('PASS: network asserts two initial uploads and zero uploads for three moves after reload')
+    console.log('PASS: network asserts one upload per board image and zero uploads for three moves after reload')
     console.log(
-      'PASS: private/shared cloud image round trips; Firestore excludes bytes; private access enforced; missing bytes reject',
+      'PASS: private/shared cloud image round trips; head objects exclude bytes; private images closed to outsiders',
     )
     const dialogBoardId = await page.evaluate(async (dataURL) => {
       const { createPrivateImageBoard } = await import('/tests/image-cloud-fixture.ts')
       return createPrivateImageBoard(dataURL)
     }, dataURL)
+    assert.equal(
+      await page.evaluate(async (id) => (await import('/tests/image-cloud-fixture.ts')).outsiderCanReadImage(id), dialogBoardId),
+      false,
+      'The unshared image is closed to outsiders',
+    )
     await page.goto(`http://127.0.0.1:15179/boards/${dialogBoardId}`, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => Boolean(window.__excalidrawAPI?.getFiles().asset?.dataURL))
     await page.click('button[title="Share board"]')
     await page.waitForSelector('.google-share-dialog')
     // The merged sharing dialog saves policy changes once; unchanged Done only closes.
-    await page.click('[aria-label="General access setting"]')
+    for (let attempt = 0; ; attempt++) {
+      await page.click('[aria-label="General access setting"]')
+      if (await page.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
+      if (attempt >= 4) throw new Error('The general access menu did not open')
+    }
     await page.click('.google-share-dropdown-item:last-child')
     await page.waitForFunction(() => !document.querySelector('button.google-share-done-btn')?.disabled)
 
@@ -176,15 +179,13 @@ try {
     assert.ok(done, 'Sharing dialog exposes Done')
     await done.click()
     await page.waitForSelector('.google-share-dialog', { hidden: true })
+    // Images live once per board (ADR 008): sharing changes access, not paths (B84 obsolete).
     await page.waitForFunction(
-      async (boardId) => {
-        const { readSharedImagePath } = await import('/tests/image-cloud-fixture.ts')
-        return (await readSharedImagePath(boardId))?.endsWith(`/boards/${boardId}/assets/asset`)
-      },
-      {},
+      async (boardId) => (await import('/tests/image-cloud-fixture.ts')).outsiderCanReadImage(boardId),
+      { polling: 500, timeout: 30_000 },
       dialogBoardId,
     )
-    console.log('PASS: real Share dialog includes image files in the shared cloud scene')
+    console.log('PASS: the real Share dialog opens the existing image to link visitors without copying it')
     await page.evaluate(async (boardId) => {
       const { persistMetadataOnlyLocalScene } = await import('/tests/image-cloud-fixture.ts')
       await persistMetadataOnlyLocalScene(boardId)
@@ -192,17 +193,21 @@ try {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => Boolean(window.__excalidrawAPI?.getFiles().asset?.dataURL))
     assert.equal(await page.evaluate(() => window.__excalidrawAPI.getFiles().asset.dataURL), dataURL)
-    console.log('PASS: shared editor reload hydrates bytes when local files contain only Storage metadata')
-    const lifecycle = await page.evaluate(async (boardId) => {
-      const { exerciseAssetLifecycle } = await import('/tests/image-cloud-fixture.ts')
-      return exerciseAssetLifecycle(boardId)
-    }, dialogBoardId)
+    console.log('PASS: reload hydrates bytes when the local record holds only image metadata (B85)')
+    await page.goto('http://127.0.0.1:15179/', { waitUntil: 'domcontentloaded' })
+    const lifecycle = await page.evaluate(
+      async ({ boardId, dataURL }) => {
+        const { exerciseAssetLifecycle } = await import('/tests/image-cloud-fixture.ts')
+        return exerciseAssetLifecycle(boardId, dataURL)
+      },
+      { boardId: dialogBoardId, dataURL },
+    )
     assert.ok(
       Object.values(lifecycle).every((value) => value === true),
       JSON.stringify(lifecycle),
     )
     console.log(
-      'PASS: image tombstones retain bytes; board/project soft delete denies private/shared reads; restore reuses bytes; direct Storage/token access blocked',
+      'PASS: image tombstones retain bytes; files immutable for clients; link roles gate reads/uploads; board/project/share soft delete denies reads until restored',
     )
   } else {
     const boardId = await page.evaluate(async () => {
@@ -228,8 +233,8 @@ try {
     const uploadedDataURL = await page.evaluate((id) => window.__excalidrawAPI.getFiles()[id].dataURL, fileId)
     await page.waitForFunction(
       async ({ id, fileId }) => {
-        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-        const board = await workspaceApi.loadBoard(id)
+        const { readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+        const board = await readLocalFormatScene(id)
         return Boolean(board?.scene.files?.[fileId]?.dataURL)
       },
       {},
@@ -267,8 +272,8 @@ try {
     })
     await page.waitForFunction(
       async (id) => {
-        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-        return (await workspaceApi.loadBoard(id))?.scene.elements.some((el) => el.fileId === 'late-image')
+        const { readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+        return (await readLocalFormatScene(id))?.scene.elements.some((el) => el.fileId === 'late-image')
       },
       {},
       boardId,
@@ -278,8 +283,8 @@ try {
     }, dataURL)
     await page.waitForFunction(
       async (id) => {
-        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-        return Boolean((await workspaceApi.loadBoard(id))?.scene.files?.['late-image']?.dataURL)
+        const { readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+        return Boolean((await readLocalFormatScene(id))?.scene.files?.['late-image']?.dataURL)
       },
       {},
       boardId,

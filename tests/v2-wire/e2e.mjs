@@ -247,7 +247,7 @@ await scenario(
     trace('live 8')
     await waitForLiveCount(guest, base + 3)
     trace('live 9')
-    const avatars = await owner.evaluate(() => window.__lazyCollab?.activeCollaborators?.length ?? 0)
+    const avatars = await owner.evaluate(() => window.__boardCoreV2?.peers ?? 0)
     assert.equal(avatars, 2, 'two collaborators listed for the owner, never itself (B33)')
     await screenshot(guest, out, '2-guest-live')
   },

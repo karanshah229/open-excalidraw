@@ -28,7 +28,9 @@ const requests = []
 // read. It is a completion receipt for scene data already staged in Firestore,
 // so these flows assert the complete canvas stays identical and forbid APIs
 // that directly replace or restore its contents.
-const boardContentMutations = new Set(['updateBoardContent', 'restoreBoardVersion', 'boardAsset'])
+// v2 has no callable that writes scene content (saves are head CAS commits); a share flow must
+// not make the owner's already-migrated board go through the server migration either.
+const boardContentMutations = new Set(['migrateBoardToV2'])
 const sharingMutations = new Set(['manageProject', 'manageBoardAccess', ...boardContentMutations])
 owner.on('console', (message) => {
   if (message.type() === 'error') console.log('Browser error:', message.text())
@@ -70,7 +72,7 @@ try {
       [{ type: 'rectangle', id: 'content', x: 100, y: 100, width: 200, height: 120, backgroundColor: '#d0bfff' }],
       { regenerateIds: false },
     )
-    await workspaceApi.saveBoard({
+    await (await import('/tests/regression-fixture.ts')).seedBoard({
       ...board,
       scene: { elements, appState: { viewBackgroundColor: '#ffffff', theme: 'light' } },
     })

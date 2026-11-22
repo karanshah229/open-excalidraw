@@ -1,19 +1,25 @@
-// Runs the C1-C5 security-fix tests. Emulators only (demo-security-fixes, ports 9400-9499).
+// Runs the security-fix tests: C1 (MCP bridge), C2 (share policies/views), C3 (project
+// management) and the check that the deleted v1 RTDB paths (C4 epochs, C5 lobby) stay closed.
+// Emulators only (demo-security-fixes, ports 9400-9499).
 //   node tests/security-fixes/run.mjs            # MCP bridge + backend (rules/functions)
 //   node tests/security-fixes/run.mjs --mcp      # MCP bridge only (no emulators)
 //   node tests/security-fixes/run.mjs --backend  # backend only
 // The backend suite imports functions/lib: run `pnpm --filter @agentic-whiteboard/functions build` first.
-// firebase-tools needs Java 21+; set JAVA_HOME / PATH accordingly. On Windows a JDK whose
-// NIO selector fails with "Unable to establish loopback connection" needs
-// JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a short writable directory>.
+// firebase-tools needs Java 21+ (tests/helpers/platform.mjs emulatorEnv picks it). The runner
+// uses its own short TMP/TEMP (.system_generated/tmp-security-fixes); never JAVA_TOOL_OPTIONS.
 import { spawnSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { emulatorEnv } from '../helpers/platform.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const only = process.argv.find((arg) => arg === '--mcp' || arg === '--backend')
+const tmp = fileURLToPath(new URL('../../.system_generated/tmp-security-fixes', import.meta.url))
+mkdirSync(tmp, { recursive: true })
+const env = emulatorEnv({ ...process.env, TMP: process.env.OE_EMULATOR_TMP ?? tmp, TEMP: process.env.OE_EMULATOR_TMP ?? tmp })
 const step = (label, command, args, options = {}) => {
   console.log(`\n=== ${label} ===`)
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options })
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', env, ...options })
   if (result.status !== 0) {
     console.error(`${label} failed (exit ${result.status ?? result.signal})`)
     process.exit(result.status || 1)
@@ -28,7 +34,7 @@ if (only !== '--backend')
   ])
 if (only !== '--mcp')
   step(
-    'C2-C5 rules and functions (emulators)',
+    'C2-C3 rules and functions, closed v1 RTDB paths (emulators)',
     'pnpm',
     [
       'exec',

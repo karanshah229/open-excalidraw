@@ -1,11 +1,11 @@
 import { createUserWithEmailAndPassword, signInAnonymously } from 'firebase/auth'
 import { getFirebaseAuth } from '../src/lib/firebase'
 import { workspaceApi } from '../src/features/workspace/workspace-api'
-import { ensureV2Head } from '../src/features/scenes/scene-reader-v2'
-import { sceneReader } from '../src/features/scenes/scene-reader'
-import { boardHistoryStore } from '@agentic-whiteboard/storage'
+import { boardCoreServices, ensureV2Head } from '../src/features/scenes/scene-reader-v2'
+import { decodeSceneObject } from '../src/features/board-core/format'
+import { localKeyValueBackend } from '../src/features/board-core/services'
 
-export { boardHistoryStore, workspaceApi }
+export { workspaceApi }
 
 export async function createFormatBoard(format: string, cloud: boolean, live: boolean) {
   if (cloud) {
@@ -34,16 +34,42 @@ export async function createFormatBoard(format: string, cloud: boolean, live: bo
   return board.id
 }
 
-export async function readFormatScene(boardId: string, shared: boolean) {
-  void shared // Private and link-shared boards read the same head.
-  return (await sceneReader.load(boardId))?.scene
+/**
+ * The committed head's scene object as stored (no hydration): image `files` carry metadata only,
+ * `fileIds` lists every referenced file. Private and link-shared boards read the same head.
+ */
+export async function readFormatScene(boardId: string) {
+  const cloud = boardCoreServices()!.cloud
+  const head = await cloud.readHead(boardId, 'server')
+  if (!head) return null
+  const object = await decodeSceneObject(await cloud.getObject(head.objectPath))
+  return { revision: head.revision, elements: object.elements as any[], files: object.files as Record<string, any>, fileIds: object.fileIds }
 }
 
-// Remove cached bytes to make the following reload prove gateway/Storage restoration.
-export async function removeFormatCache(boardId: string, shared: boolean) {
-  const board = (await workspaceApi.loadBoard(boardId))!
-  const scene = await readFormatScene(boardId, shared)
-  if (!scene?.files || Object.values(scene.files).some((file: any) => file.dataURL || !file.storagePath))
-    throw new Error('Expected a metadata-only cloud scene before clearing cached bytes')
-  await workspaceApi.saveBoard({ ...board, scene })
+const localKey = (boardId: string) => `${getFirebaseAuth()?.currentUser?.uid ?? 'local'}:${boardId}`
+
+/** This device's v2 local scene record (latest local scene with image bytes, pending flag). */
+export async function readLocalFormatScene(boardId: string) {
+  return ((await localKeyValueBackend().get<any>('scenes', localKey(boardId))) ?? null) as {
+    scene: { elements: any[]; files: Record<string, any> }
+    pending: boolean
+  } | null
+}
+
+// Remove cached bytes to make the following reload prove Storage restoration.
+export async function removeFormatCache(boardId: string) {
+  const updated = await localKeyValueBackend().update<any>('scenes', localKey(boardId), (current) =>
+    current
+      ? {
+          ...current,
+          scene: {
+            ...current.scene,
+            files: Object.fromEntries(
+              Object.entries(current.scene.files ?? {}).map(([id, file]: [string, any]) => [id, { ...file, dataURL: '' }]),
+            ),
+          },
+        }
+      : current,
+  )
+  if (!updated) throw new Error('Expected a local record before clearing cached bytes')
 }

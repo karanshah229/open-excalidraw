@@ -36,6 +36,29 @@ export function chromePath() {
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]
 }
 
+const androidStudioJbr = 'C:/Program Files/Android/Android Studio/jbr'
+
+/**
+ * Environment for the Firebase emulators (firebase-tools 15 needs Java 21+).
+ * Java home: V2_JAVA_HOME, else Android Studio's bundled JBR on Windows when installed,
+ * else JAVA_HOME; with none of these, the `java` on PATH is used as is (Linux CI sets
+ * JAVA_HOME via actions/setup-java). JAVA_TOOL_OPTIONS is removed: Java echoes it on
+ * stderr and the Storage emulator then answers uploads with HTTP 500.
+ */
+export function emulatorEnv(env = process.env) {
+  const result = { ...env }
+  delete result.JAVA_TOOL_OPTIONS
+  const javaHome =
+    env.V2_JAVA_HOME || (isWindows && existsSync(androidStudioJbr) ? androidStudioJbr : undefined) || env.JAVA_HOME
+  if (javaHome) {
+    const path = result.PATH ?? result.Path ?? ''
+    delete result.Path
+    result.JAVA_HOME = javaHome
+    result.PATH = `${join(javaHome, 'bin')}${isWindows ? ';' : ':'}${path}`
+  }
+  return result
+}
+
 /**
  * The key Excalidraw treats as "Ctrl or Cmd". Excalidraw reads navigator.platform,
  * which in (headless) Chrome follows the host OS: Meta on macOS, Control elsewhere.

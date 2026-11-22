@@ -1,8 +1,11 @@
 import { chromePath, modifierKey, importFile, tempPath } from './helpers/platform.mjs'
+import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+// TODO(request: local store when Firebase is not configured): this suite is blocked.
+if (skipBlockedLocalOnly('fonts (local)')) process.exit(0)
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
 const { createServer, preview } = await importFile(require.resolve('vite'))

@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import puppeteer from 'puppeteer-core'
+import { chromePath } from '../helpers/platform.mjs'
 
 export const base = process.env.V2_BASE ?? 'http://127.0.0.1:5190'
 export const authPort = process.env.V2_AUTH_PORT ?? '9910'
 export const firestorePort = process.env.V2_FIRESTORE_PORT ?? '9920'
 export const projectId = process.env.V2_PROJECT ?? 'demo-image-persistence'
-const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const chrome = chromePath()
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -264,7 +265,7 @@ export async function waitForCollab(page, peers = 1, timeout = 30_000) {
     (expected) =>
       window.__boardCoreV2?.roomMode === 'collab' &&
       window.__boardCoreV2.peers >= expected &&
-      !window.__lazyCollab?.isTransitioningCollab,
+      !document.querySelector('.collab-transition-banner'),
     { timeout },
     peers,
   )

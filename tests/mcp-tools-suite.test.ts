@@ -1,4 +1,3 @@
-import { WebSocketServer, WebSocket } from 'ws'
 import {
   generateArchitecturalTemplate,
   computeAutoLayout,

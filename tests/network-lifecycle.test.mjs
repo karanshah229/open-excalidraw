@@ -1,4 +1,5 @@
 import { chromePath } from './helpers/platform.mjs'
+import { collabState } from './helpers/collab-state.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
@@ -50,7 +51,7 @@ async function runNetworkLifecycleTest() {
 
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
       const proj = await workspaceApi.createProject('Network Test WS')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Network Test Canvas',
@@ -164,20 +165,30 @@ async function runNetworkLifecycleTest() {
           postData: e.request.postData,
         })
       }
-      const endpoint = e.request.url.match(/:45001\/[^?]*\/([^/?]+)/)?.[1]
-      if (e.request.method === 'POST' && ['commitBoardScene', 'importBoardVersion', 'updateBoardContent'].includes(endpoint)) {
-        p1BoardWrites.push({ endpoint, url: e.request.url, postData: e.request.postData })
-      }
+      // v2 save path: the gzip scene object goes to Storage, then the head is a Firestore
+      // transaction (REST Commit) on sceneHeads/{id}.
+      const url = e.request.url
+      if (e.request.method === 'POST' && url.includes('/v0/b/') && decodeURIComponent(url).includes(`boards/${boardId}/scenes/`))
+        p1BoardWrites.push({ endpoint: 'scene-object', url })
+      else if (
+        e.request.method === 'POST' &&
+        (url.includes('/documents:commit') || url.includes('/google.firestore.v1.Firestore/Commit'))
+      )
+        p1BoardWrites.push({ endpoint: 'head-commit', url, postData: e.request.postData })
     })
 
     await page1.goto(boardUrl, { waitUntil: 'domcontentloaded' })
     await page1.waitForFunction(() => Boolean(window.__excalidrawAPI))
     await sleep(2000)
 
-    await page1.waitForFunction(() => window.__lazyCollab?.activeSessions?.length === 1)
-    const soloState = await page1.evaluate(() => window.__lazyCollab)
-    assert.equal(soloState.isLazyCollabActive, false, 'Step 1 Failed: one session must remain in solo mode')
-    console.log('   ✓ Step 1 Passed: active-session lobby registered; scene collaboration remains disabled')
+    let soloState = await collabState(page1)
+    for (let i = 0; i < 20 && soloState.sessions !== 1; i++) {
+      await sleep(500)
+      soloState = await collabState(page1)
+    }
+    assert.equal(soloState.sessions, 1, 'Step 1 Failed: the solo session must be registered in rooms/{id}/sessions')
+    assert.equal(soloState.roomMode, 'solo', 'Step 1 Failed: one session must remain in solo mode')
+    console.log('   ✓ Step 1 Passed: room session registered; scene collaboration remains disabled')
 
     // -------------------------------------------------------------
     // STEP 2: Make changes - expect an API call with board state being sent
@@ -200,19 +211,21 @@ async function runNetworkLifecycleTest() {
     })
 
     // Wait for debounced save and REST API call
+    // The v2 save: a new scene object in Storage, then the head transaction (REST commit).
     let restCallMade = false
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       await sleep(500)
-      if (p1HttpRequests.length > 0) {
+      if (p1BoardWrites.some((call) => call.endpoint === 'head-commit')) {
         restCallMade = true
         break
       }
     }
 
-    console.log(`   P1 HTTP requests made: ${p1HttpRequests.length}`)
+    console.log(`   P1 board writes: ${p1BoardWrites.map((call) => call.endpoint).join(', ')}`)
     console.log(`   P1 RTDB WS frames sent: ${p1WsFramesSent.length}`)
-    assert.ok(restCallMade, 'Step 2 Failed: Expected an API call updating board state')
-    assert.equal(await page1.evaluate(() => window.__lazyCollab?.isLazyCollabActive), false)
+    assert.ok(restCallMade, 'Step 2 Failed: Expected an API call updating board state (head commit)')
+    assert.ok(p1BoardWrites.some((call) => call.endpoint === 'scene-object'), 'Step 2 Failed: Expected a scene object upload')
+    assert.equal((await collabState(page1)).roomMode, 'solo')
     console.log('   ✓ Step 2 Passed: solo edit persisted without enabling scene collaboration')
 
     // -------------------------------------------------------------
@@ -250,15 +263,15 @@ async function runNetworkLifecycleTest() {
 
     await Promise.all(
       [page1, page2].map((page) =>
-        page.waitForFunction(
-          () => window.__lazyCollab?.activeSessions?.length >= 2 && window.__lazyCollab?.isLazyCollabActive === true,
-          { timeout: 30_000 },
-        ),
+        page.waitForFunction(() => window.__boardCoreV2?.roomMode === 'collab' && window.__boardCoreV2.peers >= 1, {
+          timeout: 30_000,
+        }),
       ),
     )
 
     await page1.waitForSelector('.collab-avatar', { timeout: 10000 })
     await page2.waitForSelector('.collab-avatar', { timeout: 10000 })
+    assert.equal((await collabState(page1)).sessions, 2, 'Step 3 Failed: both sessions are in rooms/{id}/sessions')
     console.log('   ✓ Step 3 Passed: both windows upgraded to live scene collaboration')
 
     // -------------------------------------------------------------
@@ -276,7 +289,6 @@ async function runNetworkLifecycleTest() {
       window.__setUserInteracted?.()
       const api = window.__excalidrawAPI
       const prev = api.getSceneElements()
-      const uid = window.__collab?.collabUser?.uid || 'guest_uid'
       const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
       const [converted] = convertToExcalidrawElements(
         [
@@ -300,10 +312,8 @@ async function runNetworkLifecycleTest() {
         ],
         { regenerateIds: false },
       )
-      const newEl = { ...converted, lastModifiedBy: uid }
-      const next = [...prev, newEl]
-      api.updateScene({ elements: next })
-      window.__collab?.broadcastChanges?.(next)
+      const next = [...prev, converted]
+      api.updateScene({ elements: next, captureUpdate: 'IMMEDIATELY' })
     }, newGuestShapeId)
 
     // Verify it arrives in Window 1
@@ -326,8 +336,7 @@ async function runNetworkLifecycleTest() {
       const updated = prev.map((el) =>
         el.id === 'initial_box' ? { ...el, strokeColor: '#a855f7', version: el.version + 1, versionNonce: 3003 } : el,
       )
-      api.updateScene({ elements: updated })
-      window.__collab?.broadcastChanges?.(updated)
+      api.updateScene({ elements: updated, captureUpdate: 'IMMEDIATELY' })
     })
 
     // Verify it arrives in Window 2
@@ -358,10 +367,13 @@ async function runNetworkLifecycleTest() {
     await page2.close()
     await incognitoContext.close()
 
-    await page1.waitForFunction(
-      () => window.__lazyCollab?.activeSessions?.length === 1 && window.__lazyCollab?.isLazyCollabActive === false,
-      { timeout: 30_000 },
-    )
+    await page1.waitForFunction(() => window.__boardCoreV2?.roomMode === 'solo', { timeout: 30_000 })
+    let afterLeave = await collabState(page1)
+    for (let i = 0; i < 20 && afterLeave.sessions !== 1; i++) {
+      await sleep(500)
+      afterLeave = await collabState(page1)
+    }
+    assert.equal(afterLeave.sessions, 1, 'Step 5 Failed: the closed peer leaves rooms/{id}/sessions')
 
     const finalAvatars = await page1.evaluate(() => document.querySelectorAll('.collab-avatar').length)
     assert.equal(finalAvatars, 0, 'Step 5 Failed: Collaborator avatars must return to 0')
@@ -398,9 +410,12 @@ async function runNetworkLifecycleTest() {
 
     console.log(`   P1 board persistence calls made: ${p1BoardWrites.length}`)
     assert.ok(step6RestCalled, 'Step 6 Failed: Expected a board persistence callable after returning to solo mode')
-    assert.ok(p1BoardWrites.some((call) => ['commitBoardScene', 'importBoardVersion'].includes(call.endpoint)),
-      'Step 6 Failed: the solo edit must persist the scene head or its immutable history version')
-    assert.equal(await page1.evaluate(() => window.__lazyCollab?.isLazyCollabActive), false)
+    for (let i = 0; i < 10 && !p1BoardWrites.some((call) => call.endpoint === 'head-commit'); i++) await sleep(500)
+    assert.ok(p1BoardWrites.some((call) => call.endpoint === 'scene-object'),
+      'Step 6 Failed: the solo edit must upload a new scene object to Storage')
+    assert.ok(p1BoardWrites.some((call) => call.endpoint === 'head-commit'),
+      'Step 6 Failed: the solo edit must commit the scene head (sceneHeads/{id} transaction)')
+    assert.equal((await collabState(page1)).roomMode, 'solo')
     console.log('   ✓ Step 6 Passed: solo changes persist while live scene collaboration stays disabled')
 
     console.log('\n======================================================================')

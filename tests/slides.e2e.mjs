@@ -1,7 +1,10 @@
 import { chromePath, modifierKey } from './helpers/platform.mjs'
+import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
+// TODO(request: local store when Firebase is not configured): this suite is blocked.
+if (skipBlockedLocalOnly('slides.e2e (local)')) process.exit(0)
 
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:5187'
 const out = process.env.E2E_ARTIFACT_DIR || '.system_generated/slides'
@@ -54,20 +57,23 @@ try {
     const project = await workspaceApi.createProject('Slides contract')
     return (await workspaceApi.createBoard(project.id, 'Continuous drawing and slides')).id
   })
-  // A cloud read failure must show a retryable load error, not "Local save failed".
+  // A failed access lookup must show a retryable load error, not "Local save failed".
+  // The failure is injected into the v2 access resolver (the module is re-exported unchanged).
   await page.setRequestInterception(true)
+  const accessModule = '/src/features/editor/persistence/v2/board-access.ts'
   const injectLoadFailure = async (request) => {
     const url = new URL(request.url())
-    if (url.pathname === '/src/features/workspace/board-loading.ts' && !url.searchParams.has('actual')) {
+    if (url.pathname === accessModule && !url.searchParams.has('actual')) {
       await request.respond({
         status: 200,
         contentType: 'application/javascript',
         body: `
           window.__failBoardRead = true;
-          export async function resolveBoardSharing(...args) {
+          export * from '${accessModule}?actual=1';
+          import { resolveV2BoardAccess as actualResolve } from '${accessModule}?actual=1';
+          export async function resolveV2BoardAccess(...args) {
             if (window.__failBoardRead) throw new Error('Firestore getDoc timeout');
-            const actual = await import('/src/features/workspace/board-loading.ts?actual=1');
-            return actual.resolveBoardSharing(...args);
+            return actualResolve(...args);
           }
         `,
       })

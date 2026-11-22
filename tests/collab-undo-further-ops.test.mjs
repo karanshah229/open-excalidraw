@@ -76,7 +76,7 @@ async function run() {
       }
 
       const proj = await workspaceApi.createProject('Ops Test Project')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Ops Test Board',

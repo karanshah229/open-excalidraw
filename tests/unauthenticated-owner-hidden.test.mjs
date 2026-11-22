@@ -42,7 +42,7 @@ async function runUnauthenticatedOwnerHiddenTest() {
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
 
       const proj = await workspaceApi.createProject('Unauth Test WS')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Unauth Owner Test Board',

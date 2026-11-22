@@ -50,6 +50,21 @@ await db
   .set({ active: true, projectId, scene: base.scene })
 await db.doc(`boardShares/${boardId}`).set(base)
 await db.doc(`slideNotes/${boardId}/notes/slide-one`).set({ text: 'Live presenter notes', revision: 1 })
+// Board content lives in the v2 head (sceneHeads/{id}); reading it is "board read access".
+const fakeSha = 'a'.repeat(64)
+await db.doc(`sceneHeads/${boardId}`).set({
+  formatVersion: 2,
+  ownerId: uids.owner,
+  projectId,
+  revision: 1,
+  objectPath: `boards/${boardId}/scenes/1-fixture00.json.gz`,
+  sha256: fakeSha,
+  sizeBytes: 20,
+  elementCount: 0,
+  updatedAt: new Date(),
+  updatedBy: uids.owner,
+  reason: 'edit',
+})
 const port = process.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT || process.env.FIREBASE_FUNCTIONS_EMULATOR_PORT || 5001
 async function call(endpoint, role, data) {
   const response = await fetch(`http://127.0.0.1:${port}/${project}/us-central1/${endpoint}`, {
@@ -61,7 +76,7 @@ async function call(endpoint, role, data) {
 }
 async function canRead(role) {
   const response = await fetch(
-    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/boardShares/${boardId}`,
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents/sceneHeads/${boardId}`,
     { headers: role ? { Authorization: `Bearer ${tokens[role]}` } : {} },
   )
   return response.status
@@ -128,6 +143,42 @@ try {
   await db.doc(`boardShares/${boardId}`).set({ ...base, generalAccess: 'anyone_with_link', pending: true })
   assert.equal(await canRead('owner'), 200, 'Owner remains authorized while access synchronizes')
   assert.equal(await canRead('viewer'), 403, 'Peers remain fail-closed while access synchronizes')
+  // A scene save is a compare-and-swap of the head to exactly the next revision.
+  const commitHead = async (role) => {
+    const current = (await db.doc(`sceneHeads/${boardId}`).get()).data()
+    const revision = current.revision + 1
+    const value = (v) => (typeof v === 'number' ? { integerValue: String(v) } : { stringValue: v })
+    const fields = {
+      formatVersion: value(2),
+      ownerId: value(uids.owner),
+      projectId: value(projectId),
+      revision: value(revision),
+      objectPath: value(`boards/${boardId}/scenes/${revision}-fixture00.json.gz`),
+      sha256: value(fakeSha),
+      sizeBytes: value(20),
+      elementCount: value(0),
+      updatedBy: value(uids[role]),
+      reason: value('edit'),
+    }
+    const name = `projects/${project}/databases/(default)/documents/sceneHeads/${boardId}`
+    const response = await fetch(
+      `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents:commit`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens[role]}` },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: { name, fields },
+              updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+              currentDocument: { exists: true },
+            },
+          ],
+        }),
+      },
+    )
+    return response.status
+  }
   const commit = async (role, document) => {
     const response = await fetch(
       `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents:commit`,
@@ -149,12 +200,9 @@ try {
     )
     return response.status
   }
-  assert.equal(
-    await commit('owner', `boardShares/${boardId}`),
-    200,
-    'Owner scene commit survives board policy synchronization',
-  )
-  assert.equal(await commit('presenter', `boardShares/${boardId}`), 403, 'Presenter commits remain denied')
+  assert.equal(await commitHead('owner'), 200, 'Owner scene commit survives board policy synchronization')
+  assert.equal(await commitHead('presenter'), 403, 'Presenter scene commits remain denied')
+  assert.equal(await commit('owner', `boardShares/${boardId}`), 403, 'Share policies are written by functions only')
   await db.doc(`projectShares/${projectId}`).set({ ...base, pending: true })
   assert.equal(
     await commit('owner', `users/${uids.owner}/projects/${projectId}/boards/${boardId}`),

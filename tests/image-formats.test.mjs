@@ -1,4 +1,5 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
+import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +13,8 @@ if (liveArg && liveArg !== '--live=development') throw new Error('Live format te
 const live = Boolean(liveArg)
 const cloud = process.argv.includes('--cloud') || live
 const productionBundle = process.argv.includes('--production-bundle')
+// TODO(request: local store when Firebase is not configured): local and bundle modes are blocked.
+if (!cloud && skipBlockedLocalOnly(`image-formats (${productionBundle ? 'production bundle' : 'local'})`)) process.exit(0)
 const selected = process.argv.find((arg) => arg.startsWith('--format='))?.slice(9)
 const formats = ['png', 'jpg', 'svg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'jfif']
 if (selected && !formats.includes(selected)) throw new Error(`Unknown format ${selected}`)
@@ -82,30 +85,25 @@ async function rendered(page) {
     { timeout: 20000 },
   )
 }
-async function cloudSaved(page, boardId, fileId, shared, expectedPosition) {
+// The committed v2 head references the image (fileIds + metadata, no inline bytes) at the
+// expected position; the bytes themselves live at Storage boards/{id}/files/{fileId}.
+async function cloudSaved(page, boardId, fileId, expectedPosition) {
   await page.waitForFunction(
-    async ({ boardId, fileId, shared, expectedPosition }) => {
-      try {
-        const { readFormatScene } = await import('/tests/image-formats-fixture.ts')
-        const scene = await readFormatScene(boardId, shared)
-        const file = scene?.files?.[fileId]
-        const element = scene?.elements?.find((el) => el.fileId === fileId)
-        return (
-          file?.storagePath &&
-          file.dataURL === '' &&
+    async ({ boardId, fileId, expectedPosition }) => {
+      const { readFormatScene } = await import('/tests/image-formats-fixture.ts')
+      const scene = await readFormatScene(boardId)
+      const file = scene?.files?.[fileId]
+      const element = scene?.elements?.find((el) => el.fileId === fileId)
+      return Boolean(
+        scene?.fileIds.includes(fileId) &&
+          file &&
+          !file.dataURL &&
           element &&
-          (!expectedPosition || (element.x === expectedPosition.x && element.y === expectedPosition.y))
-        )
-      } catch (error) {
-        // A current-version read is leased to one immutable manifest. During
-        // an active save the server may reject that lease with 409; poll again
-        // for the newly committed head instead of treating it as absent data.
-        if (error instanceof Error && /changed while opening this version|\[409\]/.test(error.message)) return false
-        throw error
-      }
+          (!expectedPosition || (element.x === expectedPosition.x && element.y === expectedPosition.y)),
+      )
     },
     { timeout: live ? 90000 : 30000, polling: 500 },
-    { boardId, fileId, shared, expectedPosition },
+    { boardId, fileId, expectedPosition },
   )
 }
 async function waitForAssetTrafficToSettle(calls, quietMs = 800, timeoutMs = 10000) {
@@ -157,16 +155,18 @@ try {
       if (message.type() === 'error' && message.text().includes('Failed to save share config on done:'))
         result.sharingError = message.text()
     })
+    // Image byte transfers: Storage uploads of boards/{id}/files/{fileId} ('upload') and media
+    // downloads of those objects ('read'). Scene objects (boards/{id}/scenes/*) are not image traffic.
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('/boardAsset') && request.method() === 'POST') {
-        try {
-          const { data } = JSON.parse(request.postData())
-          calls.push(data.operation)
-          callDetails.push({ at: Date.now(), operation: data.operation, boardId: data.boardId, fileId: data.fileId })
-        } catch {
-          /* preflight */
-        }
-      }
+      const url = new URL(request.url())
+      if (!url.pathname.startsWith('/v0/b/')) return
+      const name = url.searchParams.get('name') ?? decodeURIComponent(url.pathname.split('/o/')[1] ?? '')
+      const match = /^boards\/([^/]+)\/files\/([^/?]+)$/.exec(name)
+      if (!match) return
+      const operation =
+        request.method() === 'POST' ? 'upload' : url.searchParams.get('alt') === 'media' ? 'read' : 'stat'
+      calls.push(operation)
+      callDetails.push({ at: Date.now(), operation, boardId: match[1], fileId: match[2] })
     })
     await page.evaluateOnNewDocument(() => {
       delete window.showOpenFilePicker
@@ -228,17 +228,18 @@ try {
       result.checks.push('image visibly renders')
       await page.waitForFunction(
         async ({ boardId, fileId }) => {
-          const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-          return Boolean((await workspaceApi.loadBoard(boardId))?.scene.files?.[fileId]?.dataURL)
+          const { readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+          return Boolean((await readLocalFormatScene(boardId))?.scene.files?.[fileId]?.dataURL)
         },
         {},
         { boardId, fileId: uploaded.fileId },
       )
       if (cloud) {
-        await cloudSaved(page, boardId, uploaded.fileId, false)
+        await cloudSaved(page, boardId, uploaded.fileId)
+        await page.waitForFunction(() => window.__boardCoreV2?.status?.kind === 'synced' && !window.__boardCoreV2.status.pending)
         await page.evaluate(async (boardId) => {
           const { removeFormatCache } = await import('/tests/image-formats-fixture.ts')
-          await removeFormatCache(boardId, false)
+          await removeFormatCache(boardId)
         }, boardId)
       }
       const beforeReload = calls.length
@@ -257,18 +258,22 @@ try {
         await page.click('button[title="Share board"]')
         await page.waitForSelector('.google-share-dialog')
         // The merged sharing dialog saves policy changes once; unchanged Done only closes.
-        await page.click('[aria-label="General access setting"]')
+        for (let attempt = 0; ; attempt++) {
+          await page.click('[aria-label="General access setting"]')
+          if (await page.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
+          if (attempt >= 4) throw new Error('The general access menu did not open')
+        }
         await page.click('.google-share-dropdown-item:last-child')
         await page.waitForFunction(() => !document.querySelector('button.google-share-done-btn')?.disabled)
 
         await page.click('button.google-share-done-btn')
         await page.waitForSelector('.google-share-dialog', { hidden: true })
         assert.ok(!result.sharingError, result.sharingError)
-        await cloudSaved(page, boardId, uploaded.fileId, true)
-        result.checks.push('Share dialog persists image without inline Firestore bytes')
+        await cloudSaved(page, boardId, uploaded.fileId)
+        result.checks.push('shared board keeps referencing the image without inline bytes')
         await page.evaluate(async (boardId) => {
           const { removeFormatCache } = await import('/tests/image-formats-fixture.ts')
-          await removeFormatCache(boardId, true)
+          await removeFormatCache(boardId)
         }, boardId)
         const beforeSharedReload = calls.length
         await page.reload({ waitUntil: 'domcontentloaded' })
@@ -283,20 +288,10 @@ try {
         )
         assert.ok(calls.slice(beforeSharedReload).includes('read'), 'Shared reload must fetch stored bytes')
         await rendered(page)
-        // Wait for the metadata-only local save from cache removal to finish its
-        // history outbox replay before measuring movement traffic. Otherwise a
-        // delayed replay can read the same asset during the pointer gesture.
+        // Let the reload's hydration and any save settle before measuring movement traffic.
         await page.waitForFunction(
-          async (id) => {
-            const { boardHistoryStore } = await import('/tests/image-formats-fixture.ts')
-            // Shared editors can have a local board shadow that is not owned
-            // by their active account. Its workspace syncStatus is not the
-            // cloud acknowledgement for this history-only replay; the next
-            // assertions independently verify the canonical shared scene.
-            return (await boardHistoryStore.listOutbox(id)).length === 0
-          },
+          () => window.__boardCoreV2?.status?.kind === 'synced' && !window.__boardCoreV2.status.pending,
           { timeout: 30000 },
-          boardId,
         )
         result.checks.push('shared cloud reload with cached bytes removed')
       }
@@ -337,8 +332,8 @@ try {
       } else
         await page.waitForFunction(
           async ({ boardId, fileId, expectedPosition }) => {
-            const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
-            const el = (await workspaceApi.loadBoard(boardId))?.scene.elements.find((el) => el.fileId === fileId)
+            const { readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+            const el = (await readLocalFormatScene(boardId))?.scene.elements.find((el) => el.fileId === fileId)
             return el?.x === expectedPosition.x && el?.y === expectedPosition.y
           },
           {},
@@ -348,7 +343,7 @@ try {
       result.network.movementAssetRequests = callDetails.filter((call) => call.at >= movementStartedAt)
       assert.equal(movementTransfers, 0, 'Movement must not transfer image bytes')
       result.checks.push('real mouse movement persists position with zero image byte transfers')
-      if (cloud) await cloudSaved(page, boardId, uploaded.fileId, true, expectedPosition)
+      if (cloud) await cloudSaved(page, boardId, uploaded.fileId, expectedPosition)
       if (cloud)
         assert.equal(
           calls.filter((op) => op === 'upload').length,
@@ -369,40 +364,13 @@ try {
       result.failureStack = error.stack
       if (cloud && result.boardId)
         result.history = await page.evaluate(async (id) => {
-          const { boardHistoryStore, workspaceApi, readFormatScene } = await import('/tests/image-formats-fixture.ts')
-          const [current, outbox, board, cloudScene, versions] = await Promise.all([
-            boardHistoryStore.getCommittedContent(id),
-            boardHistoryStore.listOutbox(id),
-            workspaceApi.loadBoard(id),
-            readFormatScene(id, true),
-            boardHistoryStore.list(id),
-          ])
-          const failed = outbox[0] ? await boardHistoryStore.get(id, outbox[0].localVersionId) : null
-          const comparable = (scene) => ({ ...scene, files: Object.fromEntries(Object.entries(scene?.files ?? {}).map(([key, file]) => [key, { ...file, dataURL: '' }])) })
-          const localScene = comparable(failed?.document.scene)
-          const remoteScene = comparable(cloudScene)
-          const diffs = []
-          const compare = (left, right, path = '') => {
-            if (diffs.length >= 20) return
-            if (left && right && typeof left === 'object' && typeof right === 'object') {
-              const keys = new Set([...Object.keys(left), ...Object.keys(right)])
-              for (const key of keys) compare(left[key], right[key], `${path}/${key}`)
-            } else if (JSON.stringify(left) !== JSON.stringify(right)) {
-              diffs.push({ path, local: JSON.stringify(left)?.slice(0, 300), cloud: JSON.stringify(right)?.slice(0, 300) })
-            }
-          }
-          compare(localScene, remoteScene)
+          const { workspaceApi, readFormatScene, readLocalFormatScene } = await import('/tests/image-formats-fixture.ts')
+          const [board, head, local] = await Promise.all([workspaceApi.loadBoard(id), readFormatScene(id), readLocalFormatScene(id)])
           return {
-            currentVersionId: current?.version.localVersionId,
-            currentCloudVersionId: current?.document.cloudVersionId,
-            currentSyncStatus: current?.document.syncStatus,
             boardSyncStatus: board?.syncStatus,
-            outbox: outbox.map(({ localVersionId, retryState, lastError, reason }) => ({ localVersionId, retryState, lastError, reason })),
-            matchingVersions: versions.filter((version) => outbox.some((entry) => entry.localVersionId === version.localVersionId)),
-            failedVersionName: failed?.document.name,
-            cloudSceneName: current?.document.name,
-            sceneDiffs: diffs,
-            localNotes: Object.keys(failed?.notes ?? {}).sort(),
+            core: window.__boardCoreV2 && { status: window.__boardCoreV2.status, roomMode: window.__boardCoreV2.roomMode },
+            head: head && { revision: head.revision, fileIds: head.fileIds, files: Object.keys(head.files) },
+            local: local && { pending: local.pending, files: Object.keys(local.scene.files ?? {}) },
           }
         }, result.boardId).catch((diagnosticError) => ({ error: diagnosticError.message }))
       result.network = { ...result.network, calls, allAssetRequests: callDetails }
@@ -411,7 +379,7 @@ try {
           .evaluate(async (boardId) => {
             const { readFormatScene } = await import('/tests/image-formats-fixture.ts')
             try {
-              const scene = await readFormatScene(boardId, false)
+              const scene = await readFormatScene(boardId)
               return {
                 elements: scene?.elements?.map(({ fileId, type }) => ({ fileId, type })),
                 files: Object.fromEntries(

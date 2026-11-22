@@ -15,12 +15,28 @@ import { spawnCmd, killTree, waitFor, fatal } from '../lib/proc.mjs'
 
 /** Functions runtime parameters (same values the regression runner uses). */
 const FUNCTIONS_ENV = {
-  RTDB_FUNCTION_REGION: 'us-central1',
   FIRESTORE_FUNCTION_REGION: 'us-central1',
   SYNC_ACCESS_FUNCTION_REGION: 'us-central1',
   ASSET_ENFORCE_APP_CHECK: 'false',
+}
+/**
+ * Parameters of the deleted v1 backend. Written only when the measured tree still declares
+ * them (`--ref aa5fa0b` and other pre-Phase-3 commits), so old commits stay measurable.
+ */
+const LEGACY_FUNCTIONS_ENV = {
+  RTDB_FUNCTION_REGION: 'us-central1',
   SCENE_TOMBSTONE_COMPACTION_ENABLED: 'false',
   SCENE_COMPACTION_TEST_HOLD_MS: '0',
+}
+
+async function functionsEnv(libDir) {
+  const env = { ...FUNCTIONS_ENV }
+  const sources = []
+  for (const entry of await fs.readdir(libDir, { recursive: true }))
+    if (String(entry).endsWith('.js')) sources.push(await fs.readFile(resolve(libDir, String(entry)), 'utf8'))
+  const text = sources.join('\n')
+  for (const [key, value] of Object.entries(LEGACY_FUNCTIONS_ENV)) if (text.includes(key)) env[key] = value
+  return env
 }
 
 /** Major version of a java executable (`java -version` prints to stderr), or 0. */
@@ -82,7 +98,7 @@ async function prepareRuntime(config) {
   )
   await fs.writeFile(
     resolve(functionsDir, `.env.${PROJECT_ID}`),
-    Object.entries(FUNCTIONS_ENV)
+    Object.entries(await functionsEnv(resolve(functionsDir, 'lib')))
       .map(([k, v]) => `${k}=${v}`)
       .join('\n') + '\n',
   )

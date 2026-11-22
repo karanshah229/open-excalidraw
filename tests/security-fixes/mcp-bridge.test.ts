@@ -9,7 +9,6 @@ import { connect as tcpConnect } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-// @ts-expect-error -- resolved from the MCP package; no types at this path.
 import { WebSocket } from '../../packages/mcp/node_modules/ws/wrapper.mjs'
 import {
   checkBridgeClient,

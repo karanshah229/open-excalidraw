@@ -186,19 +186,15 @@ async function runVisualE2ESuite() {
           { regenerateIds: false },
         )
         api.updateScene({ elements })
-        window.__collab?.broadcastChanges?.(elements)
       })
       await fitViewport(page1)
-      const soloState = await page1.evaluate(() => {
-        const collab = window.__collab
-        return {
-          activeSessionsCount: collab?.activeCollaborators?.length ?? 0,
-          isSpectator: collab?.isSpectator ?? false,
-          hasRemoteAvatars: document.querySelectorAll('.collab-avatar').length > 0,
-        }
-      })
+      const soloState = await page1.evaluate(() => ({
+        peerCount: window.__boardCoreV2?.peers ?? 0,
+        isSpectator: window.__boardCoreV2?.spectator ?? false,
+        hasRemoteAvatars: document.querySelectorAll('.collab-avatar').length > 0,
+      }))
       console.log(
-        `   Host solo state: activeCollaborators=${soloState.activeSessionsCount}, hasRemoteAvatars=${soloState.hasRemoteAvatars}`,
+        `   Host solo state: activeCollaborators=${soloState.peerCount}, hasRemoteAvatars=${soloState.hasRemoteAvatars}`,
       )
 
       const file1 = path.join(ARTIFACT_DIR, '01_lazy_collab_solo_dormant.png')
@@ -234,7 +230,7 @@ async function runVisualE2ESuite() {
     await page2.waitForFunction(() => Boolean(window.__excalidrawAPI))
     console.log('   ✓ Tab 2: Excalidraw mounted as Anonymous Guest')
 
-    // Wait for RTDB activeSessions >= 2 and JIT RTDB upgrade handshake
+    // Wait for two sessions in rooms/{id}/sessions and the switch to live collaboration
     console.log('   Waiting for JIT RTDB upgrade handshake across peers...')
     await page1.waitForSelector('.collab-avatar', { timeout: 12000 })
     await page2.waitForSelector('.collab-avatar', { timeout: 12000 })
@@ -269,17 +265,13 @@ async function runVisualE2ESuite() {
       })
       assert.ok(canvasBox, 'Canvas element must be found')
 
-      await page2.mouse.move(canvasBox.x, canvasBox.y)
-      await page2.evaluate(
-        (bid, shapeId) => {
-          const collab = window.__collab
-          if (collab && collab.collabUser) {
-            collab.service.updatePresence(bid, collab.collabUser.sessionId, { x: 640, y: 320 }, [shapeId])
-          }
-        },
-        boardId,
-        'arch_core_rect',
-      )
+      // A real pointer move and selection: the v2 room publishes the cursor and selection.
+      await page2.bringToFront()
+      await page2.mouse.move(canvasBox.x, canvasBox.y, { steps: 4 })
+      await page2.evaluate((shapeId) => {
+        window.__excalidrawAPI.updateScene({ appState: { selectedElementIds: { [shapeId]: true } } })
+      }, 'arch_core_rect')
+      await page2.mouse.move(canvasBox.x + 6, canvasBox.y + 4, { steps: 2 })
 
       await sleep(1500)
 
@@ -318,7 +310,6 @@ async function runVisualE2ESuite() {
       // Host updates shape properties: transforms color into emerald styling
       await page1.evaluate((id) => {
         const api = window.__excalidrawAPI
-        const collab = window.__collab
         const current = api.getSceneElements()
         const updated = current.map((e) =>
           e.id === id
@@ -334,7 +325,6 @@ async function runVisualE2ESuite() {
             : e,
         )
         api.updateScene({ elements: updated })
-        collab?.broadcastChanges?.(updated)
       }, patchShapeId)
 
       await sleep(2000)
@@ -359,7 +349,6 @@ async function runVisualE2ESuite() {
         window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
         const prev = api.getSceneElements()
-        const uid = window.__collab?.collabUser?.uid || 'host_uid'
         const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
 
         const [converted] = convertToExcalidrawElements(
@@ -384,11 +373,10 @@ async function runVisualE2ESuite() {
           ],
           { regenerateIds: false },
         )
-        const newElem = { ...converted, lastModifiedBy: uid }
+        const newElem = converted
 
         const updated = [...prev, newElem]
         api.updateScene({ elements: updated })
-        window.__collab?.broadcastChanges?.(updated)
       }, hostShapeId)
 
       await sleep(2000)
@@ -398,9 +386,7 @@ async function runVisualE2ESuite() {
         window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
         const prev = api.getSceneElements()
-        window.__collab?.recordUserAction?.(prev)
 
-        const uid = window.__collab?.collabUser?.uid || 'guest_uid'
         const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
 
         const [converted] = convertToExcalidrawElements(
@@ -425,11 +411,10 @@ async function runVisualE2ESuite() {
           ],
           { regenerateIds: false },
         )
-        const newElem = { ...converted, lastModifiedBy: uid }
+        const newElem = converted
 
         const updated = [...prev, newElem]
         api.updateScene({ elements: updated })
-        window.__collab?.broadcastChanges?.(updated)
       }, guestShapeId)
 
       await sleep(2500)
@@ -490,7 +475,6 @@ async function runVisualE2ESuite() {
             : e,
         )
         api.updateScene({ elements: updated })
-        window.__collab?.broadcastChanges?.(updated)
       }, targetId)
 
       await page2.evaluate((id) => {
@@ -502,7 +486,6 @@ async function runVisualE2ESuite() {
             : e,
         )
         api.updateScene({ elements: updated })
-        window.__collab?.broadcastChanges?.(updated)
       }, targetId)
 
       await sleep(2500)
@@ -526,7 +509,6 @@ async function runVisualE2ESuite() {
         const prev = api.getSceneElements()
         const updated = prev.map((e) => (e.id === id ? { ...e, isDeleted: true, version: 30 } : e))
         api.updateScene({ elements: updated })
-        window.__collab?.broadcastChanges?.(updated)
       }, deleteId)
 
       await sleep(2000)
@@ -554,33 +536,13 @@ async function runVisualE2ESuite() {
         localStorage.setItem(`agentic-whiteboard:share:${cfg.boardId}`, JSON.stringify(cfg))
       }, shareConfig)
 
-      // Seed ten simulated editor records with Admin SDK. Client rules require
-      // a fresh server-minted connection epoch per session, so browser writes
-      // cannot faithfully represent independent sessions from one identity.
-      const sessionSeed = await page1.evaluate(() => ({
-        userId: window.__collab?.collabUser?.uid,
-        generation: window.__lazyCollab?.activeSessions?.find((session) => session.sceneGeneration)?.sceneGeneration,
-      }))
-      const presenceRoot = sessionSeed.generation
-        ? `presence/${boardId}/generations/${sessionSeed.generation}`
-        : `presence/${boardId}`
+      // Seed ten simulated earlier sessions in the room's session list with the Admin SDK
+      // (rooms/{id}/sessions ranks by join time; sessions after the first 10 only watch).
+      const hostUid = await page1.evaluate(async () => (await import('/src/lib/firebase.ts')).getFirebaseAuth().currentUser.uid)
+      const presenceRoot = `rooms/${boardId}/sessions`
       const now = Date.now()
-      for (let i = 1; i <= 10; i++) {
-        await adminRtdb.ref(`${presenceRoot}/sim_editor_${i}`).set({
-          userId: sessionSeed.userId,
-          sessionId: `sim_editor_${i}`,
-          sceneGeneration: sessionSeed.generation ?? 1,
-          ...(sessionSeed.generation ? { generation: sessionSeed.generation } : {}),
-          restoreFence: 0,
-          connectionEpoch: `admin-fixture-${i}`,
-          displayName: `Engineer ${i}`,
-          color: '#3b82f6',
-          avatarUrl: null,
-          isAnonymous: true,
-          joinedAt: now - 100000 + i * 1000,
-          lastSeen: now,
-        })
-      }
+      for (let i = 1; i <= 10; i++)
+        await adminRtdb.ref(`${presenceRoot}/sim_editor_${i}`).set({ uid: hostUid, joinedAt: now - 100000 + i * 1000 })
 
       // Open Tab 3: enters as 11th+ user -> Spectator Mode!
       await page3.goto(boardUrl, { waitUntil: 'domcontentloaded' })
@@ -601,10 +563,10 @@ async function runVisualE2ESuite() {
       // -----------------------------------------------------------------
       console.log('\n📸 Feature 10: Spectator Auto-Promotion on Editor Slot Vacancy')
 
-      // Remove 2 simulated editors so Tab 3 is promoted
-      await Promise.all([1, 2].map((index) => adminRtdb.ref(`${presenceRoot}/sim_editor_${index}`).remove()))
-
-      await sleep(3000)
+      // Remove 3 simulated sessions: host, guest and 7 simulated ones leave a free slot for Tab 3.
+      await Promise.all([1, 2, 3].map((index) => adminRtdb.ref(`${presenceRoot}/sim_editor_${index}`).remove()))
+      await page3.waitForFunction(() => window.__boardCoreV2?.spectator === false, { timeout: 15_000 })
+      await page3.waitForFunction(() => !document.querySelector('.spectator-mode-banner'), { timeout: 15_000 })
 
       // Assert banner disappeared and user promoted
       const file10 = path.join(ARTIFACT_DIR, '10_spectator_auto_promoted.png')
@@ -613,8 +575,8 @@ async function runVisualE2ESuite() {
       console.log(`   ✓ Captured Promoted Editor Canvas: ${file10}`)
 
       // Clean up simulated editors and close spectator context
-      await Promise.all(Array.from({ length: 8 }, (_, index) =>
-        adminRtdb.ref(`${presenceRoot}/sim_editor_${index + 3}`).remove(),
+      await Promise.all(Array.from({ length: 7 }, (_, index) =>
+        adminRtdb.ref(`${presenceRoot}/sim_editor_${index + 4}`).remove(),
       ))
 
       await spectatorContext.close()

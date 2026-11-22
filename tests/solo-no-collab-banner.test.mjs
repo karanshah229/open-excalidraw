@@ -1,4 +1,5 @@
 import { chromePath } from './helpers/platform.mjs'
+import { collabState, isLiveRoomPath } from './helpers/collab-state.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
@@ -42,7 +43,7 @@ async function runSoloCollabBannerTest() {
 
       const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
       const proj = await workspaceApi.createProject('Solo Test WS')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Solo Test Canvas',
@@ -134,7 +135,7 @@ async function runSoloCollabBannerTest() {
       if (!p1Sockets.has(e.requestId)) return
       try {
         const message = JSON.parse(e.response.payloadData)?.d
-        if (['q', 'n'].includes(message?.a) && /^(presence|boards)\//.test(message?.b?.p?.replace(/^\//, ''))) {
+        if (['q', 'n'].includes(message?.a) && isLiveRoomPath(message?.b?.p)) {
           collabSubscriptions.push(message.b.p)
         }
       } catch {
@@ -167,22 +168,21 @@ async function runSoloCollabBannerTest() {
     await sleep(2500)
 
     const bannerNow = await page1.$('.collab-transition-banner')
-    const lazyState = await page1.evaluate(() => window.__lazyCollab)
+    const lazyState = await collabState(page1)
 
     console.log('   Banner present now:', Boolean(bannerNow))
     console.log('   Banner ever appeared during load:', bannerEverAppeared)
-    console.log('   isLazyCollabActive:', lazyState?.isLazyCollabActive)
-    console.log('   isTransitioningCollab:', lazyState?.isTransitioningCollab)
-    console.log('   Active sessions count:', lazyState?.activeSessions?.length)
+    console.log('   roomMode:', lazyState.roomMode)
+    console.log('   Room sessions count:', lazyState.sessions)
 
     assert.equal(bannerNow, null, 'FAIL: .collab-transition-banner should not be visible for solo user')
     assert.equal(bannerEverAppeared, false, 'FAIL: Banner should NEVER have flashed or appeared on solo load')
-    assert.equal(lazyState?.isLazyCollabActive, false, 'FAIL: isLazyCollabActive must be false for solo user')
-    assert.equal(lazyState?.isTransitioningCollab, false, 'FAIL: isTransitioningCollab must be false for solo user')
+    assert.equal(lazyState.roomMode, 'solo', 'FAIL: a solo user must stay in solo room mode')
+    assert.equal(lazyState.transitioning, false, 'FAIL: no collaboration transition for a solo user')
 
     const openSockets = Array.from(p1Sockets.values()).filter((s) => s.open)
     assert.equal(openSockets.length, 1, 'Solo shared board must retain its active-session connection')
-    assert.equal(lazyState?.activeSessions?.length, 1, 'Only the solo session may be registered')
+    assert.equal(lazyState.sessions, 1, 'Only the solo session may be registered in rooms/{id}/sessions')
     assert.deepEqual(collabSubscriptions, [], 'Solo board must not subscribe to live presence or element channels')
     console.log(
       '   ✅ Test 1 Passed: Solo user never sees transition banner or opens live collaboration subscriptions!\n',
@@ -198,16 +198,16 @@ async function runSoloCollabBannerTest() {
     await sleep(2000)
 
     const reloadedBanner = await page1.$('.collab-transition-banner')
-    const reloadedLazyState = await page1.evaluate(() => window.__lazyCollab)
+    const reloadedLazyState = await collabState(page1)
 
     console.log('   Banner present after reload:', Boolean(reloadedBanner))
     console.log('   Banner ever appeared during reload:', bannerEverAppeared)
-    console.log('   isLazyCollabActive after reload:', reloadedLazyState?.isLazyCollabActive)
-    console.log('   Active sessions count after reload:', reloadedLazyState?.activeSessions?.length)
+    console.log('   roomMode after reload:', reloadedLazyState.roomMode)
+    console.log('   Room sessions count after reload:', reloadedLazyState.sessions)
 
     assert.equal(reloadedBanner, null, 'FAIL: Banner appeared after reloading solo board')
     assert.equal(bannerEverAppeared, false, 'FAIL: Banner should NEVER flash or appear on solo reload')
-    assert.equal(reloadedLazyState?.isLazyCollabActive, false, 'FAIL: isLazyCollabActive must stay false on reload')
+    assert.equal(reloadedLazyState.roomMode, 'solo', 'FAIL: room mode must stay solo on reload')
     console.log('   ✅ Test 2 Passed: Reload does not trigger cached collaboration banner!\n')
 
     // -------------------------------------------------------------
@@ -222,14 +222,11 @@ async function runSoloCollabBannerTest() {
     await page2.waitForFunction(() => Boolean(window.__excalidrawAPI))
     await sleep(2000)
 
-    const p1StateUpgraded = await page1.evaluate(() => window.__lazyCollab)
-    console.log('   P1 isLazyCollabActive after peer join:', p1StateUpgraded?.isLazyCollabActive)
-    console.log('   P1 Active sessions after peer join:', p1StateUpgraded?.activeSessions?.length)
-    assert.equal(
-      p1StateUpgraded?.isLazyCollabActive,
-      true,
-      'FAIL: Window 1 should upgrade to live collab when peer joins',
-    )
+    const p1StateUpgraded = await collabState(page1)
+    console.log('   P1 roomMode after peer join:', p1StateUpgraded.roomMode)
+    console.log('   P1 room sessions after peer join:', p1StateUpgraded.sessions)
+    assert.equal(p1StateUpgraded.collab, true, 'FAIL: Window 1 should upgrade to live collab when peer joins')
+    assert.equal(p1StateUpgraded.sessions, 2, 'Both sessions are registered in rooms/{id}/sessions')
     console.log('   ✅ Test 3 Passed: Window 1 successfully auto-upgraded when second user joined!\n')
 
     // -------------------------------------------------------------
@@ -247,13 +244,13 @@ async function runSoloCollabBannerTest() {
     let p1StateDowngraded = null
     for (let i = 0; i < 12; i++) {
       await sleep(500)
-      p1StateDowngraded = await page1.evaluate(() => window.__lazyCollab)
-      if (p1StateDowngraded && !p1StateDowngraded.isLazyCollabActive) {
+      p1StateDowngraded = await collabState(page1)
+      if (p1StateDowngraded.roomMode === 'solo') {
         p1Downgraded = true
         break
       }
     }
-    console.log('   P1 isLazyCollabActive after peer left:', p1StateDowngraded?.isLazyCollabActive)
+    console.log('   P1 roomMode after peer left:', p1StateDowngraded?.roomMode)
     assert.equal(p1Downgraded, true, 'FAIL: Window 1 should downgrade to solo mode')
 
     bannerEverAppeared = false
@@ -262,10 +259,10 @@ async function runSoloCollabBannerTest() {
     await sleep(2000)
 
     const finalBanner = await page1.$('.collab-transition-banner')
-    const finalLazyState = await page1.evaluate(() => window.__lazyCollab)
+    const finalLazyState = await collabState(page1)
     assert.equal(finalBanner, null, 'FAIL: Banner appeared after peer left and board reloaded')
     assert.equal(bannerEverAppeared, false, 'FAIL: Banner flashed after peer left and board reloaded')
-    assert.equal(finalLazyState?.isLazyCollabActive, false, 'FAIL: isLazyCollabActive must stay false after downgrade')
+    assert.equal(finalLazyState.roomMode, 'solo', 'FAIL: room mode must stay solo after downgrade')
     console.log('   ✅ Test 4 Passed: Auto-downgrade and subsequent reload remain 100% clean solo mode!\n')
 
     console.log('======================================================================')

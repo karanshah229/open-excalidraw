@@ -1,5 +1,5 @@
 import { chromePath } from './helpers/platform.mjs'
-/** Actual owner/viewer rail controls, keyboard popovers, and legacy history availability. */
+/** Actual owner/viewer rail controls, keyboard popovers, and history availability (v2 head). */
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { createRequire } from 'node:module'
@@ -62,13 +62,10 @@ try {
   })
   await owner.goto(`${base}/boards/${fixture.id}`)
   await owner.waitForSelector('[data-testid="board-info-open"]')
-  const head = (await db.doc(`boardScenes/${fixture.id}`).get()).data()
-  if (head?.historyProtocolVersion === 1) await owner.waitForSelector('[data-testid="board-history-open"]:not(:disabled)')
-  else {
-    await owner.waitForSelector('[data-testid="board-history-open"][disabled]')
-    assert.match(await owner.$eval('[data-testid="board-history-open"]', (button) => button.title), /requires a server update/)
-    checks.push('Legacy backend exposes disabled History with explicit server-update tooltip')
-  }
+  // Opening the board writes its first v2 head; history is then available to the owner.
+  await owner.waitForSelector('[data-testid="board-history-open"]:not(:disabled)')
+  assert.ok((await db.doc(`sceneHeads/${fixture.id}`).get()).exists, 'The first open wrote the v2 head')
+  checks.push('Owner History is enabled once the board has its v2 head')
   await inspect(owner, true)
   await viewer.goto(`${base}/boards/${fixture.id}`)
   await viewer.waitForFunction(() => !!window.__excalidrawAPI && window.__excalidrawAPI.getAppState().viewModeEnabled)

@@ -109,18 +109,22 @@ try {
 
   // A connected peer advances the committed head while this tab is genuinely
   // offline. On reconnect, the first tab must reload that head before editing.
-  await page.setOfflineMode(true)
-  await page.waitForFunction(() => navigator.onLine === false)
+  // The peer page loads and signs in before this tab goes offline (navigation while another
+  // context is network-emulated offline timed out on this machine).
   const customToken = await getAdminAuth(adminApp).createCustomToken(boards.ownerUid)
   const peerContext = await browser.createBrowserContext()
   const peer = await peerContext.newPage()
   await peer.goto(base, { waitUntil: 'domcontentloaded' })
-  const remoteHead = await peer.evaluate(async ({ boardId, elementId, customToken }) => {
+  await peer.evaluate(async (customToken) => {
     const { getFirebaseAuth } = await import('/src/lib/firebase.ts')
     const { signInOwnerWithToken } = await import('/tests/regression-fixture.ts')
     await signInOwnerWithToken(getFirebaseAuth(), customToken)
-    const { sceneService } = await import('/src/features/scenes/scene-service.ts')
-    const current = await sceneService.load(boardId)
+  }, customToken)
+  await page.setOfflineMode(true)
+  await page.waitForFunction(() => navigator.onLine === false)
+  const remoteHead = await peer.evaluate(async ({ boardId, elementId }) => {
+    const { readCommittedScene, commitSceneForRegression } = await import('/tests/regression-fixture.ts')
+    const current = await readCommittedScene(boardId)
     const target = current.scene.elements.find((element) => element.id === elementId)
     if (!target) throw new Error('Expected test element is missing from canonical scene.')
     const nextX = target.x + 256
@@ -129,9 +133,10 @@ try {
         ? { ...element, x: nextX, version: Number(element.version ?? 1) + 1, versionNonce: Number(element.versionNonce ?? 0) + 1 }
         : element,
     )
-    await sceneService.commit(boardId, { ...current.scene, elements }, { expectedGeneration: current.generation })
+    // Another device's save: a v2 head CAS commit (LWW by element version).
+    await commitSceneForRegression(boardId, { ...current.scene, elements })
     return { elementId, x: nextX }
-  }, { boardId: boards.first, elementId: shapeAfterUndo, customToken })
+  }, { boardId: boards.first, elementId: shapeAfterUndo })
   await page.setOfflineMode(false)
   await page.waitForFunction(
     ({ elementId, x }) => window.__excalidrawAPI.getSceneElements().some((element) => element.id === elementId && element.x === x),

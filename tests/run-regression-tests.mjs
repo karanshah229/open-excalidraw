@@ -1,23 +1,15 @@
 import { createRequire } from 'node:module'
 import { cp, readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { resolve, dirname } from 'node:path'
+import { resolve } from 'node:path'
 import { importFile, isWindows, killTree, linkDir, spawnTool } from './helpers/platform.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const all = [
-  'board-history-divergence-ui.test.mjs',
   'board-rail-ui.test.mjs',
-  'board-history-ui.test.mjs',
-  'board-history-sync-status-ui.test.mjs',
-  'board-history-rules.test.mjs',
-  'board-history-image-ui.test.mjs',
-  'chunked-scenes.test.mjs',
   'undo-session-lifecycle.test.mjs',
-  'scene-read-security.test.mjs',
-  'scene-generation-reset-e2e.test.mjs',
   'sharing-flow-audit.test.mjs',
   'export-retry.test.mjs',
   'presentation-access.test.mjs',
@@ -47,14 +39,12 @@ const all = [
 // --test=a.mjs or --test=a.mjs,b.mjs (comma list replaces the POSIX-only
 // E2E_REGRESSION_FILES='[...]' form in package.json; the env var still works).
 const filter = process.argv.find((arg) => arg.startsWith('--test='))?.slice(7)
-const legacyFunctions = process.argv.includes('--legacy-functions') || process.env.E2E_LEGACY_FUNCTIONS === 'true'
-const legacyFunctionsRef = '4cd058ecf6dff522d5c7ba8aa8698d470e27d20a'
-const files = process.env.E2E_REGRESSION_FILES ? JSON.parse(process.env.E2E_REGRESSION_FILES) : filter ? filter.split(',').filter(Boolean) : process.argv.includes('--history') ? all.filter((name) => name.startsWith('board-history-') && name !== 'board-history-legacy-ui.test.mjs') : process.argv.includes('--skip-history') ? all.filter((name) => !name.startsWith('board-history-')) : all.filter((name) => name !== 'board-history-legacy-ui.test.mjs')
-if (
-  !files.length ||
-  files.some((name) => !all.includes(name) && !['sharing-flow-audit.test.mjs', 'scene-backend.test.mjs'].includes(name))
-)
-  throw new Error('Unknown regression suite')
+const files = process.env.E2E_REGRESSION_FILES
+  ? JSON.parse(process.env.E2E_REGRESSION_FILES)
+  : filter
+    ? filter.split(',').filter(Boolean)
+    : all
+if (!files.length || files.some((name) => !all.includes(name))) throw new Error('Unknown regression suite')
 const run = (command, args, env = process.env) =>
   new Promise((resolveRun, reject) => {
     const child = spawnTool(command, args, { cwd: root, env, stdio: 'inherit' })
@@ -69,15 +59,7 @@ if (!process.argv.includes('--inside-emulators')) {
     await run('pnpm', ['--filter', '@agentic-whiteboard/mcp', 'build'])
     const functions = resolve(runtime, 'functions')
     await mkdir(functions)
-    if (legacyFunctions) {
-      console.log(`Legacy functions/rules snapshot: ${legacyFunctionsRef}`)
-      const paths = execFileSync('git', ['ls-tree', '-r', '--name-only', legacyFunctionsRef, 'functions/lib'], { cwd: root, encoding: 'utf8' }).trim().split('\n')
-      for (const path of paths) {
-        const destination = resolve(runtime, path)
-        await mkdir(dirname(destination), { recursive: true })
-        await writeFile(destination, execFileSync('git', ['show', `${legacyFunctionsRef}:${path}`], { cwd: root }))
-      }
-    } else await cp(resolve(root, 'functions/lib'), resolve(functions, 'lib'), { recursive: true })
+    await cp(resolve(root, 'functions/lib'), resolve(functions, 'lib'), { recursive: true })
     await cp(resolve(root, 'functions/package.json'), resolve(functions, 'package.json'))
     await linkDir(resolve(root, 'functions/node_modules'), resolve(functions, 'node_modules'))
     await writeFile(
@@ -86,15 +68,7 @@ if (!process.argv.includes('--inside-emulators')) {
     )
     const config = JSON.parse(await readFile(resolve(root, 'regression.firebase.json'), 'utf8'))
     config.functions.source = 'functions'
-    for (const service of ['firestore', 'database', 'storage']) {
-      if (legacyFunctions) {
-        const path = config[service].rules
-        const destination = resolve(runtime, path)
-        await mkdir(dirname(destination), { recursive: true })
-        await writeFile(destination, execFileSync('git', ['show', `${legacyFunctionsRef}:${path}`], { cwd: root }))
-        config[service].rules = destination
-      } else config[service].rules = resolve(root, config[service].rules)
-    }
+    for (const service of ['firestore', 'database', 'storage']) config[service].rules = resolve(root, config[service].rules)
     const configPath = resolve(runtime, 'firebase.json')
     await writeFile(configPath, JSON.stringify(config))
     await run(
@@ -109,8 +83,7 @@ if (!process.argv.includes('--inside-emulators')) {
         configPath,
         'node tests/run-regression-tests.mjs --inside-emulators',
       ],
-      { ...process.env, E2E_REGRESSION_FILES: JSON.stringify(files),
-        E2E_LEGACY_FUNCTIONS: String(legacyFunctions), E2E_DATABASE_RULES: config.database.rules },
+      { ...process.env, E2E_REGRESSION_FILES: JSON.stringify(files), E2E_DATABASE_RULES: config.database.rules },
     )
   } finally {
     await rm(runtime, { recursive: true, force: true })
@@ -150,18 +123,6 @@ if (!process.argv.includes('--inside-emulators')) {
   const server = await createServer({
     root: resolve(root, 'apps/whiteboard'),
     cacheDir: resolve(out, 'vite-cache'),
-    plugins:
-      files.length === 1 && files[0] === 'chunked-scenes.test.mjs'
-        ? [
-            {
-              name: 'chunk-scene-tracing',
-              transformIndexHtml: {
-                order: 'pre',
-                handler: (html) => html.replace('/src/main.tsx', '/tests/chunked-scenes-bootstrap.ts'),
-              },
-            },
-          ]
-        : [],
     server: { host: '127.0.0.1', port: 15190, strictPort: true, hmr: false },
   })
   const results = []
@@ -189,7 +150,7 @@ if (!process.argv.includes('--inside-emulators')) {
           // Kills the suite and its Chrome children (taskkill /T on Windows).
           // The test may have already exited when its timeout fires.
           killTree(child, 'SIGTERM')
-        }, name === 'board-history-divergence-ui.test.mjs' ? 1200000 : 300000)
+        }, name === 'board-behavior-contract.test.mjs' ? 600000 : 300000)
         child.on('error', (error) => {
           clearTimeout(timer)
           reject(error)

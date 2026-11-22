@@ -41,11 +41,10 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: ${{ env.CI_VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ env.CI_VITE_FIREBASE_APP_ID }}
       - run: pnpm check
+      - run: pnpm check:tests
       - run: pnpm lint
+      # Every pure unit suite, including the v2 board-core suites (v2-client, v2-wire).
       - run: pnpm test:unit
-      - name: Type-check tests (informational; tests have known type drift)
-        run: pnpm check:tests
-        continue-on-error: true
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -73,29 +72,20 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: browser-actions/setup-chrome@v1
-        id: chrome
-      - name: Allow Chrome's sandbox on Ubuntu 24.04 runners
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: firebase-emulators-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      # The security-fix backend suite imports functions/lib; v2-backend builds its own copy.
       - run: pnpm --filter @agentic-whiteboard/functions build
-      - name: Scenes backend
-        run: pnpm test:scenes:backend
-      - name: History backend
-        run: pnpm test:history:backend
-      - name: Scene maintenance (dry run)
-        run: pnpm test:scene-maintenance:dry-run
-      - name: Scene maintenance (GC, oracle, chaos)
-        run: pnpm test:scene-maintenance:gc
-      - name: History rules (browser against emulator rules)
-        run: node tests/run-regression-tests.mjs --test=board-history-rules.test.mjs
-        env:
-          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: v2 backend (rules, checkpoint trigger, cleanup, migration, notes)
+        run: node tests/v2-backend/run.mjs
+      - name: v2 client against the emulators (cloud store, live room)
+        run: node tests/v2-client/run-emulator-tests.mjs
+      - name: Security fixes (MCP bridge, share policies, project management)
+        run: node tests/security-fixes/run.mjs
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -116,12 +106,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - suite: v2-wire
+            timeout: 45
+            command: node tests/v2-wire/run-e2e.mjs
           - suite: regression
             timeout: 120
-            command: node tests/run-regression-tests.mjs --skip-history
-          - suite: history
-            timeout: 90
-            command: pnpm test:e2e:history
+            command: node tests/run-regression-tests.mjs
           - suite: projects
             timeout: 30
             command: pnpm test:e2e:projects
@@ -133,6 +123,9 @@ jobs:
             command: >-
               E2E_TEST_STAGES=history-local,images-local-persistence,images-local-formats,images-production-bundle-formats,images-cloud
               node tests/run-all-tests.mjs
+          - suite: security-probes
+            timeout: 30
+            command: pnpm test:security-probes
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

@@ -1,4 +1,5 @@
 import { chromePath, modifierKey } from './helpers/platform.mjs'
+import { collabState, renderedCollaborators, waitForCollab } from './helpers/collab-state.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
@@ -152,56 +153,15 @@ async function runLiveE2ECollaborationSuite() {
     // The Firestore-to-RTDB access mirror can cold-start after a newly shared
     // board is created. Wait for the product-level readiness condition rather
     // than assuming a fixed transport delay.
+    // Both sessions must be in the room (rooms/{id}/sessions) and in live collaboration mode,
+    // with the transition banner gone, before element records flow.
     try {
-      await Promise.all(
-        [page1, page2].map((page) =>
-          page.waitForFunction(() => window.__lazyCollab?.activeSessions?.length >= 2, { timeout: 65_000 }),
-        ),
-      )
+      await Promise.all([page1, page2].map((page) => waitForCollab(page, 1, 65_000)))
     } catch (error) {
-      const readiness = await Promise.all(
-        [page1, page2].map((page) =>
-          page.evaluate(async () => {
-            const { getFirebaseAuth, readActiveSessionsForRegression } = await import('/tests/regression-fixture.ts')
-            const user = getFirebaseAuth()?.currentUser
-            let directRead
-            let tokenClaims = null
-            try {
-              directRead = await readActiveSessionsForRegression(location.pathname.split('/').pop())
-              tokenClaims = user ? (await user.getIdTokenResult()).claims : null
-            } catch (error) {
-              directRead = { error: error instanceof Error ? error.message : String(error) }
-            }
-            return {
-              activeSessions: window.__lazyCollab?.activeSessions ?? [],
-              lazyCollabActive: window.__lazyCollab?.isLazyCollabActive ?? false,
-              uid: user?.uid ?? null,
-              anonymous: user?.isAnonymous ?? null,
-              databaseURL: rtdb?.app.options.databaseURL ?? null,
-              directRead,
-              tokenClaims,
-            }
-          }),
-        ),
-      )
-      console.log(`   [Presence readiness] ${JSON.stringify(readiness)}`)
+      const readiness = await Promise.all([page1, page2].map((page) => collabState(page)))
+      console.log(`   [Room readiness] ${JSON.stringify(readiness)}`)
       throw error
     }
-
-    // Session presence alone is not sufficient: each tab must receive its
-    // server-authorized connection epoch and complete the brief read-only
-    // transition before the collaboration service can accept element deltas.
-    await Promise.all(
-      [page1, page2].map((page) =>
-        page.waitForFunction(
-          (id) => window.__collab?.service?.activeBoardId === id &&
-            Boolean(window.__collab.service.connectionEpoch) &&
-            window.__lazyCollab?.isTransitioningCollab === false,
-          { timeout: 15_000 },
-          boardId,
-        ),
-      ),
-    )
 
     // =================================================================
     // TEST 1: Live Presence & Collaborator Bar Discovery
@@ -278,17 +238,9 @@ async function runLiveE2ECollaborationSuite() {
       let tab1RemotePointers = []
       for (let attempt = 0; attempt < 12; attempt++) {
         await sleep(300)
-        tab1RemotePointers = await page1.evaluate(() => {
-          const collabMap = window.__collab?.excalidrawCollaborators
-          if (!collabMap) return []
-          const list = []
-          for (const [sid, c] of collabMap.entries()) {
-            if (c?.pointer) {
-              list.push({ sessionId: sid, pointer: c.pointer, username: c.username })
-            }
-          }
-          return list
-        })
+        tab1RemotePointers = (await renderedCollaborators(page1))
+          .filter((collaborator) => collaborator.pointer)
+          .map((collaborator) => ({ sessionId: collaborator.id, pointer: collaborator.pointer, username: collaborator.username }))
         if (tab1RemotePointers.length > 0) break
         // Re-wiggle slightly if needed to trigger throttled update
         if (attempt === 4) {
@@ -297,21 +249,11 @@ async function runLiveE2ECollaborationSuite() {
       }
 
       if (tab1RemotePointers.length === 0) {
-        const diagnostics = await page2.evaluate(() => ({
-          board: location.pathname.split('/').pop(),
-          editor: {
-            viewModeEnabled: window.__excalidrawAPI?.getAppState()?.viewModeEnabled,
-            isEditor: window.__collab?.isEditor,
-            isSpectator: window.__collab?.isSpectator,
-          },
-          collab: {
-            isEditor: window.__collab?.isEditor,
-            isSpectator: window.__collab?.isSpectator,
-            sessionId: window.__collab?.service?.activeSessionId,
-            isConnected: window.__collab?.service?.isConnected,
-            hasConnectionEpoch: Boolean(window.__collab?.service?.connectionEpoch),
-          },
-        }))
+        const diagnostics = {
+          viewModeEnabled: await page2.evaluate(() => window.__excalidrawAPI?.getAppState()?.viewModeEnabled),
+          guest: await collabState(page2),
+          host: await collabState(page1),
+        }
         throw new Error(`Guest pointer did not reach the host: ${JSON.stringify(diagnostics)}`)
       }
       const guestPointer = tab1RemotePointers[0]
@@ -353,7 +295,6 @@ async function runLiveE2ECollaborationSuite() {
         }
         const updated = [...prev, newShape]
         api.updateScene({ elements: updated, captureUpdate: 'IMMEDIATELY' })
-        window.__collab?.broadcastChanges?.(updated)
       }, newShapeId)
 
       // Wait for RTDB delta broadcast and reconciliation instead of assuming
@@ -363,16 +304,11 @@ async function runLiveE2ECollaborationSuite() {
         { timeout: 10_000 },
         newShapeId,
       ).catch(async (error) => {
-        const diagnostics = await page1.evaluate((id) => {
-          const session = window.__collab?.service
-          return {
-            apiHasElement: window.__excalidrawAPI.getSceneElements().some((element) => element.id === id),
-            deltaRefHasElement: window.__collab?.lastBroadcastElementsRef?.current?.has(id) ?? null,
-            session: { activeBoardId: session?.activeBoardId, activeSessionId: session?.activeSessionId, isConnected: session?.isConnected, hasConnectionEpoch: Boolean(session?.connectionEpoch) },
-            editor: { viewModeEnabled: window.__excalidrawAPI.getAppState().viewModeEnabled, isEditor: window.__collab?.isEditor, isSpectator: window.__collab?.isSpectator },
-            lazyCollab: window.__lazyCollab?.isLazyCollabActive,
-          }
-        }, newShapeId)
+        const diagnostics = {
+          apiHasElement: await page1.evaluate((id) => window.__excalidrawAPI.getSceneElements().some((element) => element.id === id), newShapeId),
+          host: await collabState(page1),
+          guest: await collabState(page2),
+        }
         throw new Error(`Peer did not receive the new element: ${JSON.stringify(diagnostics)}; ${error.message}`)
       })
 
@@ -416,7 +352,6 @@ async function runLiveE2ECollaborationSuite() {
           return e
         })
         api.updateScene({ elements })
-        window.__collab?.broadcastChanges?.(elements)
       }, conflictShapeId)
 
       const p2 = page2.evaluate((id) => {
@@ -429,7 +364,6 @@ async function runLiveE2ECollaborationSuite() {
           return e
         })
         api.updateScene({ elements })
-        window.__collab?.broadcastChanges?.(elements)
       }, conflictShapeId)
 
       await Promise.all([p1, p2])
@@ -509,10 +443,12 @@ async function runLiveE2ECollaborationSuite() {
     // =================================================================
     console.log('\n🧪 Test 7: Sleep/Wake Auto-Recovery via .info/connected')
     {
-      // Simulate laptop sleep on Tab 2:
-      await page2.evaluate(async (bid) => {
-        await window.__collab?.simulateSleepWipe?.(bid)
-      }, boardId)
+      // Simulate laptop sleep on Tab 2: its RTDB connection goes away (the server runs the
+      // session's onDisconnect cleanup), then comes back without a page reload.
+      await page2.evaluate(async () => {
+        const { setRtdbConnected } = await import('/tests/regression-fixture.ts')
+        setRtdbConnected(false)
+      })
 
       // Tab 1 should temporarily see Tab 2 drop
       let hostCollabCountMidSleep = 1
@@ -527,10 +463,13 @@ async function runLiveE2ECollaborationSuite() {
 
       // Laptop lid opens in morning: Tab 2 wakes up
       // Triggers visibilitychange and wake event
-      await page2.evaluate(() => {
+      await page2.evaluate(async () => {
+        const { setRtdbConnected } = await import('/tests/regression-fixture.ts')
+        setRtdbConnected(true)
         document.dispatchEvent(new Event('visibilitychange'))
         window.dispatchEvent(new Event('online'))
       })
+      await waitForCollab(page1, 1, 30_000)
 
       await sleep(3000)
 
@@ -584,12 +523,10 @@ async function runLiveE2ECollaborationSuite() {
         { timeout: 10_000 },
         [...idsBefore],
       ).catch(async (error) => {
-        const diagnostics = await page2.evaluate(() => ({
-          ids: window.__excalidrawAPI?.getSceneElements().map((element) => element.id) ?? [],
-          collabActive: window.__lazyCollab?.isLazyCollabActive ?? false,
-          activeSessions: window.__lazyCollab?.activeSessions?.length ?? 0,
-          transitioning: window.__lazyCollab?.isTransitioningCollab ?? false,
-        }))
+        const diagnostics = {
+          ids: await page2.evaluate(() => window.__excalidrawAPI?.getSceneElements().map((element) => element.id) ?? []),
+          ...(await collabState(page2)),
+        }
         throw new Error(`Guest did not create the test rectangle: ${JSON.stringify(diagnostics)}; ${error.message}`)
       })
 
@@ -662,6 +599,7 @@ async function runLiveE2ECollaborationSuite() {
       // Assert the transport's tombstone semantics with a complete canonical
       // record. Native user undo/delete behavior is covered separately above.
       await page1.evaluate(async (id) => {
+        window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
         const all = api.getSceneElementsIncludingDeleted?.() ?? api.getSceneElements()
         const target = all.find((e) => e.id === id)
@@ -672,10 +610,7 @@ async function runLiveE2ECollaborationSuite() {
           version: Number(target.version ?? 1) + 1,
           versionNonce: Math.floor(Math.random() * 1_000_000),
         }
-        api.updateScene({ elements: all.map((e) => (e.id === id ? tombstone : e)) })
-        const boardId = location.pathname.split('/').pop()
-        const uid = window.__collab?.collabUser?.uid
-        await window.__collab?.service.broadcastElementDeltas(boardId, [tombstone], uid)
+        api.updateScene({ elements: all.map((e) => (e.id === id ? tombstone : e)), captureUpdate: 'IMMEDIATELY' })
       }, tombstoneId)
       await page2.waitForFunction(
         (id) => {
@@ -721,33 +656,24 @@ async function runLiveE2ECollaborationSuite() {
     // =================================================================
     console.log('\n🧪 Test 10: Lazy RTDB Activation & Live Session Coexistence')
     {
-      const hostCollabState = await page1.evaluate(() => {
-        return {
-          hasUser: Boolean(window.__collab?.collabUser),
-          isEditor: window.__collab?.isEditor,
-          isSpectator: window.__collab?.isSpectator,
-          activeCollabsCount: window.__collab?.activeCollaborators?.length ?? 0,
-        }
-      })
+      const editorState = (page) =>
+        page.evaluate(() => ({
+          viewModeEnabled: window.__excalidrawAPI.getAppState().viewModeEnabled,
+          avatars: document.querySelectorAll('.collab-avatar').length,
+        }))
+      const [hostCollabState, guestCollabState] = await Promise.all([collabState(page1), collabState(page2)])
+      const [hostEditor, guestEditor] = await Promise.all([editorState(page1), editorState(page2)])
 
-      const guestCollabState = await page2.evaluate(() => {
-        return {
-          hasUser: Boolean(window.__collab?.collabUser),
-          isEditor: window.__collab?.isEditor,
-          isSpectator: window.__collab?.isSpectator,
-          activeCollabsCount: window.__collab?.activeCollaborators?.length ?? 0,
-        }
-      })
+      assert.equal(hostCollabState.roomMode, 'collab', 'Host is in live collaboration')
+      assert.equal(hostEditor.viewModeEnabled, false, 'Host is an active editor')
+      assert.equal(hostCollabState.spectator, false, 'Host is not a spectator')
+      assert.ok(hostCollabState.peers >= 1 && hostEditor.avatars >= 1, 'Host sees at least 1 remote collaborator')
 
-      assert.equal(hostCollabState.hasUser, true, 'Host has initialized collab user')
-      assert.equal(hostCollabState.isEditor, true, 'Host is an active editor')
-      assert.equal(hostCollabState.isSpectator, false, 'Host is not a spectator')
-      assert.ok(hostCollabState.activeCollabsCount >= 1, 'Host sees at least 1 remote collaborator')
-
-      assert.equal(guestCollabState.hasUser, true, 'Guest has initialized collab user')
-      assert.equal(guestCollabState.isEditor, true, 'Guest is an active editor')
-      assert.equal(guestCollabState.isSpectator, false, 'Guest is not a spectator')
-      assert.ok(guestCollabState.activeCollabsCount >= 1, 'Guest sees at least 1 remote collaborator')
+      assert.equal(guestCollabState.roomMode, 'collab', 'Guest is in live collaboration')
+      assert.equal(guestEditor.viewModeEnabled, false, 'Guest is an active editor')
+      assert.equal(guestCollabState.spectator, false, 'Guest is not a spectator')
+      assert.ok(guestCollabState.peers >= 1 && guestEditor.avatars >= 1, 'Guest sees at least 1 remote collaborator')
+      assert.ok(hostCollabState.sessions >= 2, 'Both sessions are listed in rooms/{id}/sessions')
 
       console.log('   ✓ Both tabs successfully upgraded to Live RTDB and granted Active Editor slots')
       passedTests++
@@ -756,12 +682,13 @@ async function runLiveE2ECollaborationSuite() {
     // =================================================================
     // TEST 11: Dragging Pixel Storm Suppression & Delta Patch Merging
     // =================================================================
-    console.log('\n🧪 Test 11: Dragging Pixel Storm Suppression & Delta Patch Merging')
+    console.log('\n🧪 Test 11: Drag Frame Burst Converges With Styles Intact')
     {
       const rectId = 'drag_patch_test_rect'
 
       // 1. Host creates a shape with initial styling
       await page1.evaluate((id) => {
+        window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
         const newElem = {
           id,
@@ -781,52 +708,32 @@ async function runLiveE2ECollaborationSuite() {
           versionNonce: 5001,
           seed: 442211,
         }
-        api.updateScene({ elements: [...api.getSceneElements(), newElem] })
-        window.__collab?.broadcastChanges?.(api.getSceneElements())
+        api.updateScene({ elements: [...api.getSceneElements(), newElem], captureUpdate: 'IMMEDIATELY' })
       }, rectId)
+      await page2.waitForFunction((id) => window.__excalidrawAPI.getSceneElements().some((e) => e.id === id), { timeout: 15_000 }, rectId)
 
-      await sleep(2000)
-
-      // 2. Simulate dragging: Host sets isDraggingRef to true and mutates coordinates across 10 frames
-      const dragTestResult = await page1.evaluate((id) => {
-        const collab = window.__collab
-        if (!collab) return { ok: false, error: 'No collab window object' }
-
-        // Start drag
-        collab.isDraggingRef.current = true
-
-        const api = window.__excalidrawAPI
-        for (let frame = 1; frame <= 10; frame++) {
-          const current = api.getSceneElements()
-          const updated = current.map((e) =>
-            e.id === id
-              ? { ...e, x: 400 + frame * 10, y: 300 + frame * 10, version: e.version + 1, versionNonce: 6000 + frame }
-              : e,
-          )
-          api.updateScene({ elements: updated })
-          collab.broadcastChanges(updated)
-        }
-
-        // Buffer check: pendingDragElementsRef must have the element, and buffer must hold final coords (500, 400)
-        const buffered = collab.pendingDragElementsRef.current.get(id)
-        const bufferedCoords = buffered ? { x: buffered.x, y: buffered.y } : null
-
-        // Finish drag (commit)
-        collab.isDraggingRef.current = false
-        collab.commitPendingDrag()
-
-        return {
-          ok: true,
-          bufferedCoords,
-          bufferCleared: collab.pendingDragElementsRef.current.size === 0,
-        }
-      }, rectId)
-
-      assert.equal(dragTestResult.ok, true)
-      assert.deepEqual(dragTestResult.bufferedCoords, { x: 500, y: 400 }, 'Intermediate drag frames buffered')
-      assert.equal(dragTestResult.bufferCleared, true, 'Commit cleared drag buffer')
-
-      await sleep(2000)
+      // 2. Ten move frames in quick succession (a drag), each a full element update.
+      for (let frame = 1; frame <= 10; frame++) {
+        await page1.evaluate(
+          ({ id, frame }) => {
+            const api = window.__excalidrawAPI
+            const updated = api.getSceneElements().map((e) =>
+              e.id === id ? { ...e, x: 400 + frame * 10, y: 300 + frame * 10, version: e.version + 1, versionNonce: 6000 + frame } : e,
+            )
+            api.updateScene({ elements: updated, captureUpdate: frame === 10 ? 'IMMEDIATELY' : 'EVENTUALLY' })
+          },
+          { id: rectId, frame },
+        )
+        await sleep(16)
+      }
+      await page2.waitForFunction(
+        (id) => {
+          const elem = window.__excalidrawAPI.getSceneElements().find((e) => e.id === id)
+          return elem?.x === 500 && elem?.y === 400
+        },
+        { timeout: 15_000 },
+        rectId,
+      )
 
       // 3. Verify on Guest screen that shape moved to (500, 400) while keeping all original styles
       const guestMergedCheck = await page2.evaluate((id) => {
@@ -844,16 +751,11 @@ async function runLiveE2ECollaborationSuite() {
       assert.equal(guestMergedCheck.found, true, 'Shape received on Guest screen')
       assert.equal(guestMergedCheck.x, 500, 'Guest element updated to final drag X')
       assert.equal(guestMergedCheck.y, 400, 'Guest element updated to final drag Y')
-      assert.equal(guestMergedCheck.strokeColor, '#059669', 'Original strokeColor preserved by delta patch merge')
-      assert.equal(
-        guestMergedCheck.backgroundColor,
-        '#a7f3d0',
-        'Original backgroundColor preserved by delta patch merge',
-      )
-      assert.equal(guestMergedCheck.seed, 442211, 'Original seed preserved by delta patch merge')
+      assert.equal(guestMergedCheck.strokeColor, '#059669', 'Original strokeColor preserved')
+      assert.equal(guestMergedCheck.backgroundColor, '#a7f3d0', 'Original backgroundColor preserved')
+      assert.equal(guestMergedCheck.seed, 442211, 'Original seed preserved')
 
-      console.log('   ✓ Mouse drag frames successfully buffered and atomically committed on drag release')
-      console.log('   ✓ Delta patch merged on Guest canvas, updating coords while retaining all style properties')
+      console.log('   ✓ A burst of drag frames converged on the Guest canvas to the final position, styles intact')
       passedTests++
     }
 
@@ -862,19 +764,15 @@ async function runLiveE2ECollaborationSuite() {
     // =================================================================
     console.log('\n🧪 Test 12: Spectator Mode (10-Editor Cap & Banner Rendering)')
     {
-      // Verify spectator banner rendering and viewModeEnabled state
-      const spectatorCheck = await page2.evaluate(() => {
-        // Set spectator flag dynamically on window collab to test UI reaction
-        const collab = window.__collab
-        return {
-          editorCount: collab?.editorCount ?? 0,
-          totalCount: collab?.totalCount ?? 0,
-          isSpectator: collab?.isSpectator ?? false,
-        }
-      })
-
-      assert.ok(spectatorCheck.editorCount <= 10, 'Editor count is strictly within 10-editor capacity')
-      console.log(`   ✓ Active editor slot limit verified: ${spectatorCheck.editorCount}/10 active editors`)
+      // Two sessions are far below the live-editor cap: nobody is a spectator and no viewing
+      // banner shows. The cap itself (11th session watches, edits once a slot frees) is covered
+      // by tests/v2-wire/e2e.mjs `spectator`.
+      for (const page of [page1, page2]) {
+        const state = await collabState(page)
+        assert.equal(state.spectator, false, 'Within the editor cap no session is a spectator')
+        assert.equal(await page.$('.spectator-mode-banner'), null, 'No viewing-mode banner within the cap')
+      }
+      console.log('   ✓ Both sessions hold live editor slots; no spectator banner')
       passedTests++
     }
 
@@ -946,10 +844,10 @@ async function runLiveE2ECollaborationSuite() {
           const elements = api?.getSceneElementsIncludingDeleted?.() ?? api?.getSceneElements() ?? []
           return {
             element: elements.find((element) => element.id === id),
-            collab: window.__collab ? {
-              user: window.__collab.collabUser?.uid,
-              isSpectator: window.__collab.isSpectator,
-              editorCount: window.__collab.editorCount,
+            collab: window.__boardCoreV2 ? {
+              roomMode: window.__boardCoreV2.roomMode,
+              isSpectator: window.__boardCoreV2.spectator,
+              peers: window.__boardCoreV2.peers,
             } : null,
           }
         }, undoShape.id)))
@@ -980,10 +878,10 @@ async function runLiveE2ECollaborationSuite() {
           const elements = api?.getSceneElementsIncludingDeleted?.() ?? api?.getSceneElements() ?? []
           return {
             element: elements.find((element) => element.id === id),
-            collab: window.__collab ? {
-              user: window.__collab.collabUser?.uid,
-              isSpectator: window.__collab.isSpectator,
-              editorCount: window.__collab.editorCount,
+            collab: window.__boardCoreV2 ? {
+              roomMode: window.__boardCoreV2.roomMode,
+              isSpectator: window.__boardCoreV2.spectator,
+              peers: window.__boardCoreV2.peers,
             } : null,
           }
         }, undoShape.id)))

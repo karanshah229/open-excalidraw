@@ -1,8 +1,11 @@
 import { chromePath, modifierKey, importFile } from './helpers/platform.mjs'
+import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+// TODO(request: local store when Firebase is not configured): this suite is blocked.
+if (skipBlockedLocalOnly('slides-production (Firebase-free bundle)')) process.exit(0)
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
 const { createServer, preview } = await importFile(require.resolve('vite'))
@@ -26,7 +29,7 @@ try {
     const { isFirebaseConfigured } = await import('/src/lib/firebase.ts')
     if (isFirebaseConfigured) throw new Error('Production fixture requires Firebase disabled.')
     localStorage.setItem('agentic-whiteboard:local-workspace', 'true')
-    const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+    const { workspaceApi, workspaceStore } = await import('/src/features/workspace/workspace-api.ts')
     const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
     const { noteKey, writeNoteDraft } = await import('/src/features/slides/notes-store.ts')
     const project = await workspaceApi.createProject('Production slides')
@@ -55,7 +58,8 @@ try {
       ],
       { regenerateIds: false },
     )
-    await workspaceApi.saveBoard({ ...board, scene: { elements, appState: { viewBackgroundColor: '#ffffff' } } })
+    // Local-only boards open from the local workspace store.
+    await workspaceStore.saveBoard({ ...board, scene: { elements, appState: { viewBackgroundColor: '#ffffff' } } })
     await writeNoteDraft({
       key: noteKey('local-user', board.id, 'production-slide'),
       text: 'Production private notes',

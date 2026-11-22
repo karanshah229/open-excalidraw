@@ -80,17 +80,13 @@ if (imageCloud) {
   if (!(await run('build', 'pnpm', ['build'], buildEnv))) process.exit(1)
   await run('typecheck', 'pnpm', ['check'])
   await run('lint', 'pnpm', ['lint'])
-  const tsx = 'packages/mcp/node_modules/tsx/dist/cli.mjs'
-  await run('collaboration-load', process.execPath, [tsx, 'tests/collab-load-simulation.test.ts'])
-  await run('slides-model', process.execPath, [tsx, 'tests/slides-model.test.ts'])
-  await run('history-model', process.execPath, [tsx, 'tests/board-history-model.test.ts'])
+  // Every pure unit suite, including the v2 board-core suites (tests/run-unit-tests.mjs).
+  await run('unit', process.execPath, ['tests/run-unit-tests.mjs'])
   await run('history-local', process.execPath, ['tests/board-history-local.test.mjs'])
   await run('slides-browser', process.execPath, ['tests/run-slides-tests.mjs'])
   // This fixture asserts a Firebase-free local production build. Build it in
   // e2e mode here instead of reusing the configured production bundle above.
   await run('slides-production', 'pnpm', ['test:slides:prod'])
-  await run('mcp-tools', process.execPath, [tsx, 'tests/mcp-tools-suite.test.ts'])
-  await run('image-access-policy', process.execPath, ['tests/image-access-policy.test.mjs'])
 
   // Firebase's .env.local overrides demo parameters. Use an isolated compiled
   // Functions source so a developer's live settings cannot change test policy.
@@ -140,6 +136,15 @@ if (imageCloud) {
     await rm(runtime, { recursive: true, force: true })
   }
   await run('older-browser-regression', process.execPath, ['tests/run-regression-tests.mjs'])
+  // v2 board core: backend (rules, trigger, migration; ports 9500-9599), the security-fix
+  // suites (9400-9499), the editor E2E (9900-9999 + Vite 5190), the editor smoke test
+  // (9700-9799 + Vite 9780) and the security probes (14400-19199 + Vite 15173/15174).
+  await run('v2-backend', process.execPath, ['tests/v2-backend/run.mjs'])
+  await run('v2-client-emulators', process.execPath, ['tests/v2-client/run-emulator-tests.mjs'])
+  await run('security-fixes', process.execPath, ['tests/security-fixes/run.mjs'])
+  await run('v2-wire-e2e', process.execPath, ['tests/v2-wire/run-e2e.mjs'])
+  await run('editor-smoke', process.execPath, ['tests/editor/run-smoke.mjs'])
+  await run('security-probes', process.execPath, ['tests/run-security-probes.mjs'])
 }
 const failures = results.filter((result) => result.exitCode !== 0)
 console.log(`\n${results.length - failures.length}/${results.length} test stages passed.`)

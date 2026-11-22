@@ -55,7 +55,7 @@ async function runUserSTRVerification() {
 
       // Create a project & board in local workspace
       const proj = await workspaceApi.createProject('My Workspace')
-      await workspaceApi.saveBoard({
+      await (await import('/tests/regression-fixture.ts')).seedBoard({
         id,
         projectId: proj.id,
         name: 'Architecture Diagram',
@@ -111,7 +111,11 @@ async function runUserSTRVerification() {
     await page1.click('.header-share-btn')
     await page1.waitForSelector('[role="dialog"]', { timeout: 5000 })
 
-    await page1.click('[aria-label="General access setting"]')
+    for (let attempt = 0; ; attempt++) {
+      await page1.click('[aria-label="General access setting"]')
+      if (await page1.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
+      if (attempt >= 4) throw new Error('The general access menu did not open')
+    }
     await page1.click('.google-share-dropdown-item:last-child')
     await page1.waitForFunction(() => !document.querySelector('.google-share-done-btn').disabled)
     await page1.click('[aria-label="General access role"]')
@@ -189,7 +193,6 @@ async function runUserSTRVerification() {
       window.__setUserInteracted?.()
       const api = window.__excalidrawAPI
       const prev = api.getSceneElements()
-      const uid = window.__collab?.collabUser?.uid || 'guest_uid'
       const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
 
       const [converted] = convertToExcalidrawElements(
@@ -214,16 +217,8 @@ async function runUserSTRVerification() {
         ],
         { regenerateIds: false },
       )
-      const newElem = { ...converted, lastModifiedBy: uid }
-
-      const updated = [...prev, newElem]
-      api.updateScene({ elements: updated })
-      const { service, collabUser } = window.__collab ?? {}
-      const boardId = location.pathname.split('/').pop()
-      const written = service && collabUser?.uid && boardId
-        ? await service.broadcastElementDeltas(boardId, [newElem], collabUser.uid)
-        : false
-      if (!written) throw new Error('Guest RTDB element write was not accepted')
+      // A user edit: the v2 session writes the element record to rooms/{id}/elements.
+      api.updateScene({ elements: [...prev, converted], captureUpdate: 'IMMEDIATELY' })
     }, guestShapeId)
 
     // Wait on the live scene condition rather than assuming RTDB delivery
@@ -263,14 +258,8 @@ async function runUserSTRVerification() {
       const updated = prev.map((e) =>
         e.id.startsWith('guest_shape_') ? { ...e, strokeColor: '#10b981', version: e.version + 1, versionNonce: 888 } : e,
       )
-      api.updateScene({ elements: updated })
-      const changed = updated.find((element) => element.id.startsWith('guest_shape_'))
-      const { service, collabUser } = window.__collab ?? {}
-      const boardId = location.pathname.split('/').pop()
-      const written = service && collabUser?.uid && boardId && changed
-        ? await service.broadcastElementDeltas(boardId, [changed], collabUser.uid)
-        : false
-      if (!written) throw new Error(`Owner RTDB element write was not accepted: ${JSON.stringify({ boardId, user: collabUser?.uid, transport: window.__collab?.debugTransport, isEditor: window.__collab?.isEditor, changed })}`)
+      if (!updated.some((element) => element.id.startsWith('guest_shape_'))) throw new Error('The guest shape is missing on the host')
+      api.updateScene({ elements: updated, captureUpdate: 'IMMEDIATELY' })
     })
 
     await page2.waitForFunction(
