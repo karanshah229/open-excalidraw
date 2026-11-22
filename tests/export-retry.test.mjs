@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import puppeteer from 'puppeteer-core'
@@ -9,7 +10,7 @@ const adminApp = initializeApp({ projectId: 'demo-regression', storageBucket: 'd
 
 if (process.env.GCLOUD_PROJECT !== 'demo-regression') throw new Error('Requires isolated regression emulators')
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 try {

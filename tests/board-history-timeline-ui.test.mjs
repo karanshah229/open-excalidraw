@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 /** Complete eligible timeline oracle, real editor actions, pagination, previews and restore lineage. */
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -14,7 +15,7 @@ const { loadSceneManifest, loadSceneRevision } = await import('../functions/lib/
 const { loadNoteSnapshot } = await import('../functions/lib/board-history-notes.js')
 const { canonicalStringify } = await import('../functions/lib/scene-codec.js')
 const { eligibleVersion, versionExpired } = await import('../functions/lib/board-history-model.js')
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const context = await browser.createBrowserContext(), page = await context.newPage()
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190', artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'
 const calls = [], responses = [], errors = [], checks = [], report = { captures: [], previews: [], timelines: [], bulkRenameCount: 55 }

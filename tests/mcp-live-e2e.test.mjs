@@ -1,10 +1,11 @@
+import { chromePath } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { Client } from '../packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
 import { StdioClientTransport } from '../packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js'
 
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 const BRIDGE_PORT = Number(new URL(process.env.VITE_MCP_BRIDGE_URL || 'ws://127.0.0.1:8787').port)
 

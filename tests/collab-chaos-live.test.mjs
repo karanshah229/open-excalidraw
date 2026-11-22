@@ -1,9 +1,10 @@
+import { chromePath } from './helpers/platform.mjs'
 import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 if (process.env.GCLOUD_PROJECT !== 'demo-regression' || !process.env.FIREBASE_AUTH_EMULATOR_HOST)
   throw new Error('Live collaboration chaos tests require isolated demo-regression emulators')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

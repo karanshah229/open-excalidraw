@@ -1,0 +1,178 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Inert values so `vite build` (production mode) can start without the
+  # git-ignored apps/whiteboard/.env.development. Nothing connects to them.
+  CI_VITE_FIREBASE_API_KEY: ci-placeholder
+  CI_VITE_FIREBASE_AUTH_DOMAIN: demo-ci.firebaseapp.com
+  CI_VITE_FIREBASE_PROJECT_ID: demo-ci
+  CI_VITE_FIREBASE_APP_ID: ci-placeholder
+
+jobs:
+  static-and-unit:
+    name: Build, check, lint, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ env.CI_VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ env.CI_VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ env.CI_VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ env.CI_VITE_FIREBASE_APP_ID }}
+      - run: pnpm check
+      - run: pnpm lint
+      - run: pnpm test:unit
+      - name: Type-check tests (informational; tests have known type drift)
+        run: pnpm check:tests
+        continue-on-error: true
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-static-and-unit
+          path: |
+            .system_generated/**
+            !.system_generated/**/node_modules/**
+            !.system_generated/**/vite-cache/**
+          if-no-files-found: ignore
+
+  emulator-backend:
+    name: Emulator backend suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # firebase-tools 15 refuses to start emulators on Java < 21.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+      - name: Allow Chrome's sandbox on Ubuntu 24.04 runners
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: firebase-emulators-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @agentic-whiteboard/functions build
+      - name: Scenes backend
+        run: pnpm test:scenes:backend
+      - name: History backend
+        run: pnpm test:history:backend
+      - name: Scene maintenance (dry run)
+        run: pnpm test:scene-maintenance:dry-run
+      - name: Scene maintenance (GC, oracle, chaos)
+        run: pnpm test:scene-maintenance:gc
+      - name: History rules (browser against emulator rules)
+        run: node tests/run-regression-tests.mjs --test=board-history-rules.test.mjs
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-emulator-backend
+          path: |
+            .system_generated/**
+            *-debug.log
+            !.system_generated/**/node_modules/**
+            !.system_generated/**/vite-cache/**
+          if-no-files-found: ignore
+
+  browser-e2e:
+    name: Browser E2E (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: regression
+            timeout: 120
+            command: node tests/run-regression-tests.mjs --skip-history
+          - suite: history
+            timeout: 90
+            command: pnpm test:e2e:history
+          - suite: projects
+            timeout: 30
+            command: pnpm test:e2e:projects
+          - suite: slides
+            timeout: 30
+            command: pnpm test:slides && pnpm test:slides:prod
+          - suite: local-and-images
+            timeout: 45
+            command: >-
+              E2E_TEST_STAGES=history-local,images-local-persistence,images-local-formats,images-production-bundle-formats,images-cloud
+              node tests/run-all-tests.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+      - name: Allow Chrome's sandbox on Ubuntu 24.04 runners
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: firebase-emulators-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ env.CI_VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ env.CI_VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ env.CI_VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ env.CI_VITE_FIREBASE_APP_ID }}
+      - name: Run ${{ matrix.suite }}
+        run: ${{ matrix.command }}
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-e2e-${{ matrix.suite }}
+          path: |
+            .system_generated/**
+            *-debug.log
+            !.system_generated/**/node_modules/**
+            !.system_generated/**/vite-cache/**
+          if-no-files-found: ignore

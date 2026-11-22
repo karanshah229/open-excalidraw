@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +55,7 @@ for (const role of ['owner', 'editor', 'viewer', 'outsider']) {
   })
   identities[role] = user
 }
-const { createServer } = await import(webRequire.resolve('vite'))
+const { createServer } = await importFile(webRequire.resolve('vite'))
 const server = await createServer({
   root: fileURLToPath(new URL('../apps/whiteboard', import.meta.url)),
   // Keep emulator dependency prebundles separate from the real dev preview.
@@ -72,7 +73,7 @@ const server = await createServer({
 })
 await server.listen()
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const base = 'http://127.0.0.1:15186',

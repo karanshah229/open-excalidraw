@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -15,7 +16,7 @@ const transport = new StdioClientTransport({
 })
 const client = new Client({ name: 'slides-e2e', version: '1' }, { capabilities: {} })
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const owner = await browser.newPage()
@@ -98,16 +99,16 @@ try {
     {},
     a,
   )
-  await owner.keyboard.down('Meta')
+  await owner.keyboard.down(modifierKey())
   await owner.keyboard.press('z')
-  await owner.keyboard.up('Meta')
+  await owner.keyboard.up(modifierKey())
   await owner.waitForFunction(() => window.__excalidrawAPI.getSceneElements().length === 1)
   assert.equal((await call('get_slides')).slides.length, 0, 'Slide creation is one undo step')
-  await owner.keyboard.down('Meta')
+  await owner.keyboard.down(modifierKey())
   await owner.keyboard.down('Shift')
   await owner.keyboard.press('z')
   await owner.keyboard.up('Shift')
-  await owner.keyboard.up('Meta')
+  await owner.keyboard.up(modifierKey())
   await owner.waitForFunction((id) => window.__excalidrawAPI.getSceneElements().some((e) => e.id === id), {}, a)
   assert(
     (await raw('create_slide', { bounds: { x: 500, y: 100, width: 300, height: 200 }, expectedRevision: revision }))

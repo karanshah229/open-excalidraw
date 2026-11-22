@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -5,7 +6,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const ARTIFACT_DIR = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression-screenshots'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 const require = createRequire(new URL('../functions/package.json', import.meta.url))
 const { initializeApp } = require('firebase-admin/app')
@@ -457,9 +458,9 @@ async function runVisualE2ESuite() {
       console.log(`   ✓ Captured Coexisting Shapes: ${file6a}`)
 
       // 3. Guest uses Excalidraw's native collaborative undo shortcut.
-      await page2.keyboard.down('Meta')
+      await page2.keyboard.down(modifierKey())
       await page2.keyboard.press('KeyZ')
-      await page2.keyboard.up('Meta')
+      await page2.keyboard.up(modifierKey())
 
       await sleep(2500)
 

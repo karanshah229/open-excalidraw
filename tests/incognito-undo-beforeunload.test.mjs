@@ -1,9 +1,10 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert'
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const within = (promise, label, timeoutMs = 15_000) =>
   Promise.race([
@@ -150,9 +151,9 @@ async function runTest() {
     // Step 4: Revert all changes in Incognito Window using Cmd+Z
     // -------------------------------------------------------------
     console.log('\n▶ Step 4: Reverting all changes in Incognito Window using Cmd+Z...')
-    await page2.keyboard.down('Meta')
+    await page2.keyboard.down(modifierKey())
     await page2.keyboard.press('KeyZ')
-    await page2.keyboard.up('Meta')
+    await page2.keyboard.up(modifierKey())
     await page2.waitForFunction(
       () => window.__excalidrawAPI.getSceneElements().filter((element) => !element.isDeleted).length === 0,
       { timeout: 10000 },

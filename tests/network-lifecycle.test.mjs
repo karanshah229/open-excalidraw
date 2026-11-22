@@ -1,7 +1,8 @@
+import { chromePath } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 
 async function sleep(ms) {

@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 /** ADR 006 browser integration. Only the isolated regression emulators are allowed. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -17,7 +18,7 @@ const rtdb = getDatabase()
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
 const artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const calls = [],

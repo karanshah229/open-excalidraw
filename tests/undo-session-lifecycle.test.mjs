@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { createRequire } from 'node:module'
@@ -7,7 +8,7 @@ if (process.env.GCLOUD_PROJECT !== 'demo-regression' || !process.env.FIRESTORE_E
 
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const require = createRequire(new URL('../functions/package.json', import.meta.url))
@@ -68,9 +69,9 @@ try {
   }
 
   const firstShape = await draw()
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('z')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await page.waitForFunction((id) => !window.__excalidrawAPI.getSceneElements().some((element) => element.id === id && !element.isDeleted), {}, firstShape)
   const shapeAfterUndo = await draw()
   console.log('Verified undo within the active board session')
@@ -85,9 +86,9 @@ try {
     {},
     shapeAfterUndo,
   )
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('z')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await new Promise((resolve) => setTimeout(resolve, 300))
   assert(
     await page.evaluate((id) => window.__excalidrawAPI.getSceneElements().some((element) => element.id === id && !element.isDeleted), shapeAfterUndo),
@@ -96,9 +97,9 @@ try {
   const shapeBeforeDisconnect = await draw()
   await page.evaluate(() => window.dispatchEvent(new Event('offline')))
   await new Promise((resolve) => setTimeout(resolve, 250))
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('z')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await new Promise((resolve) => setTimeout(resolve, 250))
   assert(
     await page.evaluate((id) => window.__excalidrawAPI.getSceneElements().some((element) => element.id === id && !element.isDeleted), shapeBeforeDisconnect),

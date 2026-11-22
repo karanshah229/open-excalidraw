@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 /** Browser contract test for pinned callable scene reads and legacy Firestore denial. */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -12,7 +13,7 @@ const { getFirestore } = require('firebase-admin/firestore')
 const adminApp = initializeApp({ projectId: 'demo-regression' }, 'scene-read-security')
 const db = getFirestore(adminApp)
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'

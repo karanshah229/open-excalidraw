@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { createRequire } from 'node:module'
@@ -8,7 +9,7 @@ const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore } = require('firebase-admin/firestore')
 const app = initializeApp({ projectId: 'demo-regression' }), db = getFirestore(app)
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const page = await browser.newPage(), calls = [], errors = []
 page.setDefaultTimeout(60000)
 await page.setViewport({ width: 1440, height: 900 })

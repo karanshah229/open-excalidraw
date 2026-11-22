@@ -1,7 +1,8 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 
 async function sleep(ms) {
@@ -184,9 +185,9 @@ async function runTest() {
     // Step 4: Go to normal tab and undo deleting all elements - Cmd+Z
     console.log('\n▶ Step 4: In normal tab (Tab 1), press Undo (Cmd+Z)...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.press('KeyZ')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(3000)
 
     const p1AfterUndo = await page1.evaluate(() => {

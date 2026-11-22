@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { createRequire } from 'node:module'
@@ -14,7 +15,7 @@ const { loadNoteSnapshot } = await import('../functions/lib/board-history-notes.
 const { restoreVersion } = await import('../functions/lib/board-history.js')
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
 const artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const page = await browser.newPage()
 page.setDefaultTimeout(60000)
 const calls = [], errors = [], captureEvidence = [], firestoreCommits = []

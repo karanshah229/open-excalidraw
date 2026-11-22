@@ -1,16 +1,17 @@
+import { chromePath, modifierKey, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer, preview } = await import(require.resolve('vite'))
+const { createServer, preview } = await importFile(require.resolve('vite'))
 const root = fileURLToPath(new URL('../apps/whiteboard', import.meta.url)),
   port = 5198
 let server = await createServer({ root, mode: 'e2e', server: { host: '127.0.0.1', port, strictPort: true } })
 await server.listen()
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
   defaultViewport: null,
 })
@@ -100,11 +101,11 @@ try {
     await page.click(`[data-testid="toolbar-${name}"]`)
   }
   async function undoConversion(redo = false) {
-    await page.keyboard.down('Meta')
+    await page.keyboard.down(modifierKey())
     if (redo) await page.keyboard.down('Shift')
     await page.keyboard.press('z')
     if (redo) await page.keyboard.up('Shift')
-    await page.keyboard.up('Meta')
+    await page.keyboard.up(modifierKey())
   }
   await selectComponent('frame')
   await page.mouse.move(800, 280)

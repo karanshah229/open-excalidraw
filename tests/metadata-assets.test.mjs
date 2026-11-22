@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -7,7 +8,7 @@ import puppeteer from 'puppeteer-core'
 const appRoot = fileURLToPath(new URL('../apps/whiteboard/', import.meta.url))
 const output = fileURLToPath(new URL('../.system_generated/metadata-e2e/', import.meta.url))
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { preview } = await import(require.resolve('vite'))
+const { preview } = await importFile(require.resolve('vite'))
 const server = process.env.E2E_BASE_URL
   ? null
   : await preview({
@@ -20,7 +21,7 @@ const network = []
 try {
   const baseUrl = new URL(process.env.E2E_BASE_URL || server.resolvedUrls.local[0]).href
   browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath(),
     headless: true,
   })
   const page = await browser.newPage()

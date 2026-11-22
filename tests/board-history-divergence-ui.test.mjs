@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 /** Real editors diverge offline; independent network/Firebase/chunk/canvas/history oracles. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -18,7 +19,7 @@ const base = process.env.E2E_BASE_URL || (live ? 'http://localhost:5173' : 'http
 if (live && !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) throw new Error('Live test uses a local development frontend with deployed Firebase')
 await mkdir(artifacts, { recursive: true })
 const fixtureModule = live ? '/tests/dev-history-fixture.ts' : '/tests/history-fixture.ts'
-const browser = live ? await puppeteer.connect({ browserWSEndpoint: JSON.parse(await readFile('.system_generated/live-history-browser.json', 'utf8')).endpoint }) : await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = live ? await puppeteer.connect({ browserWSEndpoint: JSON.parse(await readFile('.system_generated/live-history-browser.json', 'utf8')).endpoint }) : await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const isCallable = url => live ? url.startsWith('https://us-central1-open-excalidraw-dev-2.cloudfunctions.net/') : url.includes(':45001/')
 const screenshots = []
 async function evidence(title, pages, assertions = []) {

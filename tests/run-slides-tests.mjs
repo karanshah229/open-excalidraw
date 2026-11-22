@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { importFile } from './helpers/platform.mjs'
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer } = await import(require.resolve('vite'))
+const { createServer } = await importFile(require.resolve('vite'))
 const server = await createServer({
   root: fileURLToPath(new URL('../apps/whiteboard', import.meta.url)),
   mode: 'e2e',

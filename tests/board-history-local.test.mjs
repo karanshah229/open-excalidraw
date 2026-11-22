@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -5,13 +6,13 @@ import puppeteer from 'puppeteer-core'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer } = await import(require.resolve('vite'))
+const { createServer } = await importFile(require.resolve('vite'))
 const server = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
 await server.listen()
 let browser
 try {
   browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath(),
     headless: true,
   })
   const page = await browser.newPage()

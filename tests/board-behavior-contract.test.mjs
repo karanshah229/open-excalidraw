@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -11,7 +12,7 @@ if (process.env.GCLOUD_PROJECT !== 'demo-regression' || !process.env.FIREBASE_AU
   throw new Error('Behavior contract tests require isolated demo-regression emulators')
 const admin = initializeApp({ projectId: 'demo-regression' }, 'behavior-contract')
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const results = []

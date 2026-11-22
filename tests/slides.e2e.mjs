@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -6,7 +7,7 @@ const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:5187'
 const out = process.env.E2E_ARTIFACT_DIR || '.system_generated/slides'
 await mkdir(out, { recursive: true })
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
   defaultViewport: null,
   args: ['--no-sandbox'],
@@ -35,11 +36,11 @@ async function draw(x1, y1, x2, y2) {
   await page.mouse.up()
 }
 async function undo(redo = false) {
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   if (redo) await page.keyboard.down('Shift')
   await page.keyboard.press('z')
   if (redo) await page.keyboard.up('Shift')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
 }
 try {
   // Do not retain the injected load-failure module across reload tests.

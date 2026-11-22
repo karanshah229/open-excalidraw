@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -11,8 +12,11 @@ const require = createRequire(new URL('../apps/whiteboard/package.json', import.
 const live = process.argv.find((arg) => arg.startsWith('--live='))?.split('=')[1]
 if (live && !['development', 'production'].includes(live))
   throw new Error('Use --live=development or --live=production')
+// --live=production writes to the production project. Never from `pnpm test` or CI.
+if (live === 'production' && process.env.ALLOW_PRODUCTION_WRITES !== 'I_UNDERSTAND')
+  throw new Error('Refusing --live=production: set ALLOW_PRODUCTION_WRITES=I_UNDERSTAND to write to production.')
 const cloud = process.argv.includes('--cloud') || Boolean(live)
-const { createServer, loadEnv } = await import(require.resolve('vite'))
+const { createServer, loadEnv } = await importFile(require.resolve('vite'))
 Object.assign(
   process.env,
   live
@@ -39,7 +43,7 @@ const server = await createServer({
 })
 await server.listen()
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const dataURL =

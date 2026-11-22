@@ -1,9 +1,10 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert'
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function runTest() {
@@ -192,9 +193,9 @@ async function runTest() {
     // Step 4: Undo in Window 1
     console.log('\n▶ Step 4: Pressing Undo (Cmd+Z) in Window 1...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.press('KeyZ')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(2500)
 
     const p1InfoAfterUndo = await page1.evaluate(() => {
@@ -225,11 +226,11 @@ async function runTest() {
     // Step 5: Redo (Cmd+Shift+Z) in Window 1
     console.log('\n▶ Step 5: Pressing Redo (Cmd+Shift+Z) in Window 1...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.down('Shift')
     await page1.keyboard.press('KeyZ')
     await page1.keyboard.up('Shift')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(2500)
 
     const p1CountAfterRedo = await page1.evaluate(
@@ -246,9 +247,9 @@ async function runTest() {
     // Step 6: Undo again (Cmd+Z) in Window 1
     console.log('\n▶ Step 6: Pressing Undo again (Cmd+Z) in Window 1...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.press('KeyZ')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(2500)
 
     const p1CountFinal = await page1.evaluate(

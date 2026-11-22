@@ -1,8 +1,9 @@
+import { chromePath } from './helpers/platform.mjs'
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 import puppeteer from 'puppeteer-core'
 
 const ARTIFACT_DIR = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression-screenshots'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 
 async function runE2ESmokeTest() {
   console.log('====================================================')

@@ -1,9 +1,10 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert'
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 
@@ -172,9 +173,9 @@ async function run() {
     // Step 3: Undo in normal tab
     console.log('\n▶ Step 3: Undo in normal tab (Tab 1)...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.press('KeyZ')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(1500)
 
     p1Elements = await page1.evaluate(
@@ -238,9 +239,9 @@ async function run() {
     // Step 6: Move elements using keyboard in Page 1
     console.log('\n▶ Step 6: Move elements in Tab 1 with Arrow keys...')
     await page1.bringToFront()
-    await page1.keyboard.down('Meta')
+    await page1.keyboard.down(modifierKey())
     await page1.keyboard.press('KeyA')
-    await page1.keyboard.up('Meta')
+    await page1.keyboard.up(modifierKey())
     await sleep(300)
     await page1.keyboard.press('ArrowRight')
     await page1.keyboard.press('ArrowRight')
@@ -282,9 +283,9 @@ async function run() {
 
     // Step 8: Undo delete in Page 2
     console.log('\n▶ Step 8: Undo delete in Tab 2...')
-    await page2.keyboard.down('Meta')
+    await page2.keyboard.down(modifierKey())
     await page2.keyboard.press('KeyZ')
-    await page2.keyboard.up('Meta')
+    await page2.keyboard.up(modifierKey())
     await sleep(2000)
 
     let p1AfterUndo2 = await page1.evaluate(

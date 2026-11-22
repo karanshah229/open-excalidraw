@@ -1,10 +1,11 @@
+import { chromePath, modifierKey, importFile, tempPath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer, preview } = await import(require.resolve('vite'))
+const { createServer, preview } = await importFile(require.resolve('vite'))
 const root = fileURLToPath(new URL('../apps/whiteboard', import.meta.url))
 const port = 5199
 const base = `http://127.0.0.1:${port}`
@@ -33,7 +34,7 @@ const names = [
 let server = await createServer({ root, mode: 'e2e', server: { host: '127.0.0.1', port, strictPort: true } })
 await server.listen()
 const browser = await puppeteer.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
 })
 const page = await browser.newPage()
@@ -279,9 +280,9 @@ async function checkFailureRecovery(emptyBoardId, offline) {
   await page.mouse.click(600, 350)
   await page.keyboard.type('Offline fallback text')
   await page.keyboard.press('Escape')
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('a')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   console.log('Failure: reopening picker to recover')
   await openPicker()
   if (offline) await page.setOfflineMode(false)
@@ -434,9 +435,9 @@ try {
   await page.waitForSelector('.excalidraw canvas', { visible: true })
   await waitForSave()
   await page.mouse.click(1050, 600)
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('a')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await openPicker()
   assert(await page.$('.fonts button[value="2019"].dropdown-menu-item--selected'), 'Production restores Fira Code')
   const productionNames = await page.$$eval('.fonts button', (nodes) => nodes.map((node) => node.textContent.trim()))
@@ -448,9 +449,9 @@ try {
   await page.waitForSelector('.excalidraw canvas', { visible: true })
   await waitForSave()
   await page.mouse.click(1050, 600)
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('a')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await openPicker()
   assert(await page.$('.fonts button[value="2011"].dropdown-menu-item--selected'), 'Production persists Open Sans')
   await checkFailureRecovery(productionOfflineId, true)
@@ -471,7 +472,7 @@ try {
         .map(({ type, text, fontFamily }) => ({ type, text, fontFamily })),
     })),
   )
-  await page.screenshot({ path: '/tmp/whiteboard-font-failure.png' })
+  await page.screenshot({ path: tempPath('whiteboard-font-failure.png') })
   throw error
 } finally {
   await browser.close()

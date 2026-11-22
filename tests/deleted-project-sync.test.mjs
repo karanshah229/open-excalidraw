@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -5,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer } = await import(require.resolve('vite'))
+const { createServer } = await importFile(require.resolve('vite'))
 Object.assign(process.env, {
   VITE_FIREBASE_API_KEY: 'emulator-only',
   VITE_FIREBASE_AUTH_DOMAIN: 'demo-image-persistence.firebaseapp.com',
@@ -28,7 +29,7 @@ let boardId
 try {
   await server.listen()
   browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath(),
     headless: true,
   })
   page = await browser.newPage()

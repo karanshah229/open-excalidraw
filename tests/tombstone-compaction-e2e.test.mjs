@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
@@ -29,7 +30,7 @@ const adminAuth = getAuth(adminApp)
 const adminDb = getFirestore(adminApp)
 const adminRtdb = getDatabase(adminApp)
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath: chromePath(),
   headless: true,
   args: ['--no-sandbox', '--disable-setuid-sandbox'],
 })
@@ -177,9 +178,9 @@ try {
     const elements = window.__excalidrawAPI.getSceneElementsIncludingDeleted()
     return elements.some((element) => element.id === id && element.isDeleted)
   }, {}, undoShapeId)
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('z')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   await page.waitForFunction((id) =>
     window.__excalidrawAPI.getSceneElements().some((element) => element.id === id && !element.isDeleted),
   {}, undoShapeId)

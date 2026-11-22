@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 // Exploration only: mounts native Excalidraw with public sidebar APIs, then removes the disposable fixture.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,7 +6,7 @@ import { mkdir, writeFile, rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer } = await import(require.resolve('vite'))
+const { createServer } = await importFile(require.resolve('vite'))
 const fixFallback = process.env.SIDEBAR_FALLBACK_FIX === '1'
 const root = fileURLToPath(new URL('../apps/whiteboard', import.meta.url))
 const fixture = `${root}/__sidebar_probe.tsx`,
@@ -80,7 +81,7 @@ try {
   })
   await server.listen()
   browser = await puppeteer.launch({
-    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath(),
     headless: true,
   })
   const page = await browser.newPage(),

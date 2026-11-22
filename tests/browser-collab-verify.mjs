@@ -1,3 +1,4 @@
+import { chromePath as defaultChromePath } from './helpers/platform.mjs'
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 import puppeteer from 'puppeteer-core'
 
@@ -6,7 +7,7 @@ async function runBrowserVerification() {
   console.log('🌐 RUNNING BROWSER MULTI-TAB COLLABORATION VERIFICATION')
   console.log('====================================================\n')
 
-  const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  const chromePath = defaultChromePath()
   const browser = await puppeteer.launch({
     executablePath: chromePath,
     headless: true,

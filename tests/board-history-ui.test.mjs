@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 /** Actual history UI assertions. Fixtures and destructive restores stay in disposable demo emulators. */
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -6,7 +7,7 @@ if (process.env.GCLOUD_PROJECT !== 'demo-regression' || !process.env.FIRESTORE_E
   throw new Error('History UI tests require isolated demo-regression emulators.')
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
 const artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const calls = [], errors = []
 const context = await browser.createBrowserContext()
 const page = await context.newPage()
@@ -129,9 +130,9 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => !!window.__excalidrawAPI && window.__excalidrawAPI.getSceneElements().some((element) => element.id === 'original-shape'))
   assert.equal(await page.evaluate(() => window.__excalidrawAPI.getSceneElements().some((element) => element.id === 'later-shape')), false, 'Cold reload retains restored content')
-  await page.keyboard.down('Meta')
+  await page.keyboard.down(modifierKey())
   await page.keyboard.press('z')
-  await page.keyboard.up('Meta')
+  await page.keyboard.up(modifierKey())
   assert.equal(await page.evaluate(() => window.__excalidrawAPI.getSceneElements().some((element) => element.id === 'later-shape')), false, 'Undo cannot resurrect an abandoned universe')
   assert.deepEqual(errors, [], 'No browser runtime errors')
   console.log('PASS History actual UI local restore, complete preview, current-disabled, lineage, reload and undo')

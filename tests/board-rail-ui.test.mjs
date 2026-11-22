@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 /** Actual owner/viewer rail controls, keyboard popovers, and legacy history availability. */
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -8,7 +9,7 @@ const require = createRequire(new URL('../functions/package.json', import.meta.u
 const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore } = require('firebase-admin/firestore')
 const app = initializeApp({ projectId: 'demo-regression' }), db = getFirestore(app)
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const ownerContext = await browser.createBrowserContext(), viewerContext = await browser.createBrowserContext()
 const owner = await ownerContext.newPage(), viewer = await viewerContext.newPage()
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190', artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'

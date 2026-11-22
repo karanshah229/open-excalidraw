@@ -1,9 +1,10 @@
 import { createRequire } from 'node:module'
-import { cp, readFile, writeFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { cp, readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { spawn, execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
+import { importFile, isWindows, killTree, linkDir, spawnTool } from './helpers/platform.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const all = [
@@ -51,10 +52,12 @@ const all = [
   'browser-collab-verify.mjs',
   'e2e-visual-screenshots.mjs',
 ]
+// --test=a.mjs or --test=a.mjs,b.mjs (comma list replaces the POSIX-only
+// E2E_REGRESSION_FILES='[...]' form in package.json; the env var still works).
 const filter = process.argv.find((arg) => arg.startsWith('--test='))?.slice(7)
 const legacyFunctions = process.argv.includes('--legacy-functions') || process.env.E2E_LEGACY_FUNCTIONS === 'true'
 const legacyFunctionsRef = '4cd058ecf6dff522d5c7ba8aa8698d470e27d20a'
-const files = process.env.E2E_REGRESSION_FILES ? JSON.parse(process.env.E2E_REGRESSION_FILES) : filter ? [filter] : process.argv.includes('--history') ? all.filter((name) => name.startsWith('board-history-') && name !== 'board-history-legacy-ui.test.mjs') : all.filter((name) => name !== 'board-history-legacy-ui.test.mjs')
+const files = process.env.E2E_REGRESSION_FILES ? JSON.parse(process.env.E2E_REGRESSION_FILES) : filter ? filter.split(',').filter(Boolean) : process.argv.includes('--history') ? all.filter((name) => name.startsWith('board-history-') && name !== 'board-history-legacy-ui.test.mjs') : process.argv.includes('--skip-history') ? all.filter((name) => !name.startsWith('board-history-')) : all.filter((name) => name !== 'board-history-legacy-ui.test.mjs')
 if (
   !files.length ||
   files.some((name) => !all.includes(name) && !['sharing-flow-audit.test.mjs', 'scene-backend.test.mjs'].includes(name))
@@ -62,7 +65,7 @@ if (
   throw new Error('Unknown regression suite')
 const run = (command, args, env = process.env) =>
   new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, { cwd: root, env, stdio: 'inherit' })
+    const child = spawnTool(command, args, { cwd: root, env, stdio: 'inherit' })
     child.on('error', reject)
     child.on('exit', (code) => (code === 0 ? resolveRun() : reject(new Error(`${command} exited ${code}`))))
   })
@@ -84,7 +87,7 @@ if (!process.argv.includes('--inside-emulators')) {
       }
     } else await cp(resolve(root, 'functions/lib'), resolve(functions, 'lib'), { recursive: true })
     await cp(resolve(root, 'functions/package.json'), resolve(functions, 'package.json'))
-    await symlink(resolve(root, 'functions/node_modules'), resolve(functions, 'node_modules'), 'dir')
+    await linkDir(resolve(root, 'functions/node_modules'), resolve(functions, 'node_modules'))
     await writeFile(
       resolve(functions, '.env.demo-regression'),
       `RTDB_FUNCTION_REGION=us-central1\nFIRESTORE_FUNCTION_REGION=us-central1\nSYNC_ACCESS_FUNCTION_REGION=us-central1\nASSET_ENFORCE_APP_CHECK=false\nSCENE_TOMBSTONE_COMPACTION_ENABLED=${process.env.SCENE_TOMBSTONE_COMPACTION_ENABLED === 'true' || files.includes('tombstone-compaction-e2e.test.mjs') ? 'true' : 'false'}\nSCENE_COMPACTION_TEST_HOLD_MS=${process.env.SCENE_COMPACTION_TEST_HOLD_MS ?? (files.includes('tombstone-compaction-e2e.test.mjs') ? '10000' : '0')}\n`,
@@ -149,7 +152,7 @@ if (!process.argv.includes('--inside-emulators')) {
   })
   if (!response.ok) throw new Error('Could not install repository RTDB rules')
   const require = createRequire(resolve(root, 'apps/whiteboard/package.json'))
-  const { createServer } = await import(require.resolve('vite'))
+  const { createServer } = await importFile(require.resolve('vite'))
   const out = resolve(root, '.system_generated/regression')
   await mkdir(out, { recursive: true })
   const server = await createServer({
@@ -182,7 +185,8 @@ if (!process.argv.includes('--inside-emulators')) {
         let timedOut = false
         const child = spawn(process.execPath, [resolve(root, 'tests', name)], {
           cwd: root,
-          detached: true,
+          // detached gives POSIX a process group to kill; on Windows it would open a console window.
+          detached: !isWindows,
           env: { ...process.env, E2E_BASE_URL: 'http://127.0.0.1:15190', E2E_ARTIFACT_DIR: artifacts },
           stdio: ['ignore', 'pipe', 'pipe'],
         })
@@ -190,11 +194,9 @@ if (!process.argv.includes('--inside-emulators')) {
         child.stderr.pipe(log)
         const timer = setTimeout(() => {
           timedOut = true
-          try {
-            process.kill(-child.pid, 'SIGTERM')
-          } catch {
-            // The test may have already exited when its timeout fires.
-          }
+          // Kills the suite and its Chrome children (taskkill /T on Windows).
+          // The test may have already exited when its timeout fires.
+          killTree(child, 'SIGTERM')
         }, name === 'board-history-divergence-ui.test.mjs' ? 1200000 : 300000)
         child.on('error', (error) => {
           clearTimeout(timer)

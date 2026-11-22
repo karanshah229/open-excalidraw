@@ -1,3 +1,4 @@
+import { chromePath, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -5,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer, loadEnv } = await import(require.resolve('vite'))
+const { createServer, loadEnv } = await importFile(require.resolve('vite'))
 const liveArg = process.argv.find((arg) => arg.startsWith('--live='))
 if (liveArg && liveArg !== '--live=development') throw new Error('Live format tests support development only')
 const live = Boolean(liveArg)
@@ -125,7 +126,7 @@ async function waitForAssetTrafficToSettle(calls, quietMs = 800, timeoutMs = 100
 try {
   await server.listen()
   browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    executablePath: chromePath(),
     headless: true,
   })
   browserVersion = await browser.version()

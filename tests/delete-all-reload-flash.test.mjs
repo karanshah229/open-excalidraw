@@ -1,7 +1,8 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 
 async function sleep(ms) {
@@ -108,9 +109,9 @@ async function runTest() {
     const box = await canvas.boundingBox()
     await page.mouse.click(box.x + 20, box.y + 20)
 
-    await page.keyboard.down('Meta')
+    await page.keyboard.down(modifierKey())
     await page.keyboard.press('KeyA')
-    await page.keyboard.up('Meta')
+    await page.keyboard.up(modifierKey())
     await page.keyboard.press('Backspace')
 
     // Wait for save debounce

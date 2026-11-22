@@ -1,8 +1,9 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 
 const ARTIFACT_DIR = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression-screenshots'
-const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME_PATH = chromePath()
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173'
 
 async function sleep(ms) {
@@ -611,9 +612,9 @@ async function runLiveE2ECollaborationSuite() {
       )
 
       // The browser shortcut must remain native; no application interception.
-      await page2.keyboard.down('Meta')
+      await page2.keyboard.down(modifierKey())
       await page2.keyboard.press('KeyZ')
-      await page2.keyboard.up('Meta')
+      await page2.keyboard.up(modifierKey())
 
       await page1.waitForFunction(
         (id) => !window.__excalidrawAPI.getSceneElements().some((e) => e.id === id && !e.isDeleted),
@@ -956,9 +957,9 @@ async function runLiveE2ECollaborationSuite() {
         throw error
       }
 
-      await page1.keyboard.down('Meta')
+      await page1.keyboard.down(modifierKey())
       await page1.keyboard.press('KeyZ')
-      await page1.keyboard.up('Meta')
+      await page1.keyboard.up(modifierKey())
       await page1.waitForFunction(
         (id) => window.__excalidrawAPI.getSceneElements().some((element) => element.id === id && !element.isDeleted),
         { timeout: 15000 },

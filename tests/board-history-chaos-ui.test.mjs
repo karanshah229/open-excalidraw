@@ -1,3 +1,4 @@
+import { chromePath, modifierKey } from './helpers/platform.mjs'
 /** Network failures are injected only in disposable demo emulators; assertions use UI + canonical oracles. */
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
@@ -13,7 +14,7 @@ const db = getFirestore(app), rtdb = getDatabase(app)
 const { loadNoteSnapshot } = await import('../functions/lib/board-history-notes.js')
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:15190'
 const artifacts = process.env.E2E_ARTIFACT_DIR || '.system_generated/regression'
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const calls = [], failures = [], checks = [], contexts = []
 const wait = async (predicate, label, timeout = 90000) => {
   const deadline = Date.now() + timeout
@@ -206,7 +207,7 @@ try {
   assert.ok(await owner.$('[data-testid="history-restoration-progress"]'), 'Slow editor must remain blocked until complete replacement hydration')
   const blockedIds = await contentIds(owner)
   await owner.keyboard.press('Escape'); await owner.keyboard.press('Delete')
-  await owner.keyboard.down('Meta'); await owner.keyboard.press('z'); await owner.keyboard.up('Meta')
+  await owner.keyboard.down(modifierKey()); await owner.keyboard.press('z'); await owner.keyboard.up(modifierKey())
   assert.ok(await owner.$('[data-testid="history-restoration-progress"]'), 'Escape does not dismiss a blocking restore')
   assert.deepEqual(await contentIds(owner), blockedIds, 'Keyboard edits/undo cannot mutate a blocked editor')
   const guestAfter = await ledger(guest, board.id)

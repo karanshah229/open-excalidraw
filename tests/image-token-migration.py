@@ -5,6 +5,7 @@ are live. Never prints or saves a token or token-bearing URL.
 """
 import argparse
 import json
+import os
 import subprocess
 import urllib.error
 import urllib.parse
@@ -15,6 +16,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--project', required=True, choices=['open-excalidraw-dev-2', 'open-excalidraw-b2ab4'])
 parser.add_argument('--apply', action='store_true')
 args = parser.parse_args()
+# --apply rewrites live object metadata. Never from `pnpm test` or CI.
+if args.apply and os.environ.get('ALLOW_PRODUCTION_WRITES') != 'I_UNDERSTAND':
+    raise SystemExit('Refusing --apply: set ALLOW_PRODUCTION_WRITES=I_UNDERSTAND to modify live storage.')
 bucket = args.project + '.firebasestorage.app'
 token = subprocess.check_output(['gcloud', 'auth', 'print-access-token'], text=True).strip()
 base = 'https://storage.googleapis.com/storage/v1/b/' + bucket

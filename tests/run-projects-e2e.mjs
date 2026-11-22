@@ -1,7 +1,8 @@
-import { spawn } from 'node:child_process'
+import { spawnTool } from './helpers/platform.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFile, writeFile, unlink, mkdtemp, rm } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
 // Demo Firebase resources only. Preserve any existing local parameter file.
 const parameters = new URL('../functions/.env.demo-projects', import.meta.url)
@@ -14,8 +15,8 @@ try {
 }
 function run(command, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: new URL('..', import.meta.url),
+    const child = spawnTool(command, args, {
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
       stdio: 'inherit',
       env: { ...process.env, TMPDIR: temporaryDirectory },
     })

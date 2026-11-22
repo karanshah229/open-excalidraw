@@ -1,3 +1,4 @@
+import { chromePath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import { writeFile } from 'node:fs/promises'
@@ -10,7 +11,7 @@ const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore, FieldValue } = require('firebase-admin/firestore')
 const admin = initializeApp({ projectId: 'demo-regression' }), db = getFirestore(admin)
 const { manifestDigest } = await import('../functions/lib/scene-codec.js')
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true })
 const page = await browser.newPage()
 page.setDefaultTimeout(60000)
 const calls = [], errors = []
