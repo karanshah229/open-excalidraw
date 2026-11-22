@@ -1,0 +1,308 @@
+// Browser helpers for the v2 wiring E2E (puppeteer-core, emulators, Vite in `--mode v2`).
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import puppeteer from 'puppeteer-core'
+
+export const base = process.env.V2_BASE ?? 'http://127.0.0.1:5190'
+export const authPort = process.env.V2_AUTH_PORT ?? '9910'
+export const firestorePort = process.env.V2_FIRESTORE_PORT ?? '9920'
+export const projectId = process.env.V2_PROJECT ?? 'demo-image-persistence'
+const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+export async function signUpUser(prefix) {
+  const email = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.test`
+  const password = 'v2-wire-pass-123'
+  const response = await fetch(
+    `http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-only`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    },
+  )
+  assert.equal(response.status, 200, 'auth emulator sign-up')
+  const body = await response.json()
+  return { email, password, uid: body.localId }
+}
+
+export async function launch() {
+  return puppeteer.launch({
+    executablePath: chrome,
+    headless: true,
+    protocolTimeout: 180_000,
+    args: ['--no-sandbox', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  })
+}
+
+export async function newPage(browser, role, pageErrors) {
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  await page.setViewport({ width: 1400, height: 900 })
+  page.on('dialog', (dialog) => dialog.accept())
+  page.on('pageerror', (error) => pageErrors.push({ role, error: error.message }))
+  page.on('console', (message) => {
+    if (process.env.V2_E2E_CONSOLE && /board-core|error/i.test(message.text()))
+      console.log(`  [${role}] ${message.text()}`)
+  })
+  await page.setRequestInterception(true)
+  page.on('request', (request) => {
+    // Never let test traffic reach real Firebase endpoints.
+    if (/googleapis\.com|firebaseio\.com|cloudfunctions\.net/.test(new URL(request.url()).hostname))
+      void request.abort()
+    else void request.continue()
+  })
+  return page
+}
+
+export async function signIn(page, user, url = base) {
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.evaluate(async ({ email, password }) => {
+    const firebase = await import('/src/lib/firebase.ts')
+    const source = await (await fetch('/src/lib/firebase.ts')).text()
+    const authUrl = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_auth\.js\?v=\w+)"/)[1]
+    const { signInWithEmailAndPassword } = await import(authUrl)
+    await signInWithEmailAndPassword(firebase.getFirebaseAuth(), email, password)
+  }, user)
+  await page.waitForFunction(async () => {
+    const firebase = await import('/src/lib/firebase.ts')
+    return Boolean(firebase.getFirebaseAuth()?.currentUser)
+  })
+  await settleFirestore(page)
+}
+
+/**
+ * Navigating away while Firestore's persistent (multi-tab IndexedDB) cache is still
+ * initializing can leave the next page's Firestore client without any connection (seen on
+ * both cores; an environment effect of fast scripted navigation). Wait for one completed
+ * server read before navigating.
+ */
+export async function settleFirestore(page) {
+  await page.evaluate(async () => {
+    const firebase = await import('/src/lib/firebase.ts')
+    const source = await (await fetch('/src/lib/firebase.ts')).text()
+    const url = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
+    const { doc, getDocFromServer } = await import(url)
+    await getDocFromServer(doc(firebase.getFirestoreDb(), 'sceneHeads', 'warmup')).catch(() => {})
+  })
+}
+
+export async function createBoard(page, name = 'V2 board') {
+  return page.evaluate(async (boardName) => {
+    const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+    const firebase = await import('/src/lib/firebase.ts')
+    // The app activates the cloud workspace asynchronously after sign-in; make sure it is active
+    // (idempotent) so the project is created under the signed-in identity.
+    await workspaceApi.activateCloudWorkspace(firebase.getFirebaseAuth().currentUser.uid)
+    const project = await workspaceApi.createProject('V2 wiring')
+    const board = await workspaceApi.createBoard(project.id, boardName)
+    return { boardId: board.id, projectId: project.id }
+  }, name)
+}
+
+export async function openBoard(page, boardId, url = base) {
+  await page.goto(`${url}/boards/${boardId}`, { waitUntil: 'domcontentloaded' })
+  await waitForCanvas(page)
+}
+
+export async function waitForCanvas(page, timeout = 60_000) {
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__excalidrawAPI) &&
+      document.querySelector('.excalidraw') &&
+      window.__excalidrawAPI.getAppState().isLoading === false &&
+      // v1 pages have no __boardCoreV2 diagnostics.
+      (window.__boardCoreV2 === undefined || window.__boardCoreV2.status?.kind !== 'loading'),
+    { timeout },
+  )
+}
+
+/** Live (non-deleted) element ids, sorted. */
+export const liveIds = (page) =>
+  page.evaluate(() =>
+    window.__excalidrawAPI
+      .getSceneElements()
+      .filter((e) => !e.isDeleted)
+      .map((e) => e.id)
+      .sort(),
+  )
+
+export async function waitForLiveCount(page, count, timeout = 20_000) {
+  await page.waitForFunction(
+    (expected) => window.__excalidrawAPI?.getSceneElements().filter((e) => !e.isDeleted).length === expected,
+    { timeout },
+    count,
+  )
+}
+
+export async function drawRectangle(page, x, y, w = 120, h = 80) {
+  await page.bringToFront() // keyboard shortcuts need the focused page
+  await page.mouse.click(700, 60)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('r')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + w, y + h, { steps: 6 })
+  await page.mouse.up()
+  await page.keyboard.press('Escape')
+}
+
+export async function waitForSynced(page, timeout = 25_000) {
+  await page.waitForFunction(
+    () => {
+      const status = window.__boardCoreV2?.status
+      return status && !status.pending && (status.kind === 'synced' || status.kind === 'local-only')
+    },
+    { timeout },
+  )
+}
+
+export async function status(page) {
+  return page.evaluate(() => window.__boardCoreV2?.status)
+}
+
+export async function headerText(page) {
+  return page.$eval('.header-status-group', (node) => node.textContent ?? '').catch(() => '')
+}
+
+export async function shareAsLinkEditor(page, boardId, role = 'editor') {
+  await page.evaluate(
+    async ({ id, role }) => {
+      const { sharingService } = await import('/src/features/sharing/sharing-service.ts')
+      const config = await sharingService.getShareConfig(id)
+      await sharingService.saveShareConfig({ ...config, generalAccess: 'anyone_with_link', generalRole: role })
+    },
+    { id: boardId, role },
+  )
+}
+
+/** Reads the committed v2 head + object directly through the app's board-core modules. */
+export async function readHead(page, boardId) {
+  return page.evaluate(async (id) => {
+    const { boardCoreServices } = await import('/src/features/scenes/scene-reader-v2.ts')
+    const { readHeadScene } = await import('/src/features/board-core/scene-reader-core.ts')
+    const services = boardCoreServices()
+    const result = await readHeadScene(services.cloud, id)
+    if (!result) return null
+    return {
+      revision: result.head.revision,
+      reason: result.head.reason,
+      ownerId: result.head.ownerId,
+      projectId: result.head.projectId,
+      live: result.scene.elements
+        .filter((e) => !e.isDeleted)
+        .map((e) => e.id)
+        .sort(),
+      all: result.scene.elements.length,
+      files: Object.keys(result.scene.files),
+      hydrated: Object.values(result.scene.files).filter((f) => f.dataURL).length,
+    }
+  }, boardId)
+}
+
+export async function screenshot(page, out, name) {
+  await page.screenshot({ path: resolve(out, `${name}.png`) }).catch(() => {})
+}
+
+export async function openHistory(page) {
+  const opened = await page.evaluate(() => {
+    const button = document.querySelector('[data-testid="board-history-open"]')
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  })
+  if (!opened) {
+    await page.evaluate(() => document.querySelector('.sidebar-trigger')?.click())
+    await page.waitForSelector('[data-testid="board-history-open"]:not([disabled])', { timeout: 20_000 })
+    await page.click('[data-testid="board-history-open"]')
+  }
+  await page.waitForSelector('[data-testid="board-history-dialog"]', { timeout: 20_000 })
+}
+
+/** Adds elements as a user edit (restoreElements fills defaults); returns their ids. */
+export async function addElements(page, specs) {
+  return page.evaluate(async (specs) => {
+    const { prepareInitialElements } = await import('/src/features/editor/initial-elements.ts')
+    const { newSlideData } = await import('/src/features/slides/slide-model.ts')
+    const api = window.__excalidrawAPI
+    const current = api.getSceneElementsIncludingDeleted()
+    const prepared = prepareInitialElements(
+      specs.map((spec) => ({
+        id: spec.id ?? `el-${Math.random().toString(36).slice(2, 10)}`,
+        type: spec.type ?? 'rectangle',
+        x: spec.x ?? 0,
+        y: spec.y ?? 0,
+        width: spec.width ?? 100,
+        height: spec.height ?? 60,
+        strokeColor: '#1e1e1e',
+        backgroundColor: spec.backgroundColor ?? 'transparent',
+        fillStyle: 'solid',
+        ...(spec.slide ? { customData: newSlideData(current), name: null } : {}),
+        ...(spec.fileId ? { fileId: spec.fileId, status: 'saved', scale: [1, 1] } : {}),
+        ...(spec.frameId ? { frameId: spec.frameId } : {}),
+        version: 1,
+        versionNonce: Math.floor(Math.random() * 2 ** 31),
+      })),
+    )
+    window.__setUserInteracted()
+    api.updateScene({ elements: [...current, ...prepared], captureUpdate: 'IMMEDIATELY' })
+    return prepared.map((element) => element.id)
+  }, specs)
+}
+
+/** Stamps (id:version) of all elements, for convergence checks. */
+export const stamps = (page) =>
+  page.evaluate(() =>
+    window.__excalidrawAPI
+      .getSceneElementsIncludingDeleted()
+      .map((e) => `${e.id}:${e.version}:${e.isDeleted ? 'd' : 'l'}`)
+      .sort(),
+  )
+
+export async function waitForCollab(page, peers = 1, timeout = 30_000) {
+  await page.waitForFunction(
+    (expected) =>
+      window.__boardCoreV2?.roomMode === 'collab' &&
+      window.__boardCoreV2.peers >= expected &&
+      !window.__lazyCollab?.isTransitioningCollab,
+    { timeout },
+    peers,
+  )
+}
+
+const cdpSessions = new WeakMap()
+/** Network emulation lives as long as its CDP session, so one session per page is kept open. */
+export async function setOffline(page, offline) {
+  let session = cdpSessions.get(page)
+  if (!session) {
+    session = await page.createCDPSession()
+    await session.send('Network.enable')
+    cdpSessions.set(page, session)
+  }
+  await session.send('Network.emulateNetworkConditions', {
+    offline,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  })
+}
+
+/** Reads a Firestore document through the emulator REST API with admin rights (test oracle only). */
+export async function adminDoc(path) {
+  const response = await fetch(
+    `http://127.0.0.1:${firestorePort}/v1/projects/${projectId}/databases/(default)/documents/${path}`,
+    { headers: { Authorization: 'Bearer owner' } },
+  )
+  return response.status === 200 ? response.json() : null
+}
+
+export async function waitForAdminDoc(path, predicate = Boolean, timeout = 20_000) {
+  const deadline = Date.now() + timeout
+  for (;;) {
+    const doc = await adminDoc(path)
+    if (predicate(doc)) return doc
+    if (Date.now() > deadline) throw new Error(`document ${path} did not reach the expected state`)
+    await sleep(250)
+  }
+}

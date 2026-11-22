@@ -1,0 +1,248 @@
+// Unit tests: the editor side of the v2 seam (Excalidraw onChange <-> BoardSession), with a real
+// V2 BoardSession over the in-memory cloud backend and a fake Excalidraw API.
+//   node packages/mcp/node_modules/tsx/dist/cli.mjs --test tests/v2-wire/scene-adapter.test.ts
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { BoardSession, RemoteSceneUpdate } from '../../apps/whiteboard/src/features/board-core/board-session'
+import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
+import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
+import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
+import { commitWholeScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
+import { createV2SceneAdapter } from '../../apps/whiteboard/src/features/editor/persistence/v2/scene-adapter'
+import { MemoryCloudBackend, el, waitFor, sleep } from '../v2-client/fakes'
+import { fakeExcalidraw, manualFrames, refsFor } from './fake-excalidraw'
+
+let n = 0
+const board = () => `wire-${++n}`
+const fast = { debounceMs: 10, conflictBaseMs: 1, retryBaseMs: 10, retryMaxMs: 30 }
+
+async function setup(
+  options: { boardId?: string; cloud?: MemoryCloudBackend; role?: 'owner' | 'viewer'; initial?: any[] } = {},
+) {
+  const boardId = options.boardId ?? board()
+  const cloud = options.cloud ?? new MemoryCloudBackend()
+  const excalidraw = fakeExcalidraw(options.initial ?? [])
+  const frames = manualFrames()
+  const refs = refsFor(excalidraw.api)
+  const published: any[] = []
+  const sent: any[] = []
+  let session: BoardSession<any> | null = null
+  const adapter = createV2SceneAdapter(
+    refs as any,
+    () => ({
+      session,
+      canEdit: options.role !== 'viewer',
+      sceneSession: { publish: (elements: readonly any[]) => published.push(elements) },
+      triggerAutoCenter: () => {},
+      sendScene: (elements: any[]) => sent.push(elements),
+    }),
+    { requestFrame: frames.requestFrame, cancelFrame: frames.cancelFrame },
+  )
+  session = createV2BoardSession<any>({
+    boardId,
+    mode: 'cloud',
+    role: options.role ?? 'owner',
+    identity: { uid: 'user-a', name: 'A', color: '#f00' },
+    ownerUid: 'user-a',
+    boardOwnerId: 'user-a',
+    projectId: 'project-1',
+    local: new MemoryKeyValueBackend(),
+    cloud,
+    connectivity: new ManualConnectivity(true),
+    cloudOptions: fast,
+    getRenderedElements: () => excalidraw.api.getSceneElementsIncludingDeleted(),
+  })
+  session.remote$.subscribe((update) => update && adapter.applyRemote(update as RemoteSceneUpdate<any>))
+  session.undoReset$.subscribe(() => adapter.clearUndo())
+  const loaded = await session.load()
+  adapter.reset(loaded.scene.elements)
+  return { boardId, cloud, excalidraw, frames, refs, adapter, session, published, sent }
+}
+
+const change = (ctx: Awaited<ReturnType<typeof setup>>) =>
+  ctx.adapter.onChange(ctx.excalidraw.api.getSceneElementsIncludingDeleted(), ctx.excalidraw.api.getAppState())
+
+async function headElements(cloud: MemoryCloudBackend, boardId: string) {
+  const head = cloud.heads.get(boardId)
+  if (!head) return []
+  return (await decodeSceneObject(cloud.objects.get(head.objectPath)!)).elements as any[]
+}
+
+test('load normalization and pre-interaction changes are never saved (B02, B65)', async () => {
+  const ctx = await setup()
+  ctx.excalidraw.setElements([el('a')])
+  change(ctx)
+  change(ctx)
+  await sleep(40)
+  assert.equal(ctx.cloud.calls.commit, 0, 'nothing written on open')
+  assert.equal(ctx.session.status$.get().pending, false)
+  assert.equal(ctx.published.length, 2, 'slides still receive the scene')
+  ctx.session.dispose()
+})
+
+test('a real edit is saved through saveLocal and published to the MCP bridge', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('a')])
+  change(ctx)
+  assert.equal(ctx.session.status$.get().pending, true, 'close warning while the save is pending (B67)')
+  assert.equal(ctx.sent.length, 1)
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1, 2000, 'first head')
+  assert.deepEqual(
+    (await headElements(ctx.cloud, ctx.boardId)).map((e) => e.id),
+    ['a'],
+  )
+  await waitFor(() => !ctx.session.status$.get().pending, 2000, 'synced')
+  ctx.session.dispose()
+})
+
+test('elements that vanish after interaction become versioned tombstones (B01)', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('a', 3), el('b')])
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1, 2000)
+  ctx.excalidraw.setElements([el('b')]) // e.g. a programmatic replace dropped "a"
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 2, 2000)
+  const a = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'a')
+  assert.equal(a.isDeleted, true)
+  assert.ok(a.version > 3, 'tombstone wins LWW against the live copy')
+  ctx.session.dispose()
+})
+
+test('remote updates apply with captureUpdate NEVER and the echo never saves (B22, B26, B34)', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('a')])
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1, 2000)
+  const commits = ctx.cloud.calls.commit
+  // Another writer commits a newer head with a new element.
+  await commitWholeScene(
+    ctx.cloud,
+    ctx.boardId,
+    { elements: [el('a'), el('peer', 1, 7)], appState: { viewBackgroundColor: '#123456' }, files: {} },
+    { ownerId: 'user-a', projectId: 'project-1' },
+  )
+  await waitFor(
+    () => ctx.excalidraw.api.getSceneElementsIncludingDeleted().some((e: any) => e.id === 'peer'),
+    2000,
+    'remote applied',
+  )
+  const remoteUpdate = ctx.excalidraw.updates.find((u) => u.elements?.some((e: any) => e.id === 'peer'))!
+  assert.equal(remoteUpdate.captureUpdate, 'NEVER', 'remote never enters undo')
+  assert.equal(remoteUpdate.appState?.viewBackgroundColor, '#123456')
+  assert.equal(remoteUpdate.appState?.theme, undefined, 'the viewer theme is never overwritten')
+  assert.equal(ctx.refs.applyingRemoteSceneRef.current, true, 'guard holds until the next frame')
+  change(ctx) // Excalidraw's echo onChange
+  ctx.frames.flush()
+  assert.equal(ctx.refs.applyingRemoteSceneRef.current, false)
+  await sleep(50)
+  assert.equal(ctx.cloud.calls.commit, commits + 1, 'only the other writer committed; the echo saved nothing')
+  assert.equal(ctx.session.status$.get().pending, false)
+  ctx.session.dispose()
+})
+
+test('an edit made inside the remote-apply guard window is saved when the guard ends', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
+  ctx.excalidraw.setElements([...ctx.excalidraw.api.getSceneElementsIncludingDeleted(), el('mine')])
+  change(ctx) // swallowed by the guard
+  assert.equal(ctx.session.status$.get().pending, false)
+  ctx.frames.flush()
+  assert.equal(ctx.session.status$.get().pending, true, 'the absorbed edit is picked up at the end of the guard')
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000)
+  assert.ok((await headElements(ctx.cloud, ctx.boardId)).some((e) => e.id === 'mine'))
+  ctx.session.dispose()
+})
+
+test('remote updates that arrive before Excalidraw mounts are applied on the first onChange', async () => {
+  const ctx = await setup()
+  const api = ctx.refs.apiRef.current
+  ctx.refs.apiRef.current = null
+  ctx.adapter.applyRemote({ source: 'head', elements: [el('early', 4)], seq: 1 })
+  assert.equal(ctx.excalidraw.updates.length, 0)
+  ctx.refs.apiRef.current = api
+  change(ctx)
+  assert.ok(api.getSceneElementsIncludingDeleted().some((e: any) => e.id === 'early'))
+  ctx.session.dispose()
+})
+
+test('remote LWW never rolls back a newer local element (B11)', async () => {
+  const ctx = await setup({ initial: [el('a', 5, 1, { x: 50 })] })
+  ctx.adapter.applyRemote({ source: 'room', elements: [el('a', 4, 1, { x: 1 })], seq: 1 })
+  const a = ctx.excalidraw.api.getSceneElementsIncludingDeleted().find((e: any) => e.id === 'a')
+  assert.equal(a.x, 50)
+  assert.equal(a.version, 5)
+  ctx.session.dispose()
+})
+
+test('restore results and undo resets clear the undo stack; viewers never save (B38, B62)', async () => {
+  const ctx = await setup({ role: 'viewer' })
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('a')])
+  change(ctx)
+  await sleep(40)
+  assert.equal(ctx.cloud.calls.commit, 0, 'viewer edits are not persisted')
+  ctx.adapter.applyScene({ elements: [el('r', 9)], appState: {}, files: {} }, { clearUndo: true })
+  assert.equal(ctx.excalidraw.undoClears, 1)
+  assert.equal(ctx.excalidraw.updates.at(-1)?.captureUpdate, 'NEVER')
+  ctx.session.dispose()
+})
+
+test('a deletion that keeps its version is bumped and re-applied locally (B36)', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('a', 2)])
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000)
+  // Excalidraw undo can restore an element without raising its version.
+  ctx.excalidraw.setElements([el('a', 2, 1, { isDeleted: true })])
+  change(ctx)
+  const local = ctx.excalidraw.api.getSceneElementsIncludingDeleted().find((e: any) => e.id === 'a')
+  assert.equal(local.isDeleted, true)
+  assert.ok(local.version > 2, 'the bump came back as a local-bump update and was applied')
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 2, 2000)
+  const persisted = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'a')
+  assert.equal(persisted.version, local.version, 'persisted version equals the local/broadcast version (B37)')
+  ctx.session.dispose()
+})
+
+test('remote updates wait while the user is mid-gesture, then merge (no dropped in-progress drawing)', async () => {
+  const ctx = await setup()
+  ctx.excalidraw.setAppState({ newElement: { id: 'drawing' }, cursorButton: 'down' })
+  ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
+  assert.equal(ctx.excalidraw.updates.length, 0, 'nothing applied during the gesture')
+  ctx.frames.flush()
+  assert.equal(ctx.excalidraw.updates.length, 0, 'still waiting while the pointer is down')
+  ctx.excalidraw.setAppState({ newElement: null, cursorButton: 'up' })
+  ctx.frames.flush()
+  assert.ok(ctx.excalidraw.api.getSceneElementsIncludingDeleted().some((e: any) => e.id === 'peer'))
+  assert.equal(ctx.excalidraw.updates[0].captureUpdate, 'NEVER')
+  ctx.session.dispose()
+})
+
+test('a stale rendered copy never resurrects a newer remote deletion', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([el('x', 1)])
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000)
+  // A peer deletes x (v2) while this canvas still renders x v1 (e.g. the apply was deferred by a gesture).
+  ctx.excalidraw.setAppState({ cursorButton: 'down' })
+  ctx.adapter.applyRemote({ source: 'room', elements: [el('x', 2, 1, { isDeleted: true })], seq: 99 })
+  ctx.excalidraw.setElements([el('x', 1), el('y', 1)]) // the user's gesture adds y; x is the stale copy
+  change(ctx)
+  ctx.excalidraw.setAppState({ cursorButton: 'up' })
+  ctx.frames.flush()
+  const x = ctx.excalidraw.api.getSceneElementsIncludingDeleted().find((e: any) => e.id === 'x')
+  assert.equal(x.isDeleted, true, 'the newer deletion wins on the canvas')
+  await ctx.session.flush()
+  await waitFor(() => !ctx.session.status$.get().pending, 2000)
+  const head = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'x')
+  assert.ok(!head || head.isDeleted || head.version === 1, 'x was not resurrected above the deletion')
+  ctx.session.dispose()
+})

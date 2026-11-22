@@ -9,6 +9,8 @@ import { sceneService, SceneGenerationError } from '../scenes/scene-service'
 import { refreshHistoryFence, syncBoardHistory } from './history-sync'
 import { readHistoryNotes, readHistorySnapshot } from '../history/history-service'
 import { historyEditingState } from '../history/history-editing-gate'
+import { isBoardCoreV2 } from '../board-core/core-flag'
+import { noteBoardMigratedError } from '../editor/board-upgrade'
 
 export type WorkspaceBoard = Board & {
   project: VisibleProject
@@ -238,13 +240,23 @@ async function performWorkspaceSync(userId: string) {
           const { scene: _scene, ...metadata } = cloudBoard(current)
           // Preserve legacy payload until trusted registration migrates both copies.
           const { name: _name, ...remainingMetadata } = metadata
-          transaction.set(ref, firestoreValue({ ...(remote.exists() ? remainingMetadata : metadata), sceneId: current.id }) as Record<string, unknown>, {
+          // v2: the scene lives in sceneHeads; the metadata document (with the
+          // name, which v2 renames write here) is the only workspace write.
+          // Rules refuse `scene`/`sceneId` on migrated boards (rollout gate), so v2 never sends them.
+          const written = isBoardCoreV2 ? metadata : { ...(remote.exists() ? remainingMetadata : metadata), sceneId: current.id }
+          transaction.set(ref, firestoreValue(written) as Record<string, unknown>, {
             merge: true,
           })
         })
         if (generation !== activation || activeUserId !== userId) return
         if (!current.active) {
           await workspaceStore.markBoardSynced(current.id, current.revision)
+          return
+        }
+        if (isBoardCoreV2) {
+          await retireLegacyOutbox(current.id)
+          await workspaceStore.markBoardSynced(current.id, current.revision)
+          window.dispatchEvent(new CustomEvent(`board-sync:${current.id}`, { detail: 'synced' }))
           return
         }
         await sceneService.ensure(current.id, current.projectId)
@@ -280,6 +292,8 @@ async function performWorkspaceSync(userId: string) {
       })
     } catch (error) {
       if (generation !== activation || activeUserId !== userId) return
+      // Rollout gate (v1 bundle, board already on v2): stop and ask for a reload.
+      noteBoardMigratedError(board.id, error)
       if (error instanceof SceneGenerationError) {
         await workspaceStore.markBoardConflict(board.id, error.message, saveGeneration)
         const latest = await workspaceStore.loadBoard(board.id)
@@ -428,7 +442,22 @@ function scheduleSharedHistoryRetry(boardId: string) {
     void flushSharedHistory(boardId)
   }, delay))
 }
+/**
+ * v2 keeps scene history in `sceneHeads/{id}/versions`; local v1 history
+ * captures (renames, note copies) are never published through the legacy
+ * protocol. Park them so the sync loop does not retry them forever.
+ */
+async function retireLegacyOutbox(boardId: string) {
+  for (const entry of await boardHistoryStore.listOutbox(boardId))
+    if (entry.retryState === 'pending')
+      await boardHistoryStore.markOutboxBlocked(boardId, entry.localVersionId, 'Board uses the v2 core.')
+}
+
 async function flushSharedHistory(boardId: string) {
+  if (isBoardCoreV2) {
+    await retireLegacyOutbox(boardId)
+    return
+  }
   if (!getFirebaseAuth()?.currentUser || !navigator.onLine || historyEditingState(boardId).blocked) return
   const queued = await boardHistoryStore.listOutbox(boardId)
   if (!retryableHistoryOutbox(queued)) {
@@ -488,6 +517,8 @@ async function hydrateBoardOnOpenOnce(boardId: string): Promise<BoardDocument | 
   const userId = activeUserId
   const currentActivation = activation
   const local = await workspaceStore.loadBoard(boardId)
+  // v2 boards load their scene through BoardSession, never through the legacy reader.
+  if (isBoardCoreV2) return local
   if (!local?.active || !userId || !getFirestoreDb()) return local
   // A project tombstone intentionally denies scene/asset reads. Keep the owner's
   // retained local draft available in the explicit read-only deleted-project view.
@@ -762,6 +793,25 @@ export const workspaceApi = {
     if (!navigator.onLine) throw new Error('Connect to the internet to update cloud projects and sharing.')
     await syncWorkspace(activeUserId)
     await syncWorkspace(activeUserId)
+  },
+  /**
+   * v2: the first scene head of a board created on this device needs its metadata document in
+   * the cloud (rules bind the head to it, B20). Flushes the workspace until the board is synced.
+   * Returns false when it could not be confirmed (offline, deleted project, timeout).
+   */
+  async ensureBoardInCloud(boardId: string, timeoutMs = 15_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const board = await workspaceStore.loadBoard(boardId)
+      if (!board) return false
+      if (board.syncStatus === 'synced') return true
+      if (board.syncStatus === 'sync-blocked' || !navigator.onLine) return false
+      await workspaceApi.flushCloud().catch(() => {})
+      const after = await workspaceStore.loadBoard(boardId)
+      if (after?.syncStatus === 'synced') return true
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    return false
   },
   async renameProject(projectId: string, name: string) {
     const local = (await workspaceStore.listProjects()).find((project) => project.id === projectId)

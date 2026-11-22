@@ -14,6 +14,7 @@ import type { useAuth } from '../../../lib/auth-context'
 import type { BoardPersistence } from '../persistence/use-board-persistence'
 import type { NameEditingState } from '../use-name-editing'
 import { copyToClipboard, getFilenameWithExtension } from '../filename'
+import { isBoardCoreV2 } from '../../board-core/core-flag'
 
 export interface BoardHeaderProps {
   boardId: string
@@ -219,7 +220,8 @@ export function BoardHeader({ boardId, persistence, nameEditing, authUser, onOpe
               <SyncStatusDropdown
                 state={state}
                 boardId={boardId}
-                cloudHistoryEnabled={!persistence.history.isLocal}
+                // v2 keeps history in sceneHeads/*/versions; the v1 upload-outbox indicator does not apply.
+                cloudHistoryEnabled={!persistence.history.isLocal && !isBoardCoreV2}
                 onKeepLocalConflict={keepLocalConflict}
                 onSaveConflictAsNewBoard={saveConflictAsNewBoard}
                 onDownloadConflictDraft={downloadConflictDraft}

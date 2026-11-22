@@ -41,6 +41,7 @@ import { VersionGuard, buildVersionIndex, mergeElements, rebaseStaleLocal, winsO
 import type { RoomTransport } from './room-transport'
 import {
   ValueStore,
+  backoffDelay,
   browserConnectivity,
   classifyError,
   errorMessage,
@@ -157,6 +158,9 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         knownFiles: () => this.view.files,
         onRemoteHead: ({ head, scene }) => this.applyRemote('head', scene, head.revision, head.reason),
         onCommitted: (head, object) => {
+          // Our own committed appState is now the persisted baseline, so a later remote
+          // head's appState (e.g. a collaborator's background change) is adopted.
+          this.persistedAppState = { ...object.appState }
           void this.local
             .markPersisted(object, head?.revision ?? null, (scene) => this.isDirty(scene))
             .then((record) => {
@@ -525,6 +529,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.recovering = (async () => {
       try {
         await cloud.refreshFromServer()
+        this.recoverAttempt = 0
         // A newer head was merged into the view and emitted by onRemoteHead.
         if (this.readOnly === 'reconnecting') this.readOnly = null
         cloud.resume()
@@ -535,14 +540,30 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         }
       } catch (error) {
         if (this.readOnly === 'reconnecting') this.readOnly = wasNotDownloaded ? 'not-downloaded' : null
-        if (classifyError(error) === 'denied') this.readOnly = 'blocked'
+        const kind = classifyError(error)
+        if (kind === 'denied') this.readOnly = 'blocked'
         console.warn('[board-core] reconnect refresh failed', errorMessage(error))
+        // The SDK can report the network back before its own connection is re-established;
+        // a transient failure must not leave pending edits unsaved until the next focus event.
+        if (kind !== 'denied' && kind !== 'invalid') this.scheduleRecoverRetry()
       } finally {
         this.recovering = null
         this.refreshStatus()
       }
     })()
     return this.recovering
+  }
+
+  private recoverTimer: unknown = null
+  private recoverAttempt = 0
+
+  private scheduleRecoverRetry(): void {
+    if (this.disposed || this.recoverTimer != null) return
+    const delay = backoffDelay(this.recoverAttempt++, 500, 15_000, this.clock.random)
+    this.recoverTimer = this.clock.setTimeout(() => {
+      this.recoverTimer = null
+      if (!this.disposed && this.connectivity.online()) void this.recover()
+    }, delay)
   }
 
   // ---- public API ----
@@ -575,6 +596,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.disposed) return
     this.disposed = true
     if (this.peerTimer != null) this.clock.clearTimeout(this.peerTimer)
+    if (this.recoverTimer != null) this.clock.clearTimeout(this.recoverTimer)
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
     void this.liveRoom?.stop()
     this.cloud?.dispose()

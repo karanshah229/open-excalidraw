@@ -5,6 +5,8 @@ import { projectCall } from '../sharing/project-service'
 import { assertHistoryMutationAllowed, historyEditingState } from '../history/history-editing-gate'
 import { reconcileElementsLWW } from '../collaboration/reconcile'
 import { ensureAuthenticatedUser } from '../collaboration/anonymous-user'
+import { isBoardCoreV2 } from '../board-core/core-flag'
+import { installV2SceneService } from './scene-reader-v2'
 import {
   assembleScene,
   digestString,
@@ -1101,3 +1103,8 @@ export const sceneService = {
     throw new Error('Board is changing rapidly. Your draft is retained and cloud sync will retry.')
   },
 }
+
+// VITE_BOARD_CORE=v2: legacy callers (sharing, presentation, export) read v2 heads,
+// fall back to the legacy reader for boards not migrated yet, and never bootstrap
+// a legacy head (see scene-reader-v2.ts).
+if (isBoardCoreV2) installV2SceneService(sceneService)

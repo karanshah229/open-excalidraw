@@ -16,6 +16,9 @@
 //   --no-warmup           skip the unmeasured warm-up pass
 //   --merge <file.json>   re-run only the selected parts and merge them into an existing
 //                         metrics file (e.g. after one scenario was disturbed)
+//   --core v1|v2          board core compiled into the measured app (VITE_BOARD_CORE);
+//                         default v1. `--mode v2` is accepted as an alias. The app is still
+//                         built in the `measure` Vite mode, so ports and project stay the same.
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { resolve } from 'node:path'
@@ -23,6 +26,7 @@ import { METRICS_DIR, WORK_DIR, setSourceRoot, CHROME_PATH } from './lib/paths.m
 import { run } from './lib/proc.mjs'
 import { prepareSnapshot } from './lib/snapshot.mjs'
 import { markdownSummary } from './lib/report.mjs'
+import { setBoardCore } from './lib/vite-build.mjs'
 import { measureStatic } from './static/index.mjs'
 import { measureRuntime, storageGrowth } from './runtime/index.mjs'
 import { findJava21 } from './runtime/emulators.mjs'
@@ -38,6 +42,7 @@ function parseArgs(argv) {
     ref: null,
     warmup: true,
     merge: null,
+    core: 'v1',
   }
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split('=')
@@ -51,9 +56,11 @@ function parseArgs(argv) {
     else if (flag === '--ref') args.ref = value()
     else if (flag === '--no-warmup') args.warmup = false
     else if (flag === '--merge') args.merge = value()
+    else if (flag === '--core' || flag === '--mode') args.core = value()
     else throw new Error(`Unknown option ${flag}`)
   }
   if (!/^[\w.-]+$/.test(args.label)) throw new Error('--label may only contain letters, digits, ".", "_" and "-"')
+  if (!['v1', 'v2'].includes(args.core)) throw new Error('--core (or --mode) must be v1 or v2')
   args.largeRepeats ??= args.repeats
   return args
 }
@@ -109,7 +116,9 @@ if (args.ref) {
   log(`[measure] source: ${source} (${snap.dir})`)
 }
 
-const data = { label: args.label, date, source, harnessVersion: 1, options: { ...args }, ...env }
+setBoardCore(args.core)
+log(`[measure] board core: ${args.core}`)
+const data = { label: args.label, date, source, harnessVersion: 1, boardCore: args.core, options: { ...args }, ...env }
 const started = Date.now()
 if (args.only !== 'runtime') data.static = await measureStatic({ log })
 if (args.only !== 'static')

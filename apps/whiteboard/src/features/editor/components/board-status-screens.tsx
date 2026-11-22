@@ -1,6 +1,7 @@
 /** Full-page states shown instead of the canvas: access denied, not found, load failure. */
 import { useCallback, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { useBoardUpgraded } from '../board-upgrade'
 import { AccessDenied } from '../../../components/access-denied'
 import { useAuth } from '../../../lib/auth-context'
 
@@ -64,7 +65,24 @@ export function BoardNotFoundScreen() {
   )
 }
 
+/** Shown when the rollout gate refused this (v1) bundle: the board now uses the v2 core. */
+export function BoardUpgradedNotice({ inline = false }: { inline?: boolean }) {
+  return (
+    <div className={inline ? 'board-upgraded-banner' : 'access-denied-container'} role="alert" data-testid="board-upgraded">
+      <div className="access-denied-card">
+        <h2 className="access-denied-title">This board was upgraded</h2>
+        <p className="access-denied-desc">Reload the app to keep editing. Your local changes are kept on this device.</p>
+        <button className="google-share-done-btn" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function BoardLoadFailedScreen({ onRetry }: { onRetry: () => void }) {
+  const { boardId } = useParams({ strict: false }) as { boardId?: string }
+  if (useBoardUpgraded(boardId)) return <BoardUpgradedNotice />
   return (
     <div className="access-denied-container">
       <div className="access-denied-card">

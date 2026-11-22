@@ -45,6 +45,8 @@ import { useSavePipeline } from './use-save-pipeline'
 import { useBoardRename } from './use-board-rename'
 import { useConflictRecovery } from './use-conflict-recovery'
 import { resetPendingSaveForLoad } from '../pending-scene'
+import { isBoardCoreV2 } from '../../board-core/core-flag'
+import { useBoardPersistenceV2 } from './v2/use-board-persistence-v2'
 
 type AuthUser = ReturnType<typeof useAuth>['user']
 
@@ -70,7 +72,7 @@ export interface ImportContext {
   generation: number | undefined
 }
 
-export function useBoardPersistence(options: BoardPersistenceOptions) {
+function useBoardPersistenceV1(options: BoardPersistenceOptions) {
   const {
     boardId,
     refs,
@@ -309,7 +311,10 @@ export function useBoardPersistence(options: BoardPersistenceOptions) {
       return context.epoch === refs.boardEpochRef.current && context.request === refs.importRequestRef.current
     },
     /** Replaces the scene as one undoable LWW edit (B05) and saves it through the normal path. */
-    apply(api: ExcalidrawImperativeAPI, imported: { elements?: readonly any[] | null; appState?: any; files?: BinaryFiles }) {
+    apply(
+      api: ExcalidrawImperativeAPI,
+      imported: { elements?: readonly any[] | null; appState?: any; files?: BinaryFiles },
+    ) {
       const replacement = replaceSceneElementsAndDeletionLedger(
         api.getSceneElementsIncludingDeleted(),
         imported.elements ?? [],
@@ -430,4 +435,13 @@ export function useBoardPersistence(options: BoardPersistenceOptions) {
   }
 }
 
-export type BoardPersistence = ReturnType<typeof useBoardPersistence>
+export type BoardPersistence = ReturnType<typeof useBoardPersistenceV1>
+
+/**
+ * The editor's persistence boundary. `VITE_BOARD_CORE` picks the implementation
+ * once at module load (never a conditional hook call): v1 (default) or v2
+ * (`./v2/use-board-persistence-v2.ts`, on `features/board-core`).
+ */
+export const useBoardPersistence: (options: BoardPersistenceOptions) => BoardPersistence = isBoardCoreV2
+  ? useBoardPersistenceV2
+  : useBoardPersistenceV1

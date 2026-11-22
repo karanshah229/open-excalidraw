@@ -4,6 +4,7 @@
  * guest draft journaling (B68), the remote-convergence mirror (B59) and the
  * solo/collab transition flushes (B57, B58). Internal to `useBoardPersistence`.
  */
+import { noteBoardMigratedError } from '../board-upgrade'
 import { useCallback, useEffect, useRef } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import type { BoardScene } from '@agentic-whiteboard/storage'
@@ -217,6 +218,12 @@ export function useSavePipeline(options: SavePipelineOptions) {
       if (error instanceof BoardContextChangedError) return
       if (!pendingSceneRef.current) setPendingScene(refs, scene, currentOwner())
       console.error('Failed to save scene:', error)
+      if (noteBoardMigratedError(boardId, error)) {
+        // Rollout gate: the board now belongs to the v2 core; stop saving and ask for a reload.
+        setIsReadOnly(true)
+        setState('Sync failed')
+        return
+      }
       if (error instanceof SceneGenerationError || (error instanceof Error && error.message === 'BOARD_GENERATION_CONFLICT')) {
         generationConflictRef.current = true
         generationConflictReasonRef.current = 'scene-save-generation-conflict'

@@ -17,6 +17,7 @@ import type { EditorRefs } from '../editor-refs'
 import type { EditorInitialData } from '../editor-types'
 import type { BoardPersistence } from '../persistence/use-board-persistence'
 import { saveLibraryItems } from '../library'
+import { isBoardCoreV2 } from '../../board-core/core-flag'
 import { BoardMainMenu } from './board-main-menu'
 
 const slideFrameTool = { label: 'Slide', createCustomData: newSlideData }
@@ -72,7 +73,10 @@ export function BoardCanvas(props: BoardCanvasProps) {
   const { canvasEpoch, boardMeta, accessDenied, presentationConfig } = persistence.load
   const { isReadOnly, isSharedBoard, hasUnsavedChangesRef } = persistence.status
   const { onChange } = persistence.edits
-  const { onPointerUpdate, isSpectator, isTransitioningCollab, isRefreshingAfterReconnect } = persistence.room
+  const { onPointerUpdate, isSpectator, isRefreshingAfterReconnect } = persistence.room
+  // v1 freezes the canvas while live collaboration connects (its reconnect barrier needs it);
+  // v2 merges by LWW at any time, so its banner is informational and edits are never dropped.
+  const isTransitioningCollab = persistence.room.isTransitioningCollab && !isBoardCoreV2
   const history = persistence.history
   const restorationBlocked = history.restorationBlocked
   const [isSlideStageOpen, setIsSlideStageOpen] = useState(false)

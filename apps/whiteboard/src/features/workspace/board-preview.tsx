@@ -7,7 +7,16 @@ import { useAuth } from '../../lib/auth-context'
 import { useTheme } from '../../lib/theme-context'
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import { sharingService } from '../sharing/sharing-service'
+import { isBoardCoreV2 } from '../board-core/core-flag'
+import { sceneReader } from '../scenes/scene-reader'
 import type { WorkspaceBoard } from './workspace-api'
+
+/** v2 keeps no scene in the workspace store: thumbnails always read the committed head. */
+async function readPreviewScene(board: WorkspaceBoard, email?: string | null, uid?: string | null) {
+  if (isBoardCoreV2) return (await sceneReader.load(board.id))?.scene
+  const result = await sharingService.getSharedBoard(board.id, email, uid)
+  return result.status === 'allowed' ? result.config?.scene : undefined
+}
 
 const statusCopy = {
   synced: 'Synced',
@@ -56,18 +65,17 @@ export const BoardPreview = memo(function BoardPreview({
   const containerRef = useRef<HTMLDivElement>(null)
   const sceneKey = `${user?.uid ?? 'anonymous'}:${board.id}:${board.updatedAt}:${board.revision}`
   const [remoteScene, setRemoteScene] = useState<{ key: string; scene: BoardScene } | null>(null)
-  const scene = board.scene ?? (remoteScene?.key === sceneKey ? remoteScene.scene : undefined)
+  const localScene = isBoardCoreV2 ? undefined : board.scene
+  const scene = localScene ?? (remoteScene?.key === sceneKey ? remoteScene.scene : undefined)
   useEffect(() => {
-    if (board.scene || !containerRef.current) return
+    if (localScene || !containerRef.current) return
     let live = true
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return
       observer.disconnect()
-      void sharingService
-        .getSharedBoard(board.id, user?.email, user?.uid)
-        .then((result) => {
-          if (live && result.status === 'allowed' && result.config?.scene)
-            setRemoteScene({ key: sceneKey, scene: result.config.scene })
+      void readPreviewScene(board, user?.email, user?.uid)
+        .then((loaded) => {
+          if (live && loaded) setRemoteScene({ key: sceneKey, scene: loaded })
         })
         .catch(() => {
           /* Keep a neutral placeholder when access or network changes. */
@@ -78,7 +86,7 @@ export const BoardPreview = memo(function BoardPreview({
       live = false
       observer.disconnect()
     }
-  }, [board.id, board.scene, sceneKey, user?.email, user?.uid])
+  }, [board.id, localScene, sceneKey, user?.email, user?.uid])
 
   const rawBgColor = scene?.appState?.viewBackgroundColor as string | undefined
   const isDarkBg = isColorDark(rawBgColor)

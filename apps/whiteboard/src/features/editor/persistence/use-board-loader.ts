@@ -6,6 +6,7 @@
  * Case 1: the cloud share is authoritative (merged with local doc and guest draft).
  * Case 2: local-only board. Case 3: not found.
  */
+import { noteBoardMigratedError } from '../board-upgrade'
 import { useEffect, type MutableRefObject } from 'react'
 import type { BinaryFiles } from '@excalidraw/excalidraw/types'
 import { workspaceApi, workspaceStore } from '../../workspace/workspace-api'
@@ -409,6 +410,7 @@ export function useBoardLoader(options: BoardLoaderOptions) {
       })
       .catch((error) => {
         console.error('Failed to load board:', error)
+        noteBoardMigratedError(boardId, error)
         if (active) setBoardLoadFailed(true)
       })
     return () => {

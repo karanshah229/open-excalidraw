@@ -241,6 +241,10 @@ export class VersionGuard {
       }
       const signature = contentSignature(element)
       if (signature === known.signature) return element
+      // A strictly older version is a stale rendered copy (e.g. an onChange that fires before a
+      // newer remote copy reached the canvas), not a user edit: never bump it above the newer
+      // copy, or it would resurrect deleted elements. LWW keeps the newer copy.
+      if (element.version < known.version) return element
       const next = {
         ...element,
         version: Math.max(element.version, known.version) + 1,

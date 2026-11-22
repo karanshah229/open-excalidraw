@@ -7,6 +7,21 @@ import { appDir } from './paths.mjs'
 // Windows: dynamic import() needs a file:// URL, not a raw D:\ path.
 const loadVite = () => import(pathToFileURL(createRequire(`${appDir()}/package.json`).resolve('vite')).href)
 
+/** Board core compiled into the app (`--core`); v1 builds stay byte-identical to before. */
+let boardCore = 'v1'
+export const setBoardCore = (core) => (boardCore = core)
+/** Vite gives VITE_* variables already in process.env priority over .env files. */
+async function withCoreEnv(work) {
+  const previous = process.env.VITE_BOARD_CORE
+  if (boardCore === 'v2') process.env.VITE_BOARD_CORE = 'v2'
+  try {
+    return await work()
+  } finally {
+    if (previous === undefined) delete process.env.VITE_BOARD_CORE
+    else process.env.VITE_BOARD_CORE = previous
+  }
+}
+
 /**
  * Build the app.
  * - `testHooks: false`: exactly the production bundle (used for bundle-size metrics).
@@ -16,13 +31,15 @@ const loadVite = () => import(pathToFileURL(createRequire(`${appDir()}/package.j
  */
 export async function buildApp({ outDir, testHooks = false }) {
   const { build } = await loadVite()
-  const result = await build({
-    root: appDir(),
-    mode: 'measure',
-    logLevel: 'error',
-    define: testHooks ? { 'import.meta.env.DEV': 'true' } : {},
-    build: { outDir, emptyOutDir: true, reportCompressedSize: false },
-  })
+  const result = await withCoreEnv(() =>
+    build({
+      root: appDir(),
+      mode: 'measure',
+      logLevel: 'error',
+      define: testHooks ? { 'import.meta.env.DEV': 'true' } : {},
+      build: { outDir, emptyOutDir: true, reportCompressedSize: false },
+    }),
+  )
   return Array.isArray(result) ? result : [result]
 }
 

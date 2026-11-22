@@ -1,6 +1,6 @@
 # v2 board core: client half
 
-Phase 2 client for [ADR 008](../decisions/008-simple-board-core.md). Everything lives in `apps/whiteboard/src/features/board-core/` (TypeScript strict, framework-free core, one thin React adapter). Nothing imports `functions/src` or the v1 core; the editor is not wired to it yet (Phase 1/2).
+Phase 2 client for [ADR 008](../decisions/008-simple-board-core.md). Everything lives in `apps/whiteboard/src/features/board-core/` (TypeScript strict, framework-free core, one thin React adapter). Nothing imports `functions/src` or the v1 core; the editor uses it when built with `VITE_BOARD_CORE=v2` (see [v2-integration.md](v2-integration.md)).
 
 ## Module map
 
@@ -97,15 +97,15 @@ Unit tests: `tests/v2-client/merge.test.ts` (M), `cloud-scene-store.test.ts` (C)
 
 ## Tests and results (2026-11-22)
 
-| Suite                                                       | Command                                                                                | Result                           |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------- |
-| Unit: merge, format, wire, dirty                            | `node packages/mcp/node_modules/tsx/dist/cli.mjs --test tests/v2-client/merge.test.ts` | 10/10                            |
-| Unit: cloud store (in-memory backend)                       | same, `tests/v2-client/cloud-scene-store.test.ts`                                      | 13/13                            |
-| Unit: session, history, room (fakes)                        | same, `tests/v2-client/v2-board-session.test.ts`                                       | 10/10                            |
-| Format contract (backend's test)                            | `node --test tests/v2-backend/format-contract.test.mjs`                                | 2/2                              |
+| Suite                                                       | Command                                                                                | Result                            |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
+| Unit: merge, format, wire, dirty                            | `node packages/mcp/node_modules/tsx/dist/cli.mjs --test tests/v2-client/merge.test.ts` | 10/10                             |
+| Unit: cloud store (in-memory backend)                       | same, `tests/v2-client/cloud-scene-store.test.ts`                                      | 13/13                             |
+| Unit: session, history, room (fakes)                        | same, `tests/v2-client/v2-board-session.test.ts`                                       | 10/10                             |
+| Format contract (backend's test)                            | `node --test tests/v2-backend/format-contract.test.mjs`                                | 2/2                               |
 | Emulator: sync + room, two clients, Firebase JS SDK in Node | `node tests/v2-client/run-emulator-tests.mjs`                                          | 8/8, three consecutive green runs |
 
-The emulator runner assembles the **v2 rules** (repository rules plus `docs/rework/v2-rules/`, via `tests/v2-backend/assemble-rules.mjs`) into `.system_generated/v2-client/rules/`. It starts auth, Firestore, RTDB and Storage on ports 9600–9640 (`v2-client.firebase.json`, project `demo-v2-client`, UI off) and seeds the workspace docs and RTDB access mirror that the rules check, using the emulator admin token.
+The emulator runner assembles the **v2 rules** (repository rules plus `docs/rework/v2-rules/`, via `tests/v2-backend/rules-files.mjs`, which replaced `assemble-rules.mjs`; the v2 rules are now merged into the real rules files) into `.system_generated/v2-client/rules/`. It starts auth, Firestore, RTDB and Storage on ports 9600–9640 (`v2-client.firebase.json`, project `demo-v2-client`, UI off) and seeds the workspace docs and RTDB access mirror that the rules check, using the emulator admin token.
 
 - On Windows it uses Android Studio's JBR (Java 21+) and a short `TMP`/`TEMP` under `.system_generated/tmp`.
 - It does not set `JAVA_TOOL_OPTIONS`: Java echoes it on stderr and firebase-tools then treats the Storage rules runtime as failed.
@@ -134,7 +134,7 @@ The emulator runner assembles the **v2 rules** (repository rules plus `docs/rewo
 - **First head write binds the board's real owner**, not the caller: `HeadWrite.ownerId`/`projectId` come from `boardOwnerId`/`projectId` (an editor may create the first head of a shared board). Uploads carry `uploaderUid/ownerId/projectId` custom metadata because Storage rules need the binding before a head exists.
 - **Named checkpoint = one forced `named` revision** carrying the current content (pending edits merged in); the backend trigger lists that object itself as `versions/{newRevision}` with the label and no expiry (v2-backend.md deviations).
 - **Images swept during a long offline stretch**: a file not referenced by the current head is re-checked (and re-uploaded from local bytes) when our last confirmation is older than half the 1-day orphan grace.
-- **onDisconnect ordering (B49)**: the v2 RTDB rules let a caller remove only a record that already holds its uid, so arming `onDisconnect().remove()` on a missing session/presence record is denied. The transport tries to arm first and, if denied, writes then arms. Session ids are per instance, so no other connection can remove the record; the remaining risk is a record left behind if the socket drops between the two calls (cleared by the backend's stale-presence cleanup).
+- **onDisconnect ordering (B49)**: resolved. The merged RTDB rules allow arming `onDisconnect().remove()` on a missing session/presence record, and `firebase-room-transport.ts` now arms it before every session/presence write (no write-then-arm fallback).
 - **Abandoned-room recovery (B21) is a one-shot `get` on open**, not a listener, so it does not break lazy collaboration (B56); the opener saves recovered records (a write on open, only when such records exist and only for editors).
 - **Stale re-base**: ADR §2.1 says a client whose base is older than the horizon re-bases. Implemented as `rebaseStaleLocal`: elements the old base knew that are missing from the cloud are dropped (deleted and pruned meanwhile); elements created after the base are kept.
 - **Oversized elements (B54)**: skipped live; peers receive them from the next head via the head listener.
@@ -149,7 +149,7 @@ The emulator runner assembles the **v2 rules** (repository rules plus `docs/rewo
 
 ## Open questions
 
-1. RTDB rules: allowing `!newData.exists() && !data.exists()` for sessions/presence would let the client arm `onDisconnect` before the first write (strict B49 order) and save a denied round trip.
+1. ~~RTDB rules: allow arming `onDisconnect` before the first write.~~ Resolved by the backend integration (strict B49 order).
 2. Private (unshared) boards have no RTDB access mirror, so they must run without a room (`collaboration: false`, the hook default); two tabs of the same owner then sync through the head listener only. Passing a room for a private board would retry the denied session write forever (bounded backoff, 5 s cap).
-3. Storage rules deny `getMetadata` on a missing object, so the client double-checks a denied file upload with a read. A rule allowing metadata reads of missing objects for editors would save one request.
+3. ~~Storage rules deny `getMetadata` on a missing object.~~ Resolved: the merged storage rules allow an existence check of a missing file (`allow get: if resource == null ...`).
 4. `firebase/storage` uploads retry up to 10 min by default; the store relies on `Connectivity` to avoid starting uploads offline. Consider lowering `maxUploadRetryTime` for v2.

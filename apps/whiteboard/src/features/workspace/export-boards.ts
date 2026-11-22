@@ -8,6 +8,11 @@ import { sharingService } from '../sharing/sharing-service'
 import { sceneService } from '../scenes/scene-service'
 import { restoreSceneAssets } from '../assets/scene-assets'
 import { mergeDeltaRecordsOntoBase, reconcileElementsLWW } from '../collaboration/reconcile'
+import { isBoardCoreV2 } from '../board-core/core-flag'
+import { sceneReader } from '../scenes/scene-reader'
+import { localKeyValueBackend } from '../board-core/services'
+import { LocalSceneStore } from '../board-core/local-scene-store'
+import { mergeElements } from '../board-core/merge'
 
 export const exportFormats = ['excalidraw', 'svg', 'png'] as const
 export type ExportFormat = (typeof exportFormats)[number]
@@ -115,7 +120,30 @@ async function enumerate(projectId?: string, includeShared = false): Promise<Exp
 }
 
 type Capture = { scenes: { scene: BoardScene; variant: '' | 'local' | 'cloud' }[]; localEdits: boolean }
+/**
+ * v2: the committed head plus this device's unsynced v2 edits (merged LWW), so
+ * an export taken while offline or mid-save still contains the latest drawing.
+ */
+async function captureV2(board: ExportBoard): Promise<Capture> {
+  const uid = getFirebaseAuth()?.currentUser?.uid ?? null
+  const local = await new LocalSceneStore({ backend: localKeyValueBackend(), boardId: board.id, ownerUid: uid })
+    .read()
+    .catch(() => null)
+  const cloud = navigator.onLine ? await sceneReader.load(board.id, (local?.scene.files ?? {}) as BoardScene['files']) : null
+  if (!cloud && !local) throw new Error('Board has no readable scene.')
+  if (!cloud) return { scenes: [{ scene: local!.scene as unknown as BoardScene, variant: '' }], localEdits: Boolean(local?.pending) }
+  if (!local?.pending) return { scenes: [{ scene: cloud.scene, variant: '' }], localEdits: false }
+  const scene: BoardScene = {
+    ...cloud.scene,
+    elements: mergeElements(local.scene.elements as any[], cloud.scene.elements as any[]) as BoardScene['elements'],
+    appState: { ...cloud.scene.appState, ...local.scene.appState } as BoardScene['appState'],
+    files: { ...cloud.scene.files, ...(local.scene.files as BoardScene['files']) },
+  }
+  return { scenes: [{ scene, variant: '' }], localEdits: true }
+}
+
 async function capture(board: ExportBoard): Promise<Capture> {
+  if (isBoardCoreV2) return captureV2(board)
   const uid = getFirebaseAuth()?.currentUser?.uid
   const owned = board.project.ownerId === (uid ?? 'local-user')
   const local = owned ? await workspaceStore.loadBoard(board.id) : null
