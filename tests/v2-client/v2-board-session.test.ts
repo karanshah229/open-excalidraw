@@ -392,3 +392,53 @@ test('presence: throttled cursor, cleared on blur and after idle (B47)', async (
   a.session.dispose()
   b.session.dispose()
 })
+
+test('in-place element mutation (Excalidraw mutateElement mid-gesture) is still saved and broadcast', async () => {
+  // Regression: the session stored the editor's own element objects as its persisted base.
+  // Excalidraw then mutated the drawn element in place on pointer-up (v3 → v4), so the base
+  // silently became v4 too: nothing looked dirty, the final frame was never saved or broadcast,
+  // and peers stayed on the half-drawn shape.
+  const cloud = new MemoryCloudBackend()
+  const server = new FakeRoomServer()
+  const boardId = newBoard()
+  const a = make({ boardId, cloud, room: new FakeRoomTransport(server, 'user-a') })
+  let bScene: El[] = []
+  const b = make({
+    boardId,
+    cloud,
+    room: new FakeRoomTransport(server, 'user-b'),
+    identity: { uid: 'user-b', name: 'B', color: '#0f0' },
+    ownerUid: 'user-b',
+    getRenderedElements: () => bScene,
+  })
+  b.session.remote$.subscribe((u) => {
+    if (u) bScene = mergeElements(bScene, [...u.elements])
+  })
+  await a.session.load()
+  bScene = [...(await b.session.load()).scene.elements]
+  await waitFor(() => a.session.room.mode$.get() === 'collab' && b.session.room.mode$.get() === 'collab')
+
+  // Mid-gesture frame, saved and committed.
+  const drawn = el('ellipse', 3, 30, { width: 90 }) as El & { version: number; versionNonce: number; width: number }
+  a.session.saveLocal(scene([drawn]))
+  await waitFor(() => idle(a.session) && cloud.heads.has(boardId))
+  assert.equal((await headElements(cloud, boardId))[0].version, 3)
+
+  // Pointer-up: the same object is mutated in place, then onChange fires with it again.
+  Object.assign(drawn, { version: 4, versionNonce: 40, width: 179, updated: Date.now() + 1 })
+  const result = a.session.saveLocal(scene([drawn]))
+  assert.equal(result.accepted, true, 'the mutated element is a change')
+  await waitFor(() => bScene.find((e) => e.id === 'ellipse')?.version === 4, 3000, 'final frame reaches B')
+  await waitFor(() => idle(a.session), 3000, 'author saves the final frame')
+  const saved = (await headElements(cloud, boardId))[0] as El & { width: number }
+  assert.equal(saved.version, 4)
+  assert.equal(saved.width, 179)
+
+  // Copies handed to the editor never alias session state either.
+  const update = [...b.remotes].reverse().find((u) => u.elements.some((e) => e.id === 'ellipse'))!
+  Object.assign(update.elements.find((e) => e.id === 'ellipse')!, { width: 1 })
+  const bView = (b.session as unknown as { view: BoardScene<El> }).view
+  assert.equal((bView.elements.find((e) => e.id === 'ellipse') as El & { width: number }).width, 179)
+  a.session.dispose()
+  b.session.dispose()
+})

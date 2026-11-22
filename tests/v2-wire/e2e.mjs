@@ -291,6 +291,63 @@ await scenario(
   },
 )
 
+await scenario(
+  'gesture',
+  'slow draw and drag gestures (longer than the save debounce) reach peers and the head in their final form',
+  async () => {
+    // Regression: Excalidraw mutates the drawn element in place. A save that ran mid-gesture
+    // kept that object as the persisted base, so the final frame looked already saved and was
+    // never saved or broadcast: peers kept the half-drawn shape. Fast gestures hide it.
+    const slowDrag = async (page, from, to) => {
+      await page.bringToFront()
+      await page.mouse.move(from[0], from[1])
+      await page.mouse.down()
+      for (let step = 1; step <= 12; step++) {
+        const t = step / 12
+        await page.mouse.move(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t)
+        await sleep(120) // ~1.4 s in total: several save debounces elapse mid-gesture
+      }
+      await page.mouse.up()
+    }
+    const before = new Set(await liveIds(owner))
+    await owner.bringToFront()
+    await owner.mouse.click(700, 60)
+    await owner.keyboard.press('Escape')
+    await owner.keyboard.press('o')
+    await slowDrag(owner, [300, 600], [520, 760])
+    await owner.keyboard.press('Escape')
+    const drawnId = (await liveIds(owner)).find((id) => !before.has(id))
+    assert.ok(drawnId, 'ellipse drawn')
+    // Drag-move it slowly too (selection tool; grab its outline at the left edge).
+    await owner.keyboard.press('v')
+    const grab = await owner.evaluate((id) => {
+      const e = window.__excalidrawAPI.getSceneElements().find((x) => x.id === id)
+      const { scrollX, scrollY, zoom } = window.__excalidrawAPI.getAppState()
+      return [(e.x + scrollX) * zoom.value, (e.y + e.height / 2 + scrollY) * zoom.value]
+    }, drawnId)
+    await slowDrag(owner, grab, [grab[0] + 150, grab[1] - 60])
+    await owner.keyboard.press('Escape')
+    await waitConverged([owner, editor, guest])
+    await waitForSynced(owner)
+    const shape = (page) =>
+      page.evaluate((id) => {
+        const e = window.__excalidrawAPI.getSceneElements().find((x) => x.id === id)
+        return e && [e.version, Math.round(e.x), Math.round(e.y), Math.round(e.width), Math.round(e.height)]
+      }, drawnId)
+    const ownerShape = await shape(owner)
+    assert.deepEqual(await shape(guest), ownerShape, 'guest has the final shape and position')
+    assert.deepEqual(await shape(editor), ownerShape, 'editor has the final shape and position')
+    const headShape = await owner.evaluate(async ({ id, board }) => {
+      const { boardCoreServices } = await import('/src/features/scenes/scene-reader-v2.ts')
+      const { readHeadScene } = await import('/src/features/board-core/scene-reader-core.ts')
+      const result = await readHeadScene(boardCoreServices().cloud, board)
+      const e = result.scene.elements.find((x) => x.id === id)
+      return e && [e.version, Math.round(e.x), Math.round(e.y), Math.round(e.width), Math.round(e.height)]
+    }, { id: drawnId, board: boardId })
+    assert.deepEqual(headShape, ownerShape, 'the persisted head has the final shape and position')
+  },
+)
+
 await scenario('undo-remote', 'remote edits never enter local undo; undo of a deletion syncs (B36, B41)', async () => {
   await drawRectangle(owner, 1100, 650, 50, 40)
   trace('undo-remote 1')

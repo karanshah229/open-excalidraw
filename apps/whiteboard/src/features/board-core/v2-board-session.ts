@@ -37,7 +37,15 @@ import {
 import { createCloudHistory, createLocalHistory, type HistoryHost, type HistorySaveOptions } from './history-client'
 import { LiveRoomController, type ActivitySource, type RoomIdentity } from './live-room'
 import { LocalSceneStore, mergeScenes, type KeyValueBackend } from './local-scene-store'
-import { VersionGuard, buildVersionIndex, mergeElements, rebaseStaleLocal, winsOver } from './merge'
+import {
+  ElementSnapshotter,
+  VersionGuard,
+  buildVersionIndex,
+  copyElements,
+  mergeElements,
+  rebaseStaleLocal,
+  winsOver,
+} from './merge'
 import type { RoomTransport } from './room-transport'
 import {
   ValueStore,
@@ -122,6 +130,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private disposed = false
   private localPending = false
   private remoteSeq = 0
+  /** The editor mutates its element objects in place; session state only holds snapshots. */
+  private readonly snapshots = new ElementSnapshotter()
   private unsubscribers: Array<() => void> = []
   private localWriteRunning: Promise<void> | null = null
   private localWriteQueued = false
@@ -262,7 +272,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.refreshStatus()
     return {
       boardId: this.boardId,
-      scene: this.view,
+      scene: { ...this.view, elements: copyElements(this.view.elements) },
       role: this.role,
       revision: this.cloud!.currentHead?.revision ?? null,
       source,
@@ -287,7 +297,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.refreshStatus()
     return {
       boardId: this.boardId,
-      scene: this.view,
+      scene: { ...this.view, elements: copyElements(this.view.elements) },
       role: this.role,
       revision: null,
       source,
@@ -336,7 +346,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
 
   saveLocal(scene: BoardScene<E>, options: { reason?: SaveReason } = {}): SaveLocalResult<E> {
     if (this.disposed || !this.loaded || !this.canWrite()) return { accepted: false, bumped: [] }
-    const { elements, bumped } = this.guard.normalize(scene.elements, this.clock.now())
+    const { elements, bumped } = this.guard.normalize(this.snapshots.snapshot(scene.elements), this.clock.now())
     const previous = this.view
     const changed = changedElements(elements, previous.elements)
     const appState = pickPersistedAppState(scene.appState as Record<string, unknown>)
@@ -419,9 +429,11 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private commitScene(scene: BoardScene<E>, options: HistorySaveOptions): Promise<void> {
     if (!this.canWrite()) return Promise.reject(new Error('Board is read-only'))
     const previous = this.view
-    this.guard.observe(scene.elements)
+    // The restore result is also handed to the editor, which may mutate those objects.
+    const elements = copyElements(scene.elements)
+    this.guard.observe(elements)
     this.view = {
-      elements: mergeElements(scene.elements, previous.elements),
+      elements: mergeElements(elements, previous.elements),
       appState: { ...scene.appState },
       files: mergeFiles(previous.files, scene.files),
     }
@@ -475,7 +487,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   }
 
   private emitRemote(update: Omit<RemoteSceneUpdate<E>, 'seq'>): void {
-    this.remote$.set({ ...update, seq: ++this.remoteSeq })
+    // Hand the editor copies: it may mutate them in place, which must not alter the view or base.
+    this.remote$.set({ ...update, elements: copyElements(update.elements), seq: ++this.remoteSeq })
   }
 
   /** Peer fallback (ADR §2.3): if the author does not persist within 5 s + jitter, an editor peer saves. */

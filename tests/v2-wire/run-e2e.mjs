@@ -44,12 +44,12 @@ function stopAll() {
     else child.kill('SIGTERM')
   }
 }
-async function waitHttp(url, timeoutMs, label) {
+async function waitHttp(url, timeoutMs, label, ready = () => true) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (
       await fetch(url)
-        .then(() => true) // any HTTP answer means the server is listening
+        .then((response) => ready(response)) // by default any HTTP answer means the server is listening
         .catch(() => false)
     )
       return
@@ -82,11 +82,12 @@ try {
   await waitHttp('http://127.0.0.1:9910/', 180_000, 'Auth emulator')
   await waitHttp('http://127.0.0.1:9930/.json?ns=demo-image-persistence', 180_000, 'RTDB emulator')
   await waitHttp('http://127.0.0.1:9940/', 180_000, 'Storage emulator')
-  // The functions emulator answers once migrateBoardToV2 is loaded.
   await waitHttp(
     'http://127.0.0.1:9950/demo-image-persistence/us-central1/migrateBoardToV2',
     180_000,
     'Functions emulator',
+    // The emulator answers 404 until it has loaded the function definitions.
+    (response) => response.status !== 404,
   )
   await waitHttp('http://127.0.0.1:5190/', 120_000, 'Vite v2')
   await waitHttp('http://127.0.0.1:5191/', 120_000, 'Vite v1')

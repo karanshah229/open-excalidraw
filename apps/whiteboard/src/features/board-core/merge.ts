@@ -259,6 +259,41 @@ export class VersionGuard {
   }
 }
 
+// ---- Editor isolation ----
+
+/**
+ * Excalidraw mutates element objects in place during a gesture (`mutateElement` changes the
+ * object and bumps `version`, `versionNonce` and `updated`). Session state (view, persisted
+ * base, dirty-signature cache, broadcast diff) must never alias the editor's objects, or a
+ * finished stroke silently rewrites the "already saved" copy and is never saved or broadcast.
+ *
+ * `snapshot` returns frozen-in-time shallow copies, reusing the previous copy while an
+ * object's version stamp is unchanged, so an idle large scene is not re-copied every frame.
+ * Shallow is enough: Excalidraw replaces nested values (points, boundElements) rather than
+ * mutating them.
+ */
+export class ElementSnapshotter {
+  private readonly copies = new WeakMap<object, { stamp: string; copy: SceneElement }>()
+
+  snapshot<E extends SceneElement>(elements: readonly E[]): E[] {
+    return elements.map((element) => this.one(element))
+  }
+
+  one<E extends SceneElement>(element: E): E {
+    const stamp = `${element.version}:${element.versionNonce}:${element.updated ?? ''}`
+    const cached = this.copies.get(element)
+    if (cached && cached.stamp === stamp) return cached.copy as E
+    const copy = { ...element }
+    this.copies.set(element, { stamp, copy })
+    return copy
+  }
+}
+
+/** Shallow copies for handing session-owned elements to the editor, which may mutate them. */
+export function copyElements<E extends SceneElement>(elements: readonly E[]): E[] {
+  return elements.map((element) => ({ ...element }))
+}
+
 // ---- Files ----
 
 /** File ids referenced by any element, including tombstones (undo keeps images; B82). */
