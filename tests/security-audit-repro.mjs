@@ -20,7 +20,11 @@ process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:18080'
 process.env.FIREBASE_DATABASE_EMULATOR_HOST = '127.0.0.1:19000'
 process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:19199'
 process.env.GCLOUD_PROJECT = projectId
-process.env.FIREBASE_CONFIG = JSON.stringify({ projectId, databaseURL: `http://127.0.0.1:19000?ns=${projectId}` })
+process.env.FIREBASE_CONFIG = JSON.stringify({
+  projectId,
+  databaseURL: `http://127.0.0.1:19000?ns=${projectId}`,
+  storageBucket: `${projectId}.appspot.com`,
+})
 process.env.FIRESTORE_FUNCTION_REGION = 'us-central1'
 process.env.SYNC_ACCESS_FUNCTION_REGION = 'us-central1'
 process.env.ASSET_ENFORCE_APP_CHECK = 'false'
@@ -135,17 +139,20 @@ async function run() {
   assert.equal((await rtdb.ref(`boardAccess/${reordered.boardId}/publicWrite`).get()).val(), false)
   console.log('FIXED: a delayed old Firestore event does not restore a public RTDB ACL')
 
-  // Room sessions: own uid only, but joinedAt is any number up to now + 60 s. Sessions are ranked
-  // by joinedAt (live-room.ts), so early fake sessions push real editors beyond the live cap.
+  // Room sessions (finding #13): sessions are ranked by joinedAt (live-room.ts), so joinedAt must be
+  // the server time on create and can never move earlier; early fake sessions are refused.
   for (let i = 0; i < 11; i++) {
     const sessionId = `fake-${i}`
-    assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/sessions/${sessionId}`, guest, 'PUT', { uid: guest.uid, joinedAt: 0 })).status, 200)
-    assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/presence/${sessionId}`, guest, 'PUT', {
-      uid: guest.uid, name: 'Fake user', color: '#000', role: 'viewer', lastSeen: 1,
-    })).status, 200)
+    assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/sessions/${sessionId}`, guest, 'PUT', { uid: guest.uid, joinedAt: 0 })).status, 401)
   }
-  console.log('REPRODUCED: one viewer creates 11 early-ranked room sessions (joinedAt 0) with presence')
-  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/presence/fake-0`, guest, 'PUT', {
+  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/sessions/honest`, guest, 'PUT', { uid: guest.uid, joinedAt: { '.sv': 'timestamp' } })).status, 200)
+  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/sessions/honest/joinedAt`, guest, 'PUT', 0)).status, 401)
+  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/sessions/honest/canEdit`, guest, 'PUT', true)).status, 401)
+  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/presence/honest`, guest, 'PUT', {
+    uid: guest.uid, name: 'Viewer', color: '#000', role: 'viewer', lastSeen: 1,
+  })).status, 200)
+  console.log('FIXED: a viewer cannot create early-ranked room sessions (joinedAt is server time) or claim canEdit')
+  assert.equal((await rtdbRequest(`rooms/${linkView.boardId}/presence/honest`, guest, 'PUT', {
     uid: guest.uid, name: { invalid: true }, color: '#000', role: 'viewer', lastSeen: 1,
   })).status, 401)
   console.log('FIXED: viewers cannot publish a non-string display name')
@@ -180,8 +187,14 @@ async function run() {
   await uploadBytes(object, new Uint8Array(64), { contentType: 'image/png' })
   const downloadUrl = await getDownloadURL(object)
   await adb.doc(`boardShares/${storagePublic.boardId}`).update({ generalAccess: 'restricted' })
+  // Rules alone cannot stop a token URL; the boardShares write trigger strips the tokens (finding #11).
   assert.equal((await fetch(downloadUrl)).status, 200)
-  console.log('REPRODUCED: a reader-minted download token URL still downloads a v2 image after access revocation')
+  await handlers.revokeBoardTokensOnAccessChange.run({
+    params: { boardId: storagePublic.boardId },
+    data: { before: { data: () => storagePublic }, after: { data: () => ({ ...storagePublic, generalAccess: 'restricted' }) } },
+  })
+  assert.equal((await fetch(downloadUrl)).status, 403)
+  console.log('FIXED: a reader-minted download token URL stops working once access is revoked (tokens stripped)')
 }
 try { await run() } finally {
   await Promise.all(apps.map(deleteApp))

@@ -15,7 +15,8 @@ export {
 
 initializeApp()
 
-// Board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2, renameBoardV2.
+// Board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2, renameBoardV2,
+// revokeBoardTokensOnAccessChange, revokeProjectTokensOnAccessChange.
 export * from './v2/index.js'
 
 export { slideNotes } from './slide-notes.js'

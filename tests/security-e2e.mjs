@@ -399,7 +399,7 @@ try {
       limitation: 'Bounded samples; no flood, quota exhaustion, or billing incident simulated' }
   })
 
-  await run(11, 'A reader-minted download token for a v2 image file bypasses later board revocation', 'REPRODUCED', async () => {
+  await run(11, 'A reader-minted download token for a v2 image file stops working after board revocation', 'FIXED', async () => {
     const id = `${prefix}-11`; await seedBoard(id); await putShare(config(id, 'anyone_with_link', 'editor'))
     const object = st.ref(attacker.storage, `boards/${id}/files/fixture11`), secret = `synthetic-secret-${prefix}`
     await st.uploadBytes(object, new TextEncoder().encode(secret), { contentType: 'image/png' })
@@ -408,10 +408,18 @@ try {
     await db.doc(`boardShares/${id}`).update({ generalAccess: 'restricted', accessRevision: 2 })
     let metadataAfterRevocation = 'accepted'
     await st.getMetadata(object).catch((error) => { metadataAfterRevocation = error.code })
-    const response = await fetch(url)
-    const body = await response.text()
+    // Token URLs bypass the rules; the revokeBoardTokensOnAccessChange trigger strips the tokens
+    // shortly after the revocation, so wait for it (bounded) before judging.
+    let response, body, waitedMs
+    for (const started = Date.now(); ; ) {
+      response = await fetch(url)
+      body = await response.text()
+      waitedMs = Date.now() - started
+      if (response.status !== 200 || waitedMs > 30000) break
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
     return { reproduced: response.status === 200 && body === secret, retainedUrlAnonymousHTTP: response.status,
-      downloadedExactFixture: body === secret, postRevocationRuleCheckedMetadata: metadataAfterRevocation,
+      downloadedExactFixture: body === secret, postRevocationRuleCheckedMetadata: metadataAfterRevocation, waitedMs,
       prerequisite: 'Any reader of the board (getDownloadURL needs only read access) before revocation' }
   })
 
@@ -421,14 +429,15 @@ try {
     return { reproduced: !fixed, protocolOutput: stdout.trim().split('\n'), limitation: 'Loopback bind is asserted in tests/security-fixes/mcp-bridge.test.ts' }
   })
 
-  await run(13, 'A link viewer can register many early-ranked room sessions (joinedAt is not checked against server time)', 'REPRODUCED', async () => {
+  await run(13, 'A link viewer cannot register early-ranked room sessions (joinedAt must be server time)', 'FIXED', async () => {
     const id = `${prefix}-13`; await seedBoard(id); await putShare(config(id, 'anyone_with_link', 'viewer'))
     // live-room.ts ranks sessions by joinedAt; the first MAX_LIVE_EDITORS (10) edit, later ones
-    // only watch. Ten client-chosen joinedAt=0 sessions rank before every real editor.
+    // only watch. Ten client-chosen joinedAt=0 sessions would rank before every real editor; the
+    // rules now require joinedAt to be the server time on create (finding #13).
     const statuses = []
     for (let i = 0; i < 10; i++) statuses.push((await rest(`rooms/${id}/sessions/early-${i}`, 'PUT', { uid: attackerUid, joinedAt: 0 })).status)
     const accepted = statuses.filter((status) => status === 200).length
-    return { reproduced: accepted === 10, earlySessionsAccepted: accepted, joinedAt: 0,
+    return { reproduced: accepted > 0, earlySessionsAccepted: accepted, joinedAt: 0,
       effect: 'every later session (owner and editors) is ranked beyond the live-editor cap and becomes a spectator' }
   })
 } finally {

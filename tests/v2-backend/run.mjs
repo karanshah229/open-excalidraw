@@ -3,6 +3,7 @@
  *
  *   node tests/v2-backend/run.mjs            # build, assemble rules, run all phases
  *   node tests/v2-backend/run.mjs --skip-e2e # skip the functions-emulator trigger phase
+ *   node tests/v2-backend/run.mjs --only=revocation --skip-e2e  # phase A files whose name matches
  *
  * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
  *    and adds a tiny entry that exports only the v2 functions.
@@ -99,7 +100,10 @@ if (isWindows && process.env.V2_JAVA_SOCKET_DIR) {
 const firebase = (only, script) =>
   run(quote(join(repoRoot, 'node_modules', '.bin', 'firebase')), ['emulators:exec', '--config', quote(config), '--project', PROJECT, '--only', only, quote(script)], { env, cwd: work })
 
-const testFiles = (await readdir(here)).filter((name) => name.endsWith('.test.mjs')).sort()
+const onlyFiles = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length)
+const testFiles = (await readdir(here))
+  .filter((name) => name.endsWith('.test.mjs') && (!onlyFiles || name.includes(onlyFiles)))
+  .sort()
 const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
 let failed = false
 console.log('[v2] phase A: rules, checkpoint, cleanup, migration, notes, format')

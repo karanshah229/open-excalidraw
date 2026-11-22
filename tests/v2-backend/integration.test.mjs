@@ -158,7 +158,7 @@ describe('v2 rules changes from the integration', () => {
     ok(await rtdbDelete(`rooms/${boardId}/presence/${sessionId}`, viewer), 'arm presence removal before first write')
     denied(await rtdbDelete(`rooms/${boardId}/sessions/${sessionId}`, other), 'no read access: still denied')
 
-    ok(await rtdbPut(`rooms/${boardId}/sessions/${sessionId}`, viewer, { uid: viewerUid, joinedAt: Date.now() }), 'join')
+    ok(await rtdbPut(`rooms/${boardId}/sessions/${sessionId}`, viewer, { uid: viewerUid, joinedAt: { '.sv': 'timestamp' } }), 'join')
     ok(
       await rtdbPut(`rooms/${boardId}/presence/${sessionId}`, viewer, { uid: viewerUid, name: 'V', color: '#000', role: 'viewer', lastSeen: Date.now() }),
       'presence for the own session',

@@ -220,9 +220,9 @@ describe('v2 rules', () => {
     const editorSession = unique('s_editor')
     const viewerSession = unique('s_viewer')
     ok(await rtdbPut(`${room}/sessions/${editorSession}`, editor.token, { uid: editor.uid, joinedAt: { '.sv': 'timestamp' } }), 'editor joins')
-    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, editor.token, { uid: viewer.uid, joinedAt: 1 }), 'session for another uid')
-    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, stranger.token, { uid: stranger.uid, joinedAt: 1 }), 'stranger joins')
-    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, editor.token, { uid: editor.uid, joinedAt: 1, extra: true }), 'extra session field')
+    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, editor.token, { uid: viewer.uid, joinedAt: { '.sv': 'timestamp' } }), 'session for another uid')
+    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, stranger.token, { uid: stranger.uid, joinedAt: { '.sv': 'timestamp' } }), 'stranger joins')
+    denied(await rtdbPut(`${room}/sessions/${unique('s')}`, editor.token, { uid: editor.uid, joinedAt: { '.sv': 'timestamp' }, extra: true }), 'extra session field')
     ok(await rtdbPut(`${room}/sessions/${viewerSession}`, viewer.token, { uid: viewer.uid, joinedAt: { '.sv': 'timestamp' } }), 'viewer joins')
     denied(await rtdbDelete(`${room}/sessions/${editorSession}`, viewer.token), 'viewer removes editor session')
     const presence = (uid, extra = {}) => ({

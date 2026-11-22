@@ -4,7 +4,8 @@ import { defineString } from 'firebase-functions/params';
 import { mirrorCurrentPolicy } from './project-access.js';
 export { manageProject, manageBoardAccess, listSharedProjects, createProjectBoard, mirrorProjectAccess, publishProjectBoard, syncBoardShareView, syncProjectShareView, } from './project-access.js';
 initializeApp();
-// Board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2, renameBoardV2.
+// Board core (ADR 008): checkpointSceneHead, cleanupV2Scenes, migrateBoardToV2, renameBoardV2,
+// revokeBoardTokensOnAccessChange, revokeProjectTokensOnAccessChange.
 export * from './v2/index.js';
 export { slideNotes } from './slide-notes.js';
 // Deploy-time parameter: keeps the trigger next to Firestore instead of an implicit default region.

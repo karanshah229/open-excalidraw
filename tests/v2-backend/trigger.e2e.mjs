@@ -1,9 +1,24 @@
 /**
  * End-to-end wiring on the functions emulator: the deployed `checkpointSceneHead` trigger reacts to
- * head writes, and the `migrateBoardToV2` callable answers over HTTP. Run by run.mjs (phase B).
+ * head writes, the `migrateBoardToV2` callable answers over HTTP, and the download-token revocation
+ * trigger (finding #11) reacts to boardShares writes. Run by run.mjs (phase B).
  */
 import assert from 'node:assert/strict'
-import { db, element, headDoc, idToken, MINUTE, objectExists, PROJECT, putSceneObject, seedBoard, unique, v2 } from './helpers.mjs'
+import {
+  BUCKET,
+  clientUpload,
+  db,
+  element,
+  headDoc,
+  idToken,
+  MINUTE,
+  objectExists,
+  PROJECT,
+  putSceneObject,
+  seedBoard,
+  unique,
+  v2,
+} from './helpers.mjs'
 
 const format = await v2('format')
 const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST ?? '127.0.0.1:9550'
@@ -60,4 +75,23 @@ const denied = await fetch(`http://${functionsHost}/${PROJECT}/us-central1/migra
 })
 assert.equal(denied.status, 403)
 console.log('trigger e2e: migrate callable OK')
+
+// Finding #11: turning link sharing off strips the download tokens a link reader saw (deployed trigger).
+const shared = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'editor' })
+const filePath = `boards/${shared.boardId}/files/${unique('img')}`
+const objectUrl = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${BUCKET}/o/${encodeURIComponent(filePath)}`
+const upload = await clientUpload(filePath, idToken(unique('link_editor')), new Uint8Array([1, 2, 3]), 'image/png', {
+  ownerId: shared.ownerId,
+  projectId: shared.projectId,
+})
+assert.equal(upload.status, 200, JSON.stringify(upload.body))
+const leakedToken = upload.body.downloadTokens
+const tokenStatus = async () => (await fetch(`${objectUrl}?alt=media&token=${encodeURIComponent(leakedToken)}`)).status
+assert.equal(await tokenStatus(), 200)
+await db.doc(`boardShares/${shared.boardId}`).update({ name: 'Renamed only' })
+await new Promise((resolve) => setTimeout(resolve, 3000))
+assert.equal(await tokenStatus(), 200, 'a write that removes no reader keeps tokens')
+await db.doc(`boardShares/${shared.boardId}`).update({ generalAccess: 'restricted' })
+await eventually(async () => (await tokenStatus()) === 403, 'token URL refused after link sharing is turned off')
+console.log('trigger e2e: download-token revocation trigger OK')
 process.exit(0)
