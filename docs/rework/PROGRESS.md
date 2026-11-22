@@ -8,12 +8,12 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0a | Bug-fix archaeology: catalogue every bug fix and the special handling it introduced, so the new core keeps the behaviour | in progress |
+| 0a | Bug-fix archaeology: catalogue every bug fix and the special handling it introduced, so the new core keeps the behaviour | done — [bug-ledger.md](bug-ledger.md): 94 fixes, 52-item contract |
 | 0b | Baseline measurements of the current approach (static + runtime), with a re-runnable harness | in progress |
-| 0c | Fix critical security holes C1–C5 | in progress |
+| 0c | Fix critical security holes C1–C5 | done — `2a59f2b`, [security-fixes.md](security-fixes.md) (deploy order: hosting → functions → backfill → rules) |
 | 0d | CI and Windows-safe test runners | in progress |
-| 1 | Split `BoardEditor` behind a board-session seam | not started |
-| 2 | New core: scenes, history, collaboration (simple design) + migration | not started |
+| 1 | Split `BoardEditor` behind a board-session seam, then fix H1, H2, M1, M2 | in progress |
+| 2 | New core: scenes, history, collaboration (simple design) + migration | in progress — backend (`functions/src/v2`) and client (`features/board-core`) modules being built in isolation |
 | 3 | Delete old core, clean feature modules, compare metrics | not started |
 
 ## Working rules for agents
@@ -28,8 +28,11 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 | Baseline measurement | `measure.firebase.json` | 9300–9399 |
 | Security fixes | `security-fixes.firebase.json` | 9400–9499 |
 | CI runners | existing configs (sequentially) | as configured |
+| v2 backend | `v2-backend.firebase.json` | 9500–9599 |
+| v2 client | `v2-client.firebase.json` | 9600–9699 |
+| Phase 1 editor split | `phase1.firebase.json` | 9700–9799 |
 
-- **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). Java 17 is on PATH.
+- **Firebase CLI:** `pnpm exec firebase …` (installed as a workspace dev dependency). firebase-tools 15 needs **Java 21+**: set `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, put its `bin` first on PATH, and set `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<short dir>`.
 - **Chrome:** `C:\Program Files\Google\Chrome\Application\chrome.exe`, via `puppeteer-core`, headless.
 - **Never touch production** (`open-excalidraw-b2ab4`) or the dev project (`open-excalidraw-dev-2`). No deploys. Emulators use `demo-*` project IDs only.
 
@@ -39,3 +42,4 @@ Branch: `rework/simple-core` (local only, not pushed). Nothing is deployed to an
 |---|---|
 | 2026-11-22 | Branch created; codebase docs committed (`f569844`); `firebase-tools` added as a dev dependency |
 | 2026-11-22 | Phase 0 agents launched (ledger, baseline, security, CI). [ADR 008](../decisions/008-simple-board-core.md) drafted: the target design for scenes, history, collaboration and the `BoardSession` seam |
+| 2026-11-22 | Bug ledger + ADR 008 committed (`da85ed7`). Security fixes C1–C5 committed (`2a59f2b`). Phase 1 (editor split) and Phase 2 backend/client agents launched |
