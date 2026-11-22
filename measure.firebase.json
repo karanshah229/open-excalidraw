@@ -1,0 +1,27 @@
+{
+  "functions": {
+    "source": "functions"
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "emulators": {
+    "hub": { "host": "127.0.0.1", "port": 9300 },
+    "logging": { "host": "127.0.0.1", "port": 9301 },
+    "auth": { "host": "127.0.0.1", "port": 9310 },
+    "firestore": { "host": "127.0.0.1", "port": 9320, "websocketPort": 9321 },
+    "database": { "host": "127.0.0.1", "port": 9330 },
+    "storage": { "host": "127.0.0.1", "port": 9340 },
+    "functions": { "host": "127.0.0.1", "port": 9350 },
+    "eventarc": { "host": "127.0.0.1", "port": 9360 },
+    "tasks": { "host": "127.0.0.1", "port": 9370 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

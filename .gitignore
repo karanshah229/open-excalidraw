@@ -11,6 +11,10 @@ coverage/
 .env.*
 !.env.example
 !functions/.env.demo-image-persistence
+# Emulator-only Vite modes (no credentials)
+!apps/whiteboard/.env.measure
+!apps/whiteboard/.env.phase1
+!apps/whiteboard/.env.v2
 
 # Logs and diagnostics
 *.log
@@ -42,3 +46,10 @@ scratch/
 
 # Local Git worktrees
 /.worktrees/
+
+# Firebase emulator logs
+firestore-debug.log
+database-debug.log
+storage-debug.log
+ui-debug.log
+firebase-debug.log
