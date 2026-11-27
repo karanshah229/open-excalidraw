@@ -1,10 +1,7 @@
 import { chromePath, modifierKey } from './helpers/platform.mjs'
-import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-// TODO(request: local store when Firebase is not configured): this suite is blocked.
-if (skipBlockedLocalOnly('slides.e2e (local)')) process.exit(0)
 
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:5187'
 const out = process.env.E2E_ARTIFACT_DIR || '.system_generated/slides'

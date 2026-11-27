@@ -621,6 +621,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.role = role
     if (this.readOnly === 'blocked' && role !== 'viewer') this.readOnly = null
     if (this.canWrite()) this.cloud?.resume()
+    this.liveRoom?.roleChanged() // the room session's canEdit follows the role
     this.refreshStatus()
   }
 

@@ -1,5 +1,4 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
-import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -13,8 +12,6 @@ if (liveArg && liveArg !== '--live=development') throw new Error('Live format te
 const live = Boolean(liveArg)
 const cloud = process.argv.includes('--cloud') || live
 const productionBundle = process.argv.includes('--production-bundle')
-// TODO(request: local store when Firebase is not configured): local and bundle modes are blocked.
-if (!cloud && skipBlockedLocalOnly(`image-formats (${productionBundle ? 'production bundle' : 'local'})`)) process.exit(0)
 const selected = process.argv.find((arg) => arg.startsWith('--format='))?.slice(9)
 const formats = ['png', 'jpg', 'svg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'jfif']
 if (selected && !formats.includes(selected)) throw new Error(`Unknown format ${selected}`)

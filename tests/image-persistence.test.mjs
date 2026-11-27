@@ -1,5 +1,4 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
-import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -17,8 +16,6 @@ if (live && !['development', 'production'].includes(live))
 if (live === 'production' && process.env.ALLOW_PRODUCTION_WRITES !== 'I_UNDERSTAND')
   throw new Error('Refusing --live=production: set ALLOW_PRODUCTION_WRITES=I_UNDERSTAND to write to production.')
 const cloud = process.argv.includes('--cloud') || Boolean(live)
-// TODO(request: local store when Firebase is not configured): the local branch is blocked.
-if (!cloud && skipBlockedLocalOnly('image-persistence (local)')) process.exit(0)
 const { createServer, loadEnv } = await importFile(require.resolve('vite'))
 Object.assign(
   process.env,

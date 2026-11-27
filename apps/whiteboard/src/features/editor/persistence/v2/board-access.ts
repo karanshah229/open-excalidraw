@@ -34,6 +34,11 @@ export type V2Access =
       /** The parent project was deleted: read-only recovery view (B73). */
       projectDeleted: boolean
       shareConfig?: BoardShareConfig
+      /**
+       * The share policy could not be read (timeouts): the owner opens their own copy without the
+       * live room; the editor retries the read and applies the real policy once it answers (B70).
+       */
+      policyUnavailable?: boolean
     }
   | { kind: 'denied' }
   | { kind: 'not-found' }
@@ -88,6 +93,7 @@ export async function resolveV2BoardAccess(boardId: string, authUser: AuthUser):
 
   let policy: (BoardShareConfig & { deletedAt?: unknown }) | null = null
   let denied = false
+  let policyUnavailable = false
   for (let attempt = 0; ; attempt++) {
     try {
       const value = await readSharePolicy('board', boardId)
@@ -99,7 +105,13 @@ export async function resolveV2BoardAccess(boardId: string, authUser: AuthUser):
         break
       }
       // readSharePolicy gives up after 3 s; a cold Firestore connection can need longer.
-      if (attempt >= 3 || !/timeout/i.test(String((error as Error)?.message))) throw error
+      if (attempt >= 3 || !/timeout/i.test(String((error as Error)?.message))) {
+        // B70: a cached board is not proof of access, but the owner's own copy still opens.
+        if (!ownsLocal) throw error
+        console.warn('[board-core] share policy unavailable; opening the owner copy', error)
+        policyUnavailable = true
+        break
+      }
     }
   }
 
@@ -153,6 +165,7 @@ export async function resolveV2BoardAccess(boardId: string, authUser: AuthUser):
       ownerId: uid,
       projectId: local.document.projectId,
       projectDeleted: false,
+      ...(policyUnavailable ? { policyUnavailable: true } : {}),
       meta: {
         boardName: local.document.name,
         projectId: local.document.projectId,

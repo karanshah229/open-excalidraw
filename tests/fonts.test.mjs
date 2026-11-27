@@ -1,14 +1,11 @@
 import { chromePath, modifierKey, importFile, tempPath } from './helpers/platform.mjs'
-import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-// TODO(request: local store when Firebase is not configured): this suite is blocked.
-if (skipBlockedLocalOnly('fonts (local)')) process.exit(0)
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
-const { createServer, preview } = await importFile(require.resolve('vite'))
+const { build, createServer, preview } = await importFile(require.resolve('vite'))
 const root = fileURLToPath(new URL('../apps/whiteboard', import.meta.url))
 const port = 5199
 const base = `http://127.0.0.1:${port}`
@@ -328,9 +325,8 @@ async function checkFailureRecovery(emptyBoardId, offline) {
 }
 
 async function waitForSave() {
-  await page.waitForFunction(() =>
-    document.querySelector('#header-status-slot')?.textContent.includes('Synced locally'),
-  )
+  // The header shows the status as an info button; the label is its data-sync-status.
+  await page.waitForSelector('[data-testid="board-info-open"][data-sync-status="Synced locally"]')
 }
 
 try {
@@ -420,7 +416,10 @@ try {
   // Reuse the saved board in a real production build using only its visible UI.
   await page.goto('about:blank')
   await server.close()
-  const production = await preview({ root, preview: { host: '127.0.0.1', port, strictPort: true } })
+  // A Firebase-free production bundle (mode e2e), like slides-production; the default production
+  // mode refuses to build without Firebase configuration.
+  await build({ root, mode: 'e2e', logLevel: 'warn' })
+  const production = await preview({ root, mode: 'e2e', preview: { host: '127.0.0.1', port, strictPort: true } })
   server = { close: () => new Promise((resolve) => production.httpServer.close(resolve)) }
   fontRequests.length = 0
   pendingFontRequests.length = 0

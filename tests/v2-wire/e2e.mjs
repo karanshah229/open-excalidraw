@@ -816,6 +816,45 @@ await scenario('legacy', 'a legacy board migrates on first open (owner and viewe
   }
 })
 
+await scenario(
+  'exportlegacy',
+  'bulk export migrates a never-opened legacy board and exports a never-opened empty board as an empty scene',
+  async () => {
+    const seeded = [rectangle('export-a', 100, 100), rectangle('export-b', 400, 250, { index: 'a1' })]
+    const { page, boardId: legacyId, projectId } = await legacyBoard('export-legacy', seeded)
+    track('export-legacy', page)
+    try {
+      step('exportlegacy: second board, never opened')
+      const emptyId = await page.evaluate(async (projectId) => {
+        const { workspaceApi } = await import('/src/features/workspace/workspace-api.ts')
+        return (await workspaceApi.createBoard(projectId, 'never opened')).id
+      }, projectId)
+      step('exportlegacy: export')
+      const result = await page.evaluate(async (projectId) => {
+        const { exportBoards } = await import('/src/features/workspace/export-boards.ts')
+        const exported = await exportBoards({ projectId, formats: ['excalidraw'] })
+        const live = (bytes) =>
+          JSON.parse(new TextDecoder().decode(bytes))
+            .elements.filter((element) => !element.isDeleted)
+            .map((element) => element.id)
+            .sort()
+        return {
+          failures: exported.failures,
+          files: Object.entries(exported.files).map(([path, bytes]) => [path, live(bytes)]),
+        }
+      }, projectId)
+      const liveOf = (id) => result.files.find(([path]) => path.includes(id))?.[1]
+      assert.deepEqual(result.failures, [], 'no board fails ("Board has no readable scene")')
+      assert.deepEqual(liveOf(legacyId), ['export-a', 'export-b'], 'the legacy content is exported')
+      assert.deepEqual(liveOf(emptyId), [], 'a board without content exports an empty scene')
+      assert.equal((await readHead(page, legacyId))?.reason, 'migrate', 'the export migrated the legacy board')
+    } finally {
+      await page.browserContext().close()
+      untrack('export-legacy')
+    }
+  },
+)
+
 const noteValue = (page) => page.$eval('#slide-notes-input', (node) => node.value)
 
 await scenario(

@@ -32,7 +32,10 @@ export interface BoardCoreServices {
 
 let sharedLocal: KeyValueBackend | null = null
 
-/** App wiring; null when Firebase is not configured (local-only mode still works with `localOnlyServices`). */
+/**
+ * App wiring; null when Firebase is not configured. Local-only boards still open then:
+ * `useBoardSession` falls back to `localKeyValueBackend()`.
+ */
 export function defaultBoardCoreServices(): BoardCoreServices | null {
   const auth = getFirebaseAuth()
   const firestore = getFirestoreDb()

@@ -275,17 +275,14 @@ try {
     await page.reload()
   }
   // B70: a transient cloud error still opens the owner's own copy.
-  const ownerOpened = await owner
-    .waitForSelector('.slides-toggle', { timeout: 30_000 })
-    .then(() => true, () => false)
-  assert(await owner.evaluate(() => window.__boardReadTimeouts > 0), 'Owner actually encountered the read timeout')
-  if (!ownerOpened) {
-    // TODO(request: B70 owner fallback): v2 board-access throws after four failed share-policy
-    // reads, so the owner gets "Could not load board" instead of their own copy. Re-enable the
-    // assertions below once resolveV2BoardAccess falls back to the owner's local metadata.
+  await owner.waitForSelector('.slides-toggle', { timeout: 30_000 }).catch(async (error) => {
     const text = await owner.evaluate(() => document.body.innerText.slice(0, 200))
-    console.log(`SKIP owner share-read timeout fallback (B70, product request): ${JSON.stringify(text)}`)
-  } else {
+    throw new Error(`Owner did not open the local copy after the share-read timeout: ${JSON.stringify(text)}`, {
+      cause: error,
+    })
+  })
+  assert(await owner.evaluate(() => window.__boardReadTimeouts > 0), 'Owner actually encountered the read timeout')
+  {
     if (!(await owner.$('.slides-panel'))) await owner.click('.slides-toggle')
     await owner.waitForFunction(() => document.querySelectorAll('.slide-card').length === 2)
     assert.equal(await owner.$('.access-denied-title'), null, 'Owner opens the local copy without Retry')

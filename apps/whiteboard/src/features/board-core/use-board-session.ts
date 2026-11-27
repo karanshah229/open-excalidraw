@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { BoardRole, BoardScene, BoardSession, LoadedBoard, RemoteSceneUpdate, SyncStatus } from './board-session'
 import type { SceneElement } from './format'
 import type { RoomIdentity } from './live-room'
-import { defaultBoardCoreServices, type BoardCoreServices } from './services'
+import { defaultBoardCoreServices, localKeyValueBackend, type BoardCoreServices } from './services'
 import { createV2BoardSession } from './v2-board-session'
 
 export interface UseBoardSessionOptions<E extends SceneElement> {
@@ -31,6 +31,8 @@ export interface UseBoardSessionOptions<E extends SceneElement> {
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
   /** Live editor cap (tests); defaults to MAX_LIVE_EDITORS. */
   maxLiveEditors?: number
+  /** Changing it recreates the session (re-reads the head and this device's pending record). */
+  epoch?: number
 }
 
 export interface UseBoardSessionResult<E extends SceneElement> {
@@ -62,7 +64,7 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
   latest.current = options
 
   const enabled = options.enabled !== false
-  const { mode, ownerUid, collaboration = false } = options
+  const { mode, ownerUid, collaboration = false, epoch = 0 } = options
   const projectId = options.projectId ?? null
 
   useEffect(() => {
@@ -73,7 +75,8 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
       setState({ session: null, loaded: null, error: new Error('Firebase is not configured') })
       return
     }
-    const local = services?.local ?? null
+    // Local-only boards need only the device store, so they open when Firebase is not configured.
+    const local = services?.local ?? (mode === 'local-only' ? localKeyValueBackend() : null)
     if (!local) {
       setState({ session: null, loaded: null, error: new Error('No local store available') })
       return
@@ -119,7 +122,7 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
       unsubscribeUndo()
       session.dispose()
     }
-  }, [enabled, boardId, mode, ownerUid, projectId, collaboration])
+  }, [enabled, boardId, mode, ownerUid, projectId, collaboration, epoch])
 
   const { session } = state
   const role = options.role

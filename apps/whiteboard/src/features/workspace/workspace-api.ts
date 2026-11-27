@@ -51,6 +51,8 @@ async function blockProjectSync(projectId: string) {
       .filter((board) => board.syncStatus !== 'sync-blocked')
       .map((board) => workspaceStore.markBoardSyncBlocked(board.id, PROJECT_DELETED_MESSAGE)),
   )
+  // Open editors re-resolve access on this event (B73: read-only without a reload).
+  if (boards.length) emitWorkspaceChange()
 }
 
 async function resumeProjectSync(projectId: string) {
@@ -59,7 +61,10 @@ async function resumeProjectSync(projectId: string) {
     (board) => board.projectId === projectId && board.syncStatus === 'sync-blocked',
   )
   await Promise.all(boards.map((board) => workspaceStore.resumeBoardSync(board.id)))
-  if (boards.length) queueSync()
+  if (boards.length) {
+    emitWorkspaceChange() // B73: open editors resume editing and saving without a reload
+    queueSync()
+  }
 }
 const SYNC_DEBOUNCE_MS = 150
 const MIN_WRITE_INTERVAL_MS = 1_000

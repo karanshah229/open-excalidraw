@@ -41,10 +41,10 @@ const idle = (session: ReturnType<typeof make>) =>
 
 test('spectator rank: join order (server time), ties by session id; unlisted sessions are not spectators', () => {
   const sessions = {
-    s1: { uid: 'a', joinedAt: 100 },
-    s2: { uid: 'b', joinedAt: 200 },
-    s0: { uid: 'c', joinedAt: 200 },
-    s3: { uid: 'd', joinedAt: 300 },
+    s1: { uid: 'a', joinedAt: 100, canEdit: true },
+    s2: { uid: 'b', joinedAt: 200, canEdit: true },
+    s0: { uid: 'c', joinedAt: 200, canEdit: true },
+    s3: { uid: 'd', joinedAt: 300, canEdit: true },
   }
   assert.equal(isSpectatorSession(sessions, 's1', 2), false)
   assert.equal(isSpectatorSession(sessions, 's0', 2), false, 'tie broken by session id')
@@ -52,6 +52,19 @@ test('spectator rank: join order (server time), ties by session id; unlisted ses
   assert.equal(isSpectatorSession(sessions, 's3', 2), true)
   assert.equal(isSpectatorSession(sessions, 'missing', 2), false)
   assert.equal(isSpectatorSession(sessions, 's3', 10), false, 'v1 cap of 10')
+})
+
+test('spectator rank counts editing sessions only: early viewer sessions never make an editor a spectator (#13)', () => {
+  const sessions: Record<string, { uid: string; joinedAt: number; canEdit?: boolean }> = {}
+  // Ten viewer sessions that joined first, half with canEdit: false and half without the field.
+  for (let i = 0; i < 10; i++)
+    sessions[`viewer-${i}`] = i % 2 ? { uid: 'v', joinedAt: i, canEdit: false } : { uid: 'v', joinedAt: i }
+  sessions.editor = { uid: 'e', joinedAt: 1000, canEdit: true }
+  assert.equal(isSpectatorSession(sessions, 'editor', 10), false, 'viewers do not take editor slots')
+  assert.equal(isSpectatorSession(sessions, 'editor', 1), false, 'the only editing session holds the only slot')
+  assert.equal(isSpectatorSession(sessions, 'viewer-9', 1), false, 'a viewer session is never the spectator')
+  sessions.early = { uid: 'x', joinedAt: 500, canEdit: true }
+  assert.equal(isSpectatorSession(sessions, 'editor', 1), true, 'editing sessions still respect the cap')
 })
 
 test('live editor cap: the session over the cap watches only (no edits, writes or presence) until a slot frees', async () => {

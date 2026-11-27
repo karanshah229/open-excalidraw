@@ -61,17 +61,8 @@ try {
   }, boardId)
   // The shared-board header shows the read-only state as "View only"; the
   // specific project-deletion reason remains in the sync-status model.
-  // TODO(request: B73 live project deletion): the open v2 editor re-resolves access only when the
-  // board's share view changes, so a project deleted elsewhere turns it read-only only after a
-  // reload. Until fixed: SKIP the live transition and reload.
-  const liveReadOnly = await page
-    .waitForFunction(() => document.body.innerText.includes('View only'), { timeout: 10000 })
-    .then(() => true, () => false)
-  if (!liveReadOnly) {
-    console.log('SKIP live read-only on project deletion without reload (B73, product request)')
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await page.waitForFunction(() => document.body.innerText.includes('View only'), { timeout: 20000 })
-  }
+  // B73: a project deleted elsewhere turns the open board read-only without a reload.
+  await page.waitForFunction(() => document.body.innerText.includes('View only'), { timeout: 20000 })
   // The sync label and Excalidraw's read-only prop settle in separate React
   // work, so wait for the actual editing gate before asserting it.
   await page.waitForFunction(() => window.__excalidrawAPI?.getAppState().viewModeEnabled === true, { timeout: 10000 })
@@ -128,13 +119,8 @@ try {
       { timeout, polling: 500 },
       boardId,
     )
-  // TODO(request: B73 live project restore): see the deletion note above; the open editor picks
-  // up the restore (and saves the pending edit) only after a reload.
-  if (!(await restored(20000).then(() => true, () => false))) {
-    console.log('SKIP live resume on project restore without reload (B73, product request)')
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await restored(30000)
-  }
+  // B73: the open editor picks up the restore and saves the pending edit without a reload.
+  await restored(30000)
   await page.waitForFunction(() => window.__excalidrawAPI?.getAppState().viewModeEnabled === false, { timeout: 15000 })
   assert.equal(await page.evaluate(() => window.__excalidrawAPI.getAppState().viewModeEnabled), false)
   console.log(

@@ -1,11 +1,8 @@
 import { chromePath, modifierKey, importFile } from './helpers/platform.mjs'
-import { skipBlockedLocalOnly } from './helpers/known-product-gaps.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-// TODO(request: local store when Firebase is not configured): this suite is blocked.
-if (skipBlockedLocalOnly('slides-production (Firebase-free bundle)')) process.exit(0)
 
 const require = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
 const { createServer, preview } = await importFile(require.resolve('vite'))
@@ -223,9 +220,17 @@ try {
   // A persistent failure must stop after one automatic reload and offer Retry.
   await page.evaluate(() => sessionStorage.removeItem('agentic-whiteboard:chunk-recovery'))
   chunkFailure = 'always'
+  let documentLoads = 0
+  const failuresPerLoad = []
+  const countDocumentLoads = (frame) => {
+    if (frame !== page.mainFrame()) return
+    documentLoads++
+    failuresPerLoad.push(persistentFailures)
+  }
+  page.on('framenavigated', countDocumentLoads)
   const secondChunkFailure = page.waitForResponse(
     (response) =>
-      /\/assets\/board-editor-[^/]+\.js/.test(response.url()) && response.status() === 404 && persistentFailures === 2,
+      /\/assets\/board-editor-[^/]+\.js/.test(response.url()) && response.status() === 404 && documentLoads === 2,
   )
   await page.reload()
   // The first error screen can render briefly before automatic recovery. The
@@ -238,7 +243,11 @@ try {
   )
   assert.equal(await page.$eval('.access-denied-title', (node) => node.textContent), 'Could not load this page')
   await new Promise((resolve) => setTimeout(resolve, 500))
-  assert.equal(persistentFailures, 2, 'Persistent failure reloads only once')
+  page.off('framenavigated', countDocumentLoads)
+  console.log('CHUNK RECOVERY DIAGNOSTIC', JSON.stringify({ documentLoads, persistentFailures, failuresPerLoad }))
+  // The test's reload plus exactly one automatic recovery reload. (A browser may request the
+  // missing chunk more than once per document, e.g. modulepreload and import.)
+  assert.equal(documentLoads, 2, 'Persistent failure reloads only once')
   chunkFailure = 'none'
   await page.click('.access-denied-card button')
   await page.waitForSelector('.slides-toggle')

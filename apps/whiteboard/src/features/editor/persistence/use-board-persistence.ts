@@ -180,6 +180,11 @@ const FALLBACK_IDENTITY: RoomIdentity = { uid: 'local-user', name: 'You', color:
 const NO_PEERS: Peer[] = []
 /** Banner shown when a second person joins after we were solo for a while (B55). */
 const COLLAB_BANNER_MS = 700
+/** Coalesces bursts of access-document changes into one re-resolution. */
+const ACCESS_DEBOUNCE_MS = 250
+/** Polling while denied (a grant can arrive) or while the share policy could not be read (B70). */
+const DENIED_POLL_MS = 4000
+const POLICY_RETRY_MS = 15_000
 const SOLO_BEFORE_BANNER_MS = 1000
 
 /** Tests only (DEV / emulator builds): a lower live editor cap, so the spectator view is reachable. */
@@ -266,7 +271,15 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
           access.kind === 'allowed' && access.mode === 'local-only'
             ? null
             : (getFirebaseAuth()?.currentUser?.uid ?? null)
-        setOpened({ boardId, access, uid, identity: identityFor(refs.sessionIdRef.current) })
+        const next: Opened = { boardId, access, uid, identity: identityFor(refs.sessionIdRef.current) }
+        // Live re-resolution runs on every watched change; an unchanged answer changes nothing.
+        if (refresh && previous && JSON.stringify(previous) === JSON.stringify(next)) return
+        if (access.kind !== 'allowed') {
+          // The editor unmounts; a later grant mounts a fresh canvas from the then-current scene.
+          initialDataBoardRef.current = null
+          setInitialData(null)
+        }
+        setOpened(next)
         if (access.kind === 'allowed') {
           setBoardMeta((current) =>
             refresh && current ? { ...access.meta, boardName: current.boardName } : access.meta,
@@ -295,6 +308,18 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
   const enabled = Boolean(allowed && !isPresentation)
 
   // ---- the session ----
+  // A restored project (B73): a fresh session re-reads this device's pending record and saves it.
+  const [sessionEpoch, setSessionEpoch] = useState(0)
+  const deletedRef = useRef<{ boardId: string; deleted: boolean } | null>(null)
+  const sessionProjectDeleted = Boolean(allowed?.projectDeleted)
+  useEffect(() => {
+    if (!allowed) return
+    const previousState = deletedRef.current
+    deletedRef.current = { boardId, deleted: sessionProjectDeleted }
+    if (previousState?.boardId === boardId && previousState.deleted && !sessionProjectDeleted)
+      setSessionEpoch((epoch) => epoch + 1)
+  }, [boardId, Boolean(allowed), sessionProjectDeleted])
+
   const adapterDeps = useRef<V2SceneDeps>(null!)
   const [adapter] = useState(() => createV2SceneAdapter(refs, () => adapterDeps.current))
   const { session, loaded, status, error } = useBoardSession(boardId, {
@@ -325,6 +350,7 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
         ? () => readV1CloudDraft(boardId, getFirebaseAuth()?.currentUser?.uid ?? null)
         : undefined,
     maxLiveEditors: liveEditorCapOverride(),
+    epoch: sessionEpoch,
   })
   const liveSession = enabled && session?.boardId === boardId ? session : null
   const sessionRef = useRef(liveSession)
@@ -425,28 +451,71 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
     room.setCursor({ x: payload.pointer.x, y: payload.pointer.y }, selected)
   }, [])
 
-  // ---- live role changes (B48, B72): re-resolve when the share policy changes; poll while denied ----
+  // ---- live access changes (B48, B72, B73) ----
+  // Re-resolve access (debounced) whenever a document the decision in `resolveV2BoardAccess`
+  // reads changes: the board's share view and the caller's member record, the inherited project's
+  // view and member record, and this device's workspace record (project deleted or restored).
+  // A listener the rules close (revoked link, removed invitee, project gate) also re-resolves.
+  // Poll while denied (a grant can arrive) or while the policy could not be read (B70).
+  const currentUser = getFirebaseAuth()?.currentUser
+  const verifiedEmail = currentUser?.emailVerified ? (currentUser.email?.trim().toLowerCase() ?? null) : null
+  const inheritedProjectId =
+    allowed?.shareConfig?.projectId && allowed.shareConfig.inheritProjectAccess !== false
+      ? allowed.shareConfig.projectId
+      : null
+  const policyUnavailable = Boolean(allowed?.policyUnavailable)
+  const projectDeletedNow = Boolean(allowed?.projectDeleted)
   useEffect(() => {
     const db = getFirestoreDb()
     if (!db || isLocalOnly) return
-    if (accessDenied) {
-      const timer = window.setInterval(() => setAccessRevision((revision) => revision + 1), 4000)
+    if (accessDenied || policyUnavailable) {
+      // A failing policy read takes up to ~12 s; retry less often so each attempt can finish.
+      const every = accessDenied ? DENIED_POLL_MS : POLICY_RETRY_MS
+      const timer = window.setInterval(() => setAccessRevision((revision) => revision + 1), every)
       return () => window.clearInterval(timer)
     }
     if (!allowed) return
-    let first = true
-    const unsubscribe = onSnapshot(
-      doc(db, 'boardShareViews', boardId),
-      () => {
-        if (first) first = false
-        else setAccessRevision((revision) => revision + 1)
-      },
-      () => {
-        /* A private board has no readable view; grants arrive through markShared or a reload. */
-      },
-    )
-    return unsubscribe
-  }, [boardId, Boolean(allowed), isLocalOnly, accessDenied])
+    let timer: number | undefined
+    const reresolve = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setAccessRevision((revision) => revision + 1), ACCESS_DEBOUNCE_MS)
+    }
+    const paths = [`boardShareViews/${boardId}`]
+    if (verifiedEmail) paths.push(`boardShareViews/${boardId}/members/${verifiedEmail}`)
+    if (inheritedProjectId) {
+      paths.push(`projectShareViews/${inheritedProjectId}`)
+      if (verifiedEmail) paths.push(`projectShareViews/${inheritedProjectId}/members/${verifiedEmail}`)
+    }
+    // Every snapshot counts, the first too: a change can land between the last resolve and the
+    // listener attaching. An error ends the listener (Firestore); it re-attaches when access changes.
+    const unsubscribers = paths.map((path) => onSnapshot(doc(db, path), reresolve, reresolve))
+    const onWorkspaceChange = () => {
+      void workspaceApi
+        .loadBoard(boardId)
+        .then((document) => {
+          if ((document?.syncStatus === 'sync-blocked') !== projectDeletedNow) reresolve()
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('workspace-changed', onWorkspaceChange)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('workspace-changed', onWorkspaceChange)
+      for (const unsubscribe of unsubscribers) unsubscribe()
+    }
+  }, [
+    boardId,
+    Boolean(allowed),
+    isLocalOnly,
+    accessDenied,
+    policyUnavailable,
+    verifiedEmail,
+    inheritedProjectId,
+    allowed?.role,
+    allowed?.isShared,
+    allowed?.shareConfig?.projectRole,
+    projectDeletedNow,
+  ])
 
   // ---- Present role: live slides from the head (via the share reader) ----
   useEffect(() => {

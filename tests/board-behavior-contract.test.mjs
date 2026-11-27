@@ -104,21 +104,11 @@ async function mode(page, readOnly) {
   )
 }
 /**
- * B72: a role change reaches an open board without a reload. TODO(request: B72 live member
- * roles): v2 re-resolves access only when boardShareViews/{id} changes, and an invitee's role
- * lives in boardShareViews/{id}/members/{email}, so viewer -> editor for an invited member needs
- * a reload. Until fixed this logs SKIP and reloads, then asserts the role.
+ * B72: a role change reaches an open board without a reload (the editor watches the share view
+ * and the caller's member record, boardShareViews/{id}/members/{email}).
  */
 async function liveRoleApplied(page, readOnly) {
-  try {
-    await mode(page, readOnly)
-    return true
-  } catch {
-    console.log(`SKIP live role change to ${readOnly ? 'viewer' : 'editor'} without reload (B72, product request)`)
-    await page.reload()
-    await mode(page, readOnly)
-    return false
-  }
+  await mode(page, readOnly)
 }
 /** Dynamic imports fetch from the dev server, so load the fixture before going offline. */
 async function preloadFixture(page) {
@@ -327,7 +317,7 @@ try {
     await mode(recipient, true)
     await chooseMenu(owner, '[aria-label="Change permission"]', 'Editor')
     await shareSettled(owner)
-    const liveUpgrade = await liveRoleApplied(recipient, false)
+    await liveRoleApplied(recipient, false)
     await closeShare(owner)
     await Promise.all([owner, recipient].map((page) => waitForCollab(page, 1)))
     await draw(recipient, 500, 500)
@@ -338,10 +328,8 @@ try {
     await share(owner)
     await chooseMenu(owner, '[aria-label="Change permission"]', 'Viewer')
     await shareSettled(owner)
-    const liveDowngrade = await liveRoleApplied(recipient, true)
-    if (liveUpgrade && liveDowngrade)
-      assert.equal(navigations, 0, 'Invitation, upgrade and downgrade must work without recipient refresh')
-    else console.log('SKIP no-refresh navigation count: a role change needed a reload (B72, product request)')
+    await liveRoleApplied(recipient, true)
+    assert.equal(navigations, 0, 'Invitation, upgrade and downgrade must work without recipient refresh')
     await closeShare(owner)
     const guestContext = await browser.createBrowserContext()
     const guest = await open(guestContext, `/boards/${id}`)
@@ -356,29 +344,19 @@ try {
     await mode(guest, true)
     await chooseMenu(owner, '[aria-label="General access role"]', 'Editor')
     await shareSettled(owner)
-    const liveLinkUpgrade = await liveRoleApplied(guest, false)
+    await liveRoleApplied(guest, false)
     await chooseMenu(owner, '[aria-label="General access role"]', 'Viewer')
     await shareSettled(owner)
-    const liveLinkDowngrade = await liveRoleApplied(guest, true)
+    await liveRoleApplied(guest, true)
     await chooseMenu(owner, '[aria-label="General access setting"]', 'Restricted')
     await shareSettled(owner)
-    // TODO(request: B72 live revocation): a restricted board's share view is unreadable for the
-    // visitor, so its listener errors and the open board is not re-resolved until a reload
-    // (the rules already refuse its reads and writes).
-    const liveRevocation = await guest
-      .waitForSelector('.access-denied-card', { timeout: 15000 })
-      .then(() => true, () => false)
-    if (!liveRevocation) {
-      console.log('SKIP live revocation of a link visitor without reload (B72, product request)')
-      await guest.reload()
-      await guest.waitForSelector('.access-denied-card')
-    }
+    // B72 live revocation: the visitor's share-view listener is closed by the rules, which
+    // re-resolves access to denied without a reload.
+    await guest.waitForSelector('.access-denied-card', { timeout: 15000 })
     await chooseMenu(owner, '[aria-label="General access setting"]', 'Anyone with the link')
     await shareSettled(owner)
     await mode(guest, true)
-    if (liveLinkUpgrade && liveLinkDowngrade && liveRevocation)
-      assert.equal(guestNavigations, 0, 'Public grant, role changes, revocation and restoration require no refresh')
-    else console.log('SKIP no-refresh navigation count for the link visitor (B72, product request)')
+    assert.equal(guestNavigations, 0, 'Public grant, role changes, revocation and restoration require no refresh')
     await closeShare(owner)
     await closeTab(guest)
     const rejoined = await open(guestContext, `/boards/${id}`)

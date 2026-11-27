@@ -3,10 +3,12 @@ import { collection, getDocs, query, where } from 'firebase/firestore'
 import { getFirebaseAuth, getFirestoreDb } from '../../lib/firebase'
 import { workspaceApi, workspaceStore, workspaceValue, type WorkspaceBoard } from './workspace-api'
 import { projectService, type VisibleProject } from '../sharing/project-service'
-import { sceneReader } from '../scenes/scene-reader'
+import { sceneReader, type ReadScene } from '../scenes/scene-reader'
+import { boardCoreServices, ensureV2Head } from '../scenes/scene-reader-v2'
 import { localKeyValueBackend } from '../board-core/services'
 import { LocalSceneStore } from '../board-core/local-scene-store'
 import { mergeElements } from '../board-core/merge'
+import { unavailableImageIds } from '../board-core/scene-reader-core'
 
 export const exportFormats = ['excalidraw', 'svg', 'png'] as const
 export type ExportFormat = (typeof exportFormats)[number]
@@ -120,21 +122,56 @@ type Capture = { scenes: { scene: BoardScene; variant: '' | 'local' | 'cloud' }[
  */
 async function capture(board: ExportBoard): Promise<Capture> {
   const uid = getFirebaseAuth()?.currentUser?.uid ?? null
+  // Guest ("continue without signing in") boards never touch the network (B47), as in the editor.
+  const guestLocal = !uid && (!board.project.ownerId || board.project.ownerId === 'local-user')
+  const cloudReadable = Boolean(boardCoreServices()) && !guestLocal
   const local = await new LocalSceneStore({ backend: localKeyValueBackend(), boardId: board.id, ownerUid: uid })
     .read()
     .catch(() => null)
-  const cloud = navigator.onLine ? await sceneReader.load(board.id, (local?.scene.files ?? {}) as BoardScene['files']) : null
-  if (!cloud && !local) throw new Error('Board has no readable scene.')
-  if (!cloud) return { scenes: [{ scene: local!.scene as unknown as BoardScene, variant: '' }], localEdits: Boolean(local?.pending) }
-  if (!local?.pending) return { scenes: [{ scene: cloud.scene, variant: '' }], localEdits: false }
-  const scene: BoardScene = {
-    ...cloud.scene,
-    elements: mergeElements(local.scene.elements as any[], cloud.scene.elements as any[]) as BoardScene['elements'],
-    appState: { ...cloud.scene.appState, ...local.scene.appState } as BoardScene['appState'],
-    files: { ...cloud.scene.files, ...(local.scene.files as BoardScene['files']) },
+  const knownFiles = (local?.scene.files ?? {}) as BoardScene['files']
+  let cloud: ReadScene | null = cloudReadable && navigator.onLine ? await sceneReader.load(board.id, knownFiles) : null
+  // Confirmed by the server: the board has no content to export.
+  let confirmedEmpty = !cloudReadable
+  if (!cloud && !local && cloudReadable && navigator.onLine) {
+    // Never opened on v2 (no head, no local record): migrate it like the editor's first open.
+    // Any reader may migrate; the server writes an empty head for a board without content.
+    const outcome = await ensureV2Head(board.id, board.projectId)
+    if (outcome.status === 'skipped' && outcome.reason === 'permission-denied')
+      throw new Error('Board access was revoked or the board was deleted.')
+    if (outcome.status !== 'skipped') {
+      cloud = await sceneReader.load(board.id, knownFiles)
+      confirmedEmpty = true
+    }
   }
-  return { scenes: [{ scene, variant: '' }], localEdits: true }
+  if (!cloud && !local) {
+    // A board whose content is still in the local workspace store (local-only, or not yet in the cloud).
+    const legacy = (await workspaceApi.loadBoard(board.id).catch(() => null))?.scene
+    if (legacy?.elements?.length)
+      return { scenes: [{ scene: { ...legacy, files: legacy.files ?? {} }, variant: '' }], localEdits: false }
+    if (!confirmedEmpty && !navigator.onLine)
+      throw new Error('Board has no readable scene on this device. Connect to the internet and try again.')
+    return { scenes: [{ scene: emptyScene(), variant: '' }], localEdits: false }
+  }
+  if (!cloud) return { scenes: [{ scene: local!.scene as unknown as BoardScene, variant: '' }], localEdits: Boolean(local?.pending) }
+  const scene: BoardScene = local?.pending
+    ? {
+        ...cloud.scene,
+        elements: mergeElements(local.scene.elements as any[], cloud.scene.elements as any[]) as BoardScene['elements'],
+        appState: { ...cloud.scene.appState, ...local.scene.appState } as BoardScene['appState'],
+        files: { ...cloud.scene.files, ...(local.scene.files as BoardScene['files']) },
+      }
+    : cloud.scene
+  // B80: never export a board without its images; the failure is retried with `previous`.
+  const missing = unavailableImageIds(scene as never, cloud.missingFileIds)
+  if (missing.length)
+    throw new Error(
+      `${missing.length} image${missing.length === 1 ? '' : 's'} could not be loaded from the cloud. Try the export again later.`,
+    )
+  return { scenes: [{ scene, variant: '' }], localEdits: Boolean(local?.pending) }
 }
+
+const emptyScene = (): BoardScene =>
+  ({ elements: [], appState: { viewBackgroundColor: 'transparent' }, files: {} }) as unknown as BoardScene
 
 class ArchiveDownloadError extends Error {}
 

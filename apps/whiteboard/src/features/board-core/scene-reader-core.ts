@@ -20,6 +20,8 @@ import { bytesToDataUrl, classifyError, errorMessage } from './runtime'
 export interface HeadScene<E extends SceneElement = SceneElement> {
   head: SceneHead
   scene: BoardScene<E>
+  /** Files the object lists whose bytes could not be downloaded (left out of `scene.files`). */
+  missingFileIds: string[]
 }
 
 /** Downloads image bytes for every file the object references; known bytes are reused (B85). */
@@ -60,7 +62,22 @@ export async function readHeadScene<E extends SceneElement = SceneElement>(
   if (!head) return null
   const object = (await decodeSceneObject(await backend.getObject(head.objectPath))) as SceneObject<E>
   const files = await hydrateObjectFiles(backend, boardId, object, options.knownFiles)
-  return { head, scene: { elements: object.elements, appState: object.appState, files } }
+  return {
+    head,
+    scene: { elements: object.elements, appState: object.appState, files },
+    missingFileIds: object.fileIds.filter((id) => !files[id]),
+  }
+}
+
+/**
+ * Images a live element shows whose bytes are still unavailable: listed in `missingFileIds` (the
+ * cloud read failed) and not supplied by `scene.files` (e.g. retained local bytes). Bulk export
+ * fails on these instead of writing a board without its images (B80).
+ */
+export function unavailableImageIds(scene: BoardScene, missingFileIds: readonly string[]): string[] {
+  if (!missingFileIds.length) return []
+  const shown = new Set(scene.elements.filter((element) => !element.isDeleted && element.fileId).map((e) => e.fileId))
+  return missingFileIds.filter((id) => shown.has(id) && !scene.files[id]?.dataURL)
 }
 
 export class SceneCommitError extends Error {

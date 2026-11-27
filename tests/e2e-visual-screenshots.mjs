@@ -537,12 +537,12 @@ async function runVisualE2ESuite() {
       }, shareConfig)
 
       // Seed ten simulated earlier sessions in the room's session list with the Admin SDK
-      // (rooms/{id}/sessions ranks by join time; sessions after the first 10 only watch).
+      // (rooms/{id}/sessions ranks editing sessions, canEdit: true, by join time; after the first 10 only watch).
       const hostUid = await page1.evaluate(async () => (await import('/src/lib/firebase.ts')).getFirebaseAuth().currentUser.uid)
       const presenceRoot = `rooms/${boardId}/sessions`
       const now = Date.now()
       for (let i = 1; i <= 10; i++)
-        await adminRtdb.ref(`${presenceRoot}/sim_editor_${i}`).set({ uid: hostUid, joinedAt: now - 100000 + i * 1000 })
+        await adminRtdb.ref(`${presenceRoot}/sim_editor_${i}`).set({ uid: hostUid, joinedAt: now - 100000 + i * 1000, canEdit: true })
 
       // Open Tab 3: enters as 11th+ user -> Spectator Mode!
       await page3.goto(boardUrl, { waitUntil: 'domcontentloaded' })

@@ -82,19 +82,22 @@ export interface LiveRoomOptions<E extends SceneElement> {
 }
 
 /**
- * v1 parity (`computeSessionEditorStatus`): sessions ranked by join time (server timestamp), ties by
- * session id; the first `maxEditors` may edit. A session that is not listed yet is not a spectator.
+ * v1 parity (`computeSessionEditorStatus`): editing sessions ranked by join time (server
+ * timestamp), ties by session id; the first `maxEditors` may edit. A session that is not listed
+ * yet is not a spectator. Only sessions with `canEdit === true` are ranked (a missing value is a
+ * viewer), so viewer sessions can never push editors into spectator mode; a viewer session is
+ * never the spectator itself (it is read-only anyway).
  */
 export function isSpectatorSession(
   sessions: Record<string, RoomSessionRecord | null | undefined>,
   sessionId: string,
   maxEditors: number,
 ): boolean {
-  if (!sessions[sessionId]) return false
+  if (sessions[sessionId]?.canEdit !== true) return false
   const joinedAt = (record: RoomSessionRecord | null | undefined) =>
     typeof record?.joinedAt === 'number' ? record.joinedAt : Number.POSITIVE_INFINITY
   const ranked = Object.entries(sessions)
-    .filter(([, record]) => Boolean(record))
+    .filter(([, record]) => record?.canEdit === true)
     .sort(([a, left], [b, right]) => joinedAt(left) - joinedAt(right) || a.localeCompare(b))
   return ranked.findIndex(([id]) => id === sessionId) >= maxEditors
 }
@@ -112,6 +115,8 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
   private connected = false
   private joinAttempt = 0
   private joinTimer: TimerHandle | null = null
+  /** `canEdit` of the last published session record (re-published when the role changes). */
+  private joinedCanEdit: boolean | null = null
   private sessionsRetry = 0
   /** Highest record stamp seen per element (room state). */
   private readonly records = new Map<string, VersionStamp>()
@@ -181,8 +186,10 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
   private async join(): Promise<void> {
     if (this.stopped) return
     const uid = this.transport.uid() ?? this.options.identity.uid
-    const record: RoomSessionRecord = { uid, joinedAt: this.clock.now() }
+    const canEdit = this.options.getRole() !== 'viewer'
+    const record: RoomSessionRecord = { uid, joinedAt: this.clock.now(), canEdit }
     try {
+      this.joinedCanEdit = canEdit
       await this.transport.joinSession(record)
       this.joinAttempt = 0
     } catch (error) {
@@ -191,6 +198,16 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
       const delay = backoffDelay(this.joinAttempt++, 250, 5000, this.clock.random)
       this.joinTimer = this.clock.setTimeout(() => void this.join(), delay)
     }
+  }
+
+  /** Live role change (B72): re-publish the session record when `canEdit` changes. */
+  roleChanged(): void {
+    if (this.stopped) return
+    if (this.joinedCanEdit === (this.options.getRole() !== 'viewer')) return
+    if (this.joinTimer != null) this.clock.clearTimeout(this.joinTimer)
+    this.joinTimer = null
+    this.joinAttempt = 0
+    void this.join()
   }
 
   private watchSessions(): void {

@@ -12,6 +12,8 @@ export interface ReadScene {
   scene: BoardScene
   /** Opaque revision identity (`v2:<revision>`). */
   revisionId: string
+  /** Image files whose bytes could not be downloaded (not in `scene.files`). */
+  missingFileIds: string[]
 }
 
 export const sceneReader = {
@@ -26,6 +28,7 @@ export const sceneReader = {
         files: loaded.scene.files as never,
       },
       revisionId: `v2:${loaded.head.revision}`,
+      missingFileIds: loaded.missingFileIds,
     }
   },
 

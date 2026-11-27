@@ -205,6 +205,11 @@ export const roomPresencePath = (boardId: string) => `${roomPath(boardId)}/prese
 export interface RoomSessionRecord {
   uid: string
   joinedAt: number | object
+  /**
+   * The session may edit (role owner/editor). Only these count toward the live editor cap; the
+   * rules accept `true` only from callers with write access, and a missing value is a viewer.
+   */
+  canEdit?: boolean
 }
 
 export interface RoomElementRecord {

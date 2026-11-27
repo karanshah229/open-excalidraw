@@ -178,18 +178,8 @@ export const sharingService = {
     config: BoardShareConfig,
     _options?: { workspaceFlushed?: boolean },
   ): Promise<BoardShareConfig> {
-    let resolvedScene = config.scene
-    if (!resolvedScene || !resolvedScene.elements || resolvedScene.elements.length === 0) {
-      try {
-        const localDoc = await workspaceStore.loadBoard(config.boardId)
-        if (localDoc?.scene?.elements && localDoc.scene.elements.length > 0) {
-          resolvedScene = localDoc.scene
-        }
-      } catch {
-        // Ignore if local store unavailable
-      }
-    }
-
+    // The scene is not part of the policy (v2: it lives only in sceneHeads + Storage); the server
+    // drops `scene` from the payload, so none is read or sent here.
     // Legacy local workspaces used the placeholder owner `local-user`. A new
     // share must be claimed by the signed-in Firebase identity before rules
     // permit it; never persist that placeholder as a cloud owner.
@@ -198,7 +188,6 @@ export const sharingService = {
     const normalizedConfig: BoardShareConfig = {
       ...config,
       ownerId,
-      scene: resolvedScene,
       updatedAt: new Date().toISOString(),
       invitedEmails: Array.from(new Set(config.invitedEmails.map((e) => e.trim().toLowerCase()))),
     }
@@ -217,7 +206,7 @@ export const sharingService = {
         ...policy
       } = normalizedConfig
       const result = await projectService.boardAccess(config.boardId, projectId, 'share', policy)
-      const committed = { ...normalizedConfig, ...result.policy, scene: resolvedScene }
+      const committed = { ...normalizedConfig, ...result.policy }
       sharingService.rememberShareConfig(committed, authenticatedOwnerId ?? 'local-user')
       return committed
     }

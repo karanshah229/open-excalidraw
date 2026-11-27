@@ -12,7 +12,9 @@ import {
   SceneCommitError,
   commitWholeScene,
   readHeadScene,
+  unavailableImageIds,
 } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
+import { fileObjectPath } from '../../apps/whiteboard/src/features/board-core/format'
 import {
   editorStatusFromSync,
   hasUnsavedV2Changes,
@@ -202,6 +204,36 @@ test('scene reader: whole-scene commit binds owner/project, reads back with imag
   assert.equal(read?.scene.elements.length, 1)
   assert.equal(read?.scene.files['file-1']?.dataURL, png)
   assert.equal(await readHeadScene(cloud, 'missing'), null)
+  assert.deepEqual(read?.missingFileIds, [])
+})
+
+test('scene reader: a missing cloud image is reported; export fails unless local bytes cover it (B80)', async () => {
+  const cloud = new MemoryCloudBackend()
+  const boardId = 'missing-image-1'
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  const file = (id: string) => ({ id, mimeType: 'image/png', dataURL: png, created: 1 })
+  await commitWholeScene(
+    cloud,
+    boardId,
+    {
+      elements: [
+        el('img', 1, 1, { type: 'image', fileId: 'shown' }),
+        el('gone', 1, 1, { type: 'image', fileId: 'deleted-only', isDeleted: true }),
+      ],
+      appState: {},
+      files: { shown: file('shown'), 'deleted-only': file('deleted-only') },
+    },
+    { ownerId: 'o', projectId: 'p' },
+  )
+  cloud.objects.delete(fileObjectPath(boardId, 'shown'))
+  cloud.objects.delete(fileObjectPath(boardId, 'deleted-only'))
+  const read = (await readHeadScene(cloud, boardId))!
+  assert.deepEqual([...read.missingFileIds].sort(), ['deleted-only', 'shown'])
+  assert.equal(read.scene.files.shown, undefined, 'a missing image never blocks the scene read')
+  assert.deepEqual(unavailableImageIds(read.scene, read.missingFileIds), ['shown'], 'only images live elements show')
+  // Retained local bytes (known files) cover the gap: nothing is missing.
+  const withLocal = (await readHeadScene(cloud, boardId, { knownFiles: { shown: file('shown') } }))!
+  assert.deepEqual(unavailableImageIds(withLocal.scene, withLocal.missingFileIds), [])
 })
 
 test('scene reader: a denied commit rejects instead of retrying forever', async () => {

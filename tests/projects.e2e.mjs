@@ -12,6 +12,7 @@ const { initializeApp } = require('firebase-admin/app')
 const { getAuth } = require('firebase-admin/auth')
 const { getFirestore } = require('firebase-admin/firestore')
 const { getDatabase } = require('firebase-admin/database')
+const { getStorage } = require('firebase-admin/storage')
 const projectId = 'demo-projects'
 Object.assign(process.env, {
   FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:29099',
@@ -174,18 +175,13 @@ async function restrictBoard(page, boardId) {
   await clickText(page, 'Restricted', '[role="menuitem"]')
 }
 /**
- * Waits until an open board shows the expected role (no denied card; read-only or editable).
- * TODO(request: live project-policy changes, B72): the v2 editor re-resolves access only on
- * boardShareViews/{boardId} changes, so project-level gates and role changes reach an open board
- * only after a reload. The live path is asserted first; the reload fallback is logged as SKIP.
+ * Waits until an open board shows the expected role (no denied card; read-only or editable),
+ * without a reload: project-level gates and role changes apply live (B72).
  */
 async function liveRoleApplied(page, readOnly) {
   const ready = (readOnly) =>
     !document.querySelector('.access-denied-card') && window.__excalidrawAPI?.getAppState().viewModeEnabled === readOnly
-  if (await page.waitForFunction(ready, { timeout: 10000 }, readOnly).then(() => true, () => false)) return
-  console.log(`SKIP live project role change (readOnly=${readOnly}) did not apply without reload (B72 request)`)
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.waitForFunction(ready, { timeout: 30000 }, readOnly)
+  await page.waitForFunction(ready, { timeout: 20000 }, readOnly)
 }
 /** A Storage upload of an image file of a board (v2 path boards/{boardId}/files/{fileId}). */
 function isFileUpload(request, board, fileId) {
@@ -348,15 +344,9 @@ try {
       )
       // v1 exported through the RTDB scene projection (and repaired a stale one); v2 export reads
       // the head and Storage only, so the stale-projection precondition no longer applies.
-      // The legacy embedded scene migrates to a v2 head first (deploy step: migrate-all, or the
-      // first open). TODO(request: export of boards without a v2 head): bulk export of a board that
-      // was never opened/migrated fails with "Board has no readable scene." instead of migrating
-      // (or exporting it empty); drop this pre-migration once export handles it.
-      await owner.evaluate(async ({ board, id }) => {
-        const { ensureV2Head } = await import('/src/features/scenes/scene-reader-v2.ts')
-        const outcome = await ensureV2Head(board, id)
-        if (outcome.status === 'skipped') throw new Error(`Legacy board did not migrate: ${outcome.reason}`)
-      }, { board, id })
+      // The board was never opened, so it has no v2 head: the export migrates it first (like the
+      // editor's first open) instead of failing with "Board has no readable scene."
+      assert.equal((await db.doc(`sceneHeads/${board}`).get()).exists, false, 'no v2 head before the export')
       const exported = await owner.evaluate(async (id) => {
         const result = await window.__projectsTest.exports.exportBoards({
           projectId: id,
@@ -366,6 +356,7 @@ try {
       }, id)
       assert.deepEqual(exported.failures, [])
       assert.equal(exported.files.length, 3)
+      assert.equal((await db.doc(`sceneHeads/${board}`).get()).data()?.reason, 'migrate', 'the export migrated the board')
       const migratedPolicy = (await db.doc(`boardShares/${board}`).get()).data()
       for (const key of ['ownerId', 'generalAccess', 'generalRole', 'boardName'])
         assert.deepEqual(migratedPolicy[key], policy[key], `Projection repair preserves the sharing policy (${key})`)
@@ -842,12 +833,9 @@ try {
     // Hold the same gate used by the callable long enough to deterministically
     // terminate the Firestore listener, then commit the role change normally.
     await policyRef.update({ pending: true })
-    // See liveRoleApplied (B72 request): project-level changes may need a reload in v2.
     const roleApplied = (readOnly) => liveRoleApplied(viewer, readOnly)
-    const gateObserved = await viewer
-      .waitForSelector('.access-denied-card', { timeout: 10000 })
-      .then(() => true, () => false)
-    if (!gateObserved) console.log('SKIP project pending gate did not close the open board live (B72 request)')
+    // The pending gate closes the open board live (B72).
+    await viewer.waitForSelector('.access-denied-card', { timeout: 15000 })
     policy.collaborators[identities.viewer.email].role = 'editor'
     await owner.evaluate(
       async ({ id, policy }) => window.__projectsTest.projects.projectService.manage(id, 'share', { policy }),
@@ -1376,11 +1364,10 @@ try {
       await owner.waitForSelector('h2')
       // v2: a board's export reads its committed head merged with this device's v2 local record.
       // "Unsynced local board" exists only as a pending local record (drawn, never saved to the
-      // cloud). "Missing image board" has neither a head nor a local record, so its export fails
-      // until the owner's local copy (with the image bytes) is back.
-      // TODO(request: export of boards without a v2 head): a never-opened board arguably should
-      // export as an empty scene; if export changes that way, pick another failure source here.
-      const brokenId = await owner.evaluate(async (uid) => {
+      // cloud). "Missing image board" has a head whose image bytes are gone from Storage and no
+      // local record, so its export fails (B80: never export a board without its images) until
+      // the owner's local copy (with the image bytes) is back.
+      const brokenId = await owner.evaluate(async ({ uid, dataURL }) => {
         const t = window.__projectsTest,
           store = t.workspace.workspaceStore
         const { LocalSceneStore } = await import('/src/features/board-core/local-scene-store.ts')
@@ -1399,8 +1386,38 @@ try {
           { isDirty: () => true, downloaded: true },
         )
         const broken = await store.createBoard(localProject.id, 'Missing image board')
+        const { ensureV2Head, commitV2Scene } = await import('/src/features/scenes/scene-reader-v2.ts')
+        if (!(await t.workspace.workspaceApi.ensureBoardInCloud(broken.id)))
+          throw new Error('The missing-image board did not reach the cloud.')
+        if ((await ensureV2Head(broken.id, localProject.id)).status === 'skipped')
+          throw new Error('The missing-image board has no head.')
+        await commitV2Scene(
+          broken.id,
+          {
+            elements: t.excalidraw.convertToExcalidrawElements(
+              [
+                {
+                  id: 'missing-element',
+                  type: 'image',
+                  fileId: 'missing-image',
+                  status: 'saved',
+                  x: 0,
+                  y: 0,
+                  width: 100,
+                  height: 100,
+                },
+              ],
+              { regenerateIds: false },
+            ),
+            appState: {},
+            files: { 'missing-image': { id: 'missing-image', mimeType: 'image/png', created: 1, dataURL } },
+          },
+          { ownerId: uid, projectId: localProject.id },
+        )
         return broken.id
-      }, identities.owner.uid)
+      }, { uid: identities.owner.uid, dataURL: imageData })
+      // The image disappears from Storage after its scene was committed (admin, outside the rules).
+      await getStorage(admin).bucket(`${projectId}.appspot.com`).file(`boards/${brokenId}/files/missing-image`).delete()
       await clickText(owner, 'Download')
       await clickText(owner, 'Download ZIP')
       try {
@@ -1820,9 +1837,12 @@ try {
     assert.equal(controls[0].radius, controls[1].radius)
     assert.equal(controls[0].height, controls[1].height)
     assert.equal(controls[0].top, controls[1].top)
-    assert.equal(
-      await owner.$eval('.project-dialog-footer', (node) => getComputedStyle(node).justifyContent),
-      'flex-end',
+    // Chrome 158 serializes the computed `justify-content: flex-end` of this flex row as `flow-end`.
+    assert.ok(
+      ['flex-end', 'flow-end'].includes(
+        await owner.$eval('.project-dialog-footer', (node) => getComputedStyle(node).justifyContent),
+      ),
+      'Delete dialog actions are right-aligned',
     )
     assert.equal(await owner.$eval('.project-delete-dialog', (node) => node.offsetWidth), 400)
     assert.equal(await owner.$eval('.project-delete-btn', (node) => getComputedStyle(node).paddingLeft), '16px')
