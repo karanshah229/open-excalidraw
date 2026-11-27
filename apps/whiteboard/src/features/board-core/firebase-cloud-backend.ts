@@ -41,8 +41,13 @@ class NotSignedInError extends Error {
 
 export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): CloudBackend {
   const { firestore, storage } = deps
-  const readHead = async (boardId: string, source: 'server' | 'default'): Promise<SceneHead | null> => {
+  const readHead = async (boardId: string, source: 'server' | 'default' | 'fresh'): Promise<SceneHead | null> => {
     const reference = doc(firestore, sceneHeadPath(boardId))
+    if (source === 'fresh')
+      return runTransaction(firestore, async (transaction) => {
+        const snapshot = await transaction.get(reference)
+        return snapshot.exists() ? (snapshot.data() as SceneHead) : null
+      })
     const snapshot = source === 'server' ? await getDocFromServer(reference) : await getDoc(reference)
     return snapshot.exists() ? (snapshot.data() as SceneHead) : null
   }

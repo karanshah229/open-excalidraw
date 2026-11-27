@@ -100,7 +100,10 @@ export async function readCurrentObject<E extends SceneElement>(
       return { head, object: (await decodeSceneObject(bytes)) as SceneObject<E> }
     } catch (error) {
       if (classifyError(error) !== 'not-found' || attempt >= 5) throw error
-      const fresh = await backend.readHead(boardId, 'server')
+      // First a cheap read; if it still shows the missing object (it can be answered by a lagging
+      // listener), a strongly consistent one.
+      let fresh = await backend.readHead(boardId, 'server')
+      if (fresh && fresh.objectPath === head.objectPath) fresh = await backend.readHead(boardId, 'fresh')
       if (!fresh) throw error
       if (fresh.objectPath === head.objectPath) await wait(200 * (attempt + 1))
       head = fresh

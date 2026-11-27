@@ -28,8 +28,12 @@ export type CommitOutcome =
 export interface CloudBackend {
   /** Current signed-in uid (anonymous included); null when signed out. */
   uid(): string | null
-  /** `server` bypasses any cache (B18). */
-  readHead(boardId: string, source: 'server' | 'default'): Promise<SceneHead | null>
+  /**
+   * `server` bypasses the cache (B18), but the Firestore SDK may answer it from an active listener
+   * on the same document, which can lag a fresh commit. `fresh` is strongly consistent (a
+   * transaction read, about one extra round trip): use it only when a lagging answer matters.
+   */
+  readHead(boardId: string, source: 'server' | 'default' | 'fresh'): Promise<SceneHead | null>
   watchHead(boardId: string, onHead: (head: SceneHead | null) => void, onError: (error: unknown) => void): Unsubscribe
   /**
    * Transaction: if the stored revision equals `baseRevision` (null = no head),
