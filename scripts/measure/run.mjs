@@ -16,6 +16,9 @@
 //   --no-warmup           skip the unmeasured warm-up pass
 //   --merge <file.json>   re-run only the selected parts and merge them into an existing
 //                         metrics file (e.g. after one scenario was disturbed)
+//   --target emulators|dev  where the runtime scenarios run (default: emulators). `dev` uses the
+//                         real dev Firebase project (open-excalidraw-dev-2) with coretest- users;
+//                         see scripts/measure/runtime/dev-target.mjs
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { resolve } from 'node:path'
@@ -38,6 +41,7 @@ function parseArgs(argv) {
     ref: null,
     warmup: true,
     merge: null,
+    target: 'emulators',
   }
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split('=')
@@ -51,9 +55,11 @@ function parseArgs(argv) {
     else if (flag === '--ref') args.ref = value()
     else if (flag === '--no-warmup') args.warmup = false
     else if (flag === '--merge') args.merge = value()
+    else if (flag === '--target') args.target = value()
     else throw new Error(`Unknown option ${flag}`)
   }
   if (!/^[\w.-]+$/.test(args.label)) throw new Error('--label may only contain letters, digits, ".", "_" and "-"')
+  if (!['emulators', 'dev'].includes(args.target)) throw new Error('--target must be emulators or dev')
   args.largeRepeats ??= args.repeats
   return args
 }
@@ -110,6 +116,7 @@ if (args.ref) {
 }
 
 const data = { label: args.label, date, source, harnessVersion: 1, options: { ...args }, ...env }
+if (args.target !== 'emulators') data.target = args.target
 const started = Date.now()
 if (args.only !== 'runtime') data.static = await measureStatic({ log })
 if (args.only !== 'static')
@@ -120,6 +127,7 @@ if (args.only !== 'static')
     largeSizes: args.largeSizes,
     only: args.scenarios,
     warmup: args.warmup,
+    target: args.target,
   })
 data.durationMs = Date.now() - started
 

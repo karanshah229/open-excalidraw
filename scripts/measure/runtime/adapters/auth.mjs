@@ -78,7 +78,7 @@ export async function seedSignedInUser(page, appUrl, user) {
           tx.onerror = () => reject(tx.error)
         }
       }),
-    `firebase:authUser:${API_KEY}:[DEFAULT]`,
+    `firebase:authUser:${user.persisted.apiKey ?? API_KEY}:[DEFAULT]`,
     user.persisted,
   )
 }

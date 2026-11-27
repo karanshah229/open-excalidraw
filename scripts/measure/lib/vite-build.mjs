@@ -14,11 +14,11 @@ const loadVite = () => import(pathToFileURL(createRequire(`${appDir()}/package.j
  *   `import.meta.env.DEV` forced on, so the app exposes `window.__excalidrawAPI`, which
  *   the runtime scenarios use to generate large scenes and read element ids.
  */
-export async function buildApp({ outDir, testHooks = false }) {
+export async function buildApp({ outDir, testHooks = false, mode = 'measure' }) {
   const { build } = await loadVite()
   const result = await build({
     root: appDir(),
-    mode: 'measure',
+    mode,
     logLevel: 'error',
     define: testHooks ? { 'import.meta.env.DEV': 'true' } : {},
     build: { outDir, emptyOutDir: true, reportCompressedSize: false },
@@ -27,11 +27,11 @@ export async function buildApp({ outDir, testHooks = false }) {
 }
 
 /** Serve a built app with SPA fallback via `vite preview`. Returns { url, close }. */
-export async function previewApp({ outDir, port }) {
+export async function previewApp({ outDir, port, mode = 'measure' }) {
   const { preview } = await loadVite()
   const server = await preview({
     root: appDir(),
-    mode: 'measure',
+    mode,
     logLevel: 'error',
     build: { outDir },
     preview: { host: '127.0.0.1', port, strictPort: true },

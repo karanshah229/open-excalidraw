@@ -1,7 +1,7 @@
 // Turns a metrics JSON into a short markdown summary (printed and saved next to the JSON).
 // The same table definitions are used for every label, so old/new files line up row by row.
 
-const fmt = (v, unit) => {
+export const formatValue = (v, unit) => {
   if (v === undefined || v === null) return 'n/a'
   if (typeof v !== 'number') return String(v)
   if (unit === 'bytes')
@@ -73,7 +73,7 @@ export const RUNTIME_ROWS = [
 ]
 
 /** Dotted-path lookup where `\.` escapes a literal dot inside a key (e.g. "firestore.rules"). */
-const lookup = (obj, path) =>
+export const lookup = (obj, path) =>
   path
     .replace(/\\\./g, '§')
     .split('.')
@@ -81,7 +81,7 @@ const lookup = (obj, path) =>
     .reduce((o, k) => (o == null ? undefined : o[k]), obj)
 
 export function markdownSummary(data) {
-  const row = ([label, path, unit]) => `| ${label} | ${fmt(lookup(data, path), unit)} |`
+  const row = ([label, path, unit]) => `| ${label} | ${formatValue(lookup(data, path), unit)} |`
   const lines = [
     `# Metrics: ${data.label} (${data.date})`,
     '',
@@ -92,7 +92,14 @@ export function markdownSummary(data) {
   ]
   if (data.static) lines.push('## Static', '', '| Metric | Value |', '|---|---|', ...STATIC_ROWS.map(row), '')
   if (data.runtime) {
-    lines.push('## Runtime (medians, emulators)', '', '| Metric | Value |', '|---|---|', ...RUNTIME_ROWS.map(row), '')
+    lines.push(
+      `## Runtime (medians, ${data.target === 'dev' ? 'real dev Firebase' : 'emulators'})`,
+      '',
+      '| Metric | Value |',
+      '|---|---|',
+      ...RUNTIME_ROWS.map(row),
+      '',
+    )
     lines.push('## Correctness (round trip in a fresh context)', '', '| Scenario | Result |', '|---|---|')
     for (const [id, r] of Object.entries(data.runtime.results))
       if (r && r.correctness)

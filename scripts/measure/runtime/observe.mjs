@@ -53,6 +53,10 @@ export async function waitSettledSynced(
       now - lastChange > 15_000
     )
       throw new Error(`Board stuck in status "${cur}"`)
+    // The badge can disappear (null) after "Sync failed"; don't wait out the full timeout then.
+    const lastReal = [...after].reverse().find((e) => e.s !== null)
+    if (!cur && lastReal?.s === 'Sync failed' && now - lastReal.t > 15_000)
+      throw new Error(`Board stuck after "Sync failed" (${after.map((e) => `${e.t - since}:${e.s}`).join(' ')})`)
     await sleep(100)
   }
   throw new Error(`Not synced within ${timeout} ms; status=${await currentStatus(page)}`)

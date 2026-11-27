@@ -4,6 +4,7 @@ import { openWorkspace, createBoardViaUi, waitCanvasReady, drawRectangle, sceneS
 import { waitSettledSynced } from '../observe.mjs'
 import { takeInventory, diffInventory } from '../adapters/backend-inventory.mjs'
 import { mergeSummaries } from '../network.mjs'
+import { sleep } from '../../lib/proc.mjs'
 
 let boardCounter = 0
 
@@ -27,13 +28,27 @@ export async function ownerOnNewBoard(ctx, name = 'Measure') {
 export async function measureSave(ctx, session, action, { extraSessions = [], inventory = true } = {}) {
   const sessions = [session, ...extraSessions]
   const marks = sessions.map((s) => s.net.mark())
-  const before = inventory ? await takeInventory(ctx.env.config) : null
+  // Emulators: whole-database inventory. Real Firebase (--target dev): only this board's paths.
+  const inventoryNow = () =>
+    ctx.env.takeInventory
+      ? ctx.env.takeInventory({
+          boardId: new URL(session.page.url()).pathname.split('/').pop(),
+          ownerUid: ctx.owner.uid,
+        })
+      : takeInventory(ctx.env.config)
+  const before = inventory ? await inventoryNow() : null
   const t0 = Date.now()
   const actionResult = await action()
   const tEnd = Date.now()
   const sync = await waitSettledSynced(session, tEnd)
   const network = mergeSummaries(...sessions.map((s, i) => s.net.summary(marks[i])))
-  const storage = inventory ? diffInventory(before, await takeInventory(ctx.env.config)) : null
+  const storage = inventory ? diffInventory(before, await inventoryNow()) : null
+  // Real Firebase: the checkpoint trigger may still be cold-starting; inventory again later.
+  let storageAfterTrigger
+  if (inventory && ctx.env.lateInventoryMs) {
+    await sleep(ctx.env.lateInventoryMs)
+    storageAfterTrigger = diffInventory(before, await inventoryNow())
+  }
   return {
     actionMs: tEnd - t0,
     // From the end of the user action (last edit) to the status reading "Synced".
@@ -43,6 +58,7 @@ export async function measureSave(ctx, session, action, { extraSessions = [], in
     statusChanged: sync.statusChanged,
     network: compactNetwork(network),
     storage,
+    ...(storageAfterTrigger && { storageAfterTrigger }),
     actionResult,
   }
 }

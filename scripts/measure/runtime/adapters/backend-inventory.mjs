@@ -89,6 +89,7 @@ export function diffInventory(before, after) {
     },
     storage: {
       objectsCreated: newObjects.length,
+      objectsDeleted: before.objects.filter((o) => !known(after.objects).has(o.path)).length,
       bytesCreated: bytes(newObjects),
       totalObjectsAfter: after.objects.length,
       totalBytesAfter: bytes(after.objects),

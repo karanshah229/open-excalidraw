@@ -1,5 +1,7 @@
 // Categories B (runtime) and C (correctness): run the scenarios against the emulators.
+import os from 'node:os'
 import { startEnvironment } from './environment.mjs'
+import { startDevEnvironment } from './dev-target.mjs'
 import { createEmulatorUser } from './adapters/auth.mjs'
 import { medianObject } from '../lib/stats.mjs'
 import * as s1 from './scenarios/s1-create.mjs'
@@ -51,14 +53,20 @@ function summarizeScenario(raw) {
 
 /** Category B.8: documents/objects created per save, from the scenario inventories. */
 export function storageGrowth(results) {
+  const one = (inv, divisor) => ({
+    firestoreDocsCreated: inv.firestore.docsCreated / divisor,
+    firestoreBytesCreated: Math.round(inv.firestore.bytesCreated / divisor),
+    firestoreDocsDeleted: inv.firestore.docsDeleted / divisor,
+    storageObjectsCreated: inv.storage.objectsCreated / divisor,
+    ...(inv.storage.objectsDeleted !== undefined && { storageObjectsDeleted: inv.storage.objectsDeleted / divisor }),
+    storageBytesCreated: Math.round(inv.storage.bytesCreated / divisor),
+    byCollection: inv.firestore.byCollection,
+  })
   const per = (save, divisor = 1) =>
     save?.storage && {
-      firestoreDocsCreated: save.storage.firestore.docsCreated / divisor,
-      firestoreBytesCreated: Math.round(save.storage.firestore.bytesCreated / divisor),
-      firestoreDocsDeleted: save.storage.firestore.docsDeleted / divisor,
-      storageObjectsCreated: save.storage.storage.objectsCreated / divisor,
-      storageBytesCreated: Math.round(save.storage.storage.bytesCreated / divisor),
-      byCollection: save.storage.firestore.byCollection,
+      ...one(save.storage, divisor),
+      // Real Firebase only: the same diff taken again after the checkpoint trigger had time to run.
+      ...(save.storageAfterTrigger && { afterTrigger: one(save.storageAfterTrigger, divisor) }),
     }
   const growth = {}
   if (results.s3_single_edit?.median) growth.singleEdit_perSave = per(results.s3_single_edit.median)
@@ -80,15 +88,20 @@ export async function measureRuntime({
   warmup = true,
   skipBuild = false,
   env: given = null,
+  target = 'emulators',
 } = {}) {
-  const env = given ?? (await startEnvironment({ log, skipBuild }))
+  const env =
+    given ??
+    (target === 'dev' ? await startDevEnvironment({ log, skipBuild }) : await startEnvironment({ log, skipBuild }))
   const results = {}
   const started = Date.now()
   try {
-    const owner = await createEmulatorUser(env.authUrl, {
-      email: `measure-owner-${Date.now()}@example.com`,
-      displayName: 'Measure Owner',
-    })
+    const owner = env.createOwner
+      ? await env.createOwner()
+      : await createEmulatorUser(env.authUrl, {
+          email: `measure-owner-${Date.now()}@example.com`,
+          displayName: 'Measure Owner',
+        })
     const ctx = { env, owner, log, repeats, largeRepeats, largeSizes }
     const selected = SCENARIOS.filter((s) => !only || only.includes(s.id))
     if (warmup) {
@@ -101,9 +114,12 @@ export async function measureRuntime({
     }
     for (const scenario of selected) {
       const t = Date.now()
+      const cpu0 = cpuTimes()
       log(`[runtime] ${scenario.id}: ${scenario.title}`)
       try {
         results[scenario.id] = summarizeScenario(await scenario.run(ctx))
+        // Machine-wide CPU busy share while the scenario ran (other agents share this machine).
+        results[scenario.id].machineCpuBusyPct = cpuBusyPct(cpu0, cpuTimes())
         log(`  done in ${Math.round((Date.now() - t) / 1000)} s (correctness: ${results[scenario.id].correctness})`)
       } catch (error) {
         log(`  FAILED: ${error.message.split('\n')[0]}`)
@@ -118,5 +134,15 @@ export async function measureRuntime({
   } finally {
     if (!given) await env.stop()
   }
-  return { durationMs: Date.now() - started, repeats, results }
+  return { durationMs: Date.now() - started, repeats, target, results }
 }
+
+const cpuTimes = () =>
+  os.cpus().reduce(
+    (t, c) => {
+      const all = Object.values(c.times).reduce((a, b) => a + b, 0)
+      return { busy: t.busy + all - c.times.idle, all: t.all + all }
+    },
+    { busy: 0, all: 0 },
+  )
+const cpuBusyPct = (a, b) => (b.all > a.all ? Math.round((100 * (b.busy - a.busy)) / (b.all - a.all)) : null)

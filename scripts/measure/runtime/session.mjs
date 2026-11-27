@@ -19,6 +19,7 @@ export async function openSession(env, { user = null, label = 'session' } = {}) 
   page.on('dialog', (d) => d.accept().catch(() => {}))
   await installStatusRecorder(page)
   const net = await attachRecorder(page, env.classify)
+  if (user?.ensureFresh) await user.ensureFresh()
   if (user) await seedSignedInUser(page, env.appUrl, user)
   return {
     label,
@@ -27,6 +28,7 @@ export async function openSession(env, { user = null, label = 'session' } = {}) 
     net,
     errors,
     async close() {
+      if (env.onSessionClose) await env.onSessionClose(this).catch(() => {})
       await net.detach()
       await context.close().catch(() => {})
     },
