@@ -157,18 +157,28 @@ export async function cleanupDevTestData({ log = console.log, olderThanMs = 0 } 
       for (const entry of snap.docs) projectIds.add(entry.id)
     }
   }
-  for (const boardId of boardIds) {
-    for (const path of [`sceneHeads/${boardId}`, `boardShares/${boardId}`, `boardScenes/${boardId}`, `slideNotes/${boardId}`])
+  const removeBoard = async (boardId) => {
+    for (const path of [`sceneHeads/${boardId}`, `boardShares/${boardId}`, `boardShareViews/${boardId}`, `boardScenes/${boardId}`, `slideNotes/${boardId}`, `storageAccess/${boardId}`])
       await db.recursiveDelete(db.doc(path)).catch(() => {})
     await bucket.deleteFiles({ prefix: `boards/${boardId}/` }).catch(() => {})
     await rtdb.ref(`rooms/${boardId}`).remove().catch(() => {})
     await rtdb.ref(`boardAccess/${boardId}`).remove().catch(() => {})
   }
-  for (const projectId of projectIds) {
-    await db.recursiveDelete(db.doc(`projectShares/${projectId}`)).catch(() => {})
-    await rtdb.ref(`projectAccess/${projectId}`).remove().catch(() => {})
-  }
-  for (const uid of uids) await db.recursiveDelete(db.doc(`users/${uid}`)).catch(() => {})
+  // Ten boards at a time: one by one took ~35 min for a day's worth of test data.
+  const ids = [...boardIds]
+  for (let index = 0; index < ids.length; index += 10) await Promise.all(ids.slice(index, index + 10).map(removeBoard))
+  const projects = [...projectIds]
+  for (let index = 0; index < projects.length; index += 10)
+    await Promise.all(
+      projects.slice(index, index + 10).map(async (projectId) => {
+        await db.recursiveDelete(db.doc(`projectShares/${projectId}`)).catch(() => {})
+        await db.recursiveDelete(db.doc(`projectShareViews/${projectId}`)).catch(() => {})
+        await rtdb.ref(`projectAccess/${projectId}`).remove().catch(() => {})
+      }),
+    )
+  const uidList = [...uids]
+  for (let index = 0; index < uidList.length; index += 10)
+    await Promise.all(uidList.slice(index, index + 10).map((uid) => db.recursiveDelete(db.doc(`users/${uid}`)).catch(() => {})))
   for (const uidChunk of chunk([...uids], 1000)) if (uidChunk.length) await auth.deleteUsers(uidChunk)
   log(`[v2-dev cleanup] users=${uids.size} boards=${boardIds.size} projects=${projectIds.size}`)
   return { users: uids.size, boards: boardIds.size, projects: projectIds.size }

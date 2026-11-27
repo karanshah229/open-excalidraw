@@ -148,12 +148,22 @@ function runSuite(name) {
     child.on('exit', (code) => {
       out.end()
       const match = suite.summary ? text.match(suite.summary) : null
+      // The stress suite measures and always exits 0: fail it on lost or resurrected elements.
+      const broken = name === 'stress' && /"(lostCount|resurrectedCount)":[1-9]/.test(text)
       const result = {
         name,
         label: suite.label,
-        ok: code === 0,
+        ok: code === 0 && !broken,
         exitCode: code,
-        detail: match ? `${match[1]}/${match[2]}` : code === 0 ? 'done' : 'failed',
+        detail: match
+          ? `${match[1]}/${match[2]}`
+          : broken
+            ? 'lost or resurrected elements'
+            : name === 'stress'
+              ? '0 lost, 0 resurrected'
+              : code === 0
+                ? 'done'
+                : 'failed',
         failures: text
           .split('\n')
           .filter((line) => /^FAIL |UNEXPECTED-|^ {3}(OTHER|FAIL)/.test(line))
