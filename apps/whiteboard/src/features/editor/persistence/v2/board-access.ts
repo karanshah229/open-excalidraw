@@ -242,8 +242,14 @@ export async function prepareV2Scene(boardId: string, access: Extract<V2Access, 
   if (await readV2Head(boardId).catch(() => null)) return
   if (access.role === 'owner' || access.role === 'editor') {
     if (access.role === 'owner' && !access.isShared) await workspaceApi.ensureBoardInCloud(boardId)
-    await ensureV2Head(boardId, access.projectId).catch((error) => {
-      console.warn('[board-core] lazy migration failed; opening without a head', error)
+    // ensureV2Head resolves "skipped" for the legitimate no-head cases (offline, metadata not in the
+    // cloud yet, no access). A thrown error is a failed migration: opening the board anyway would
+    // show it empty (and "synced") while its content is still only in the legacy store, so retry
+    // once and otherwise let the editor show "Could not load board".
+    await ensureV2Head(boardId, access.projectId).catch(async (error) => {
+      console.warn('[board-core] lazy migration failed; retrying once', error)
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await ensureV2Head(boardId, access.projectId)
     })
     return
   }
