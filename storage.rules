@@ -15,8 +15,8 @@ service firebase.storage {
     // =====================================================================================
     function access(boardId) { return firestore.get(/databases/(default)/documents/storageAccess/$(boardId)).data; }
     function isOwner(a) { return request.auth != null && request.auth.uid == a.ownerId; }
-    function verifiedEmail() { return request.auth != null && request.auth.token.email_verified == true
-      && request.auth.token.email != null; }
+    function verifiedEmail() { return request.auth != null && request.auth.token.get('email_verified', false) == true
+      && request.auth.token.get('email', null) != null; }
     function canRead(a) { return a.live == true && (isOwner(a)
       || (a.shared == true && (a.publicRead == true || (verifiedEmail() && request.auth.token.email in a.readerEmails)))); }
     function canEdit(a) { return a.live == true && (isOwner(a)

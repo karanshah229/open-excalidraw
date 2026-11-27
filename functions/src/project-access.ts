@@ -762,7 +762,11 @@ export async function publishBoardPolicy(ownerId: string, projectId: string, boa
       projectId,
       ownerId,
       boardName: data.name,
-      ownerName: project.data()?.ownerName ?? (await ownerDisplayName(ownerId)) ?? 'Owner',
+      // Only the owner's own project policy may supply the name (a claimed project id must not).
+      ownerName:
+        (project.data()?.ownerId === ownerId ? project.data()?.ownerName : undefined) ??
+        (await ownerDisplayName(ownerId)) ??
+        'Owner',
       generalAccess: 'restricted',
       generalRole: 'viewer',
       collaborators: {},
