@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase-admin/app'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { defineString } from 'firebase-functions/params'
 import { mirrorCurrentPolicy } from './project-access.js'
+import { refreshStorageAccess } from './v2/storage-access.js'
 export {
   manageProject,
   manageBoardAccess,
@@ -29,5 +30,6 @@ export const mirrorBoardAccessToRtdb = onDocumentWritten(
   { document: 'boardShares/{boardId}', region: firestoreFunctionRegion },
   async (event) => {
     await mirrorCurrentPolicy('board', event.params.boardId)
+    await refreshStorageAccess(event.params.boardId)
   },
 )

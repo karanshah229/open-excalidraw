@@ -49,7 +49,9 @@ export const slideNotes = onCall({ region: syncAccessFunctionRegion, enforceAppC
             !ID.test(resolvedProjectId)) {
             throw new HttpsError('permission-denied', 'Board editor access required.');
         }
-        const parentPolicy = (await transaction.get(db.doc(`projectShares/${resolvedProjectId}`))).data();
+        const projectPolicy = (await transaction.get(db.doc(`projectShares/${resolvedProjectId}`))).data();
+        // Only the owner's own project policy is the parent (project ids are client-chosen).
+        const parentPolicy = projectPolicy?.ownerId === ownerId ? projectPolicy : undefined;
         const project = (await transaction.get(db.doc(`users/${ownerId}/projects/${resolvedProjectId}`))).data();
         const board = (await transaction.get(db.doc(`users/${ownerId}/projects/${resolvedProjectId}/boards/${boardId}`))).data();
         const allowed = shared

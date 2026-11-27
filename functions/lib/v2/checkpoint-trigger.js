@@ -15,6 +15,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { ALWAYS_KEEP_PREVIOUS_REASONS, CHECKPOINT_INTERVAL_MS, decodeSceneObject, isSceneObjectPathFor, sha256Hex, } from './format.js';
 import { firestoreFunctionRegion } from './params.js';
 import { snapshotVersionNotes } from './notes.js';
+import { refreshStorageAccess } from './storage-access.js';
 import { deleteObjectIfExists, downloadObject } from './storage-io.js';
 import { headRef, latestVersion, millis, readHead, versionFromHead, versionRef, versionReferencesObject, writeReason, } from './versions.js';
 /** Pure keep/delete policy for the previous object. Returns why it is kept, or null to delete. */
@@ -130,4 +131,8 @@ export const checkpointSceneHead = onDocumentWritten({
     const boardId = event.params.boardId;
     const outcome = await processHeadWrite(boardId, event.data?.before?.data(), event.data?.after?.data());
     logger.info('v2-checkpoint', { boardId, ...outcome });
+    // A head created by a client (Make a copy, an owner's first save) binds the board: make sure
+    // Storage access exists for it (storage-access.ts). Later head writes do not change access.
+    if (!event.data?.before?.exists && event.data?.after?.exists)
+        await refreshStorageAccess(boardId);
 });

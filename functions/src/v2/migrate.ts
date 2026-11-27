@@ -29,6 +29,8 @@ import { copyLegacyVersionNotes, flattenLegacyNotes } from './legacy-notes.js'
 import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard } from './legacy-reader.js'
 import { migrateSceneFiles, type FileMigrationReport } from './migrate-files.js'
 import { enforceAppCheck, syncAccessFunctionRegion } from './params.js'
+import { publishBoardPolicy } from '../project-access.js'
+import { refreshStorageAccess } from './storage-access.js'
 import { createObject, deleteObjectIfExists } from './storage-io.js'
 import { headRef, millis, readHead, versionRef, type AdminSceneHead, type AdminSceneVersion } from './versions.js'
 
@@ -259,6 +261,13 @@ export const migrateBoardToV2 = onCall(
     const data = (request.data ?? {}) as { boardId?: unknown; projectId?: unknown }
     if (!isBoardId(data.boardId)) throw new HttpsError('invalid-argument', 'Invalid board identifier.')
     const projectId = data.projectId == null ? null : String(data.projectId)
-    return migrateBoard(data.boardId, { actor: actorOf(request), projectId })
+    const result = await migrateBoard(data.boardId, { actor: actorOf(request), projectId })
+    // Every open of a board without a head lands here. Before answering, make sure the board's share
+    // policy exists (the editor then starts with the live room instead of restarting its session
+    // when the metadata trigger lands a second later) and that Storage can authorize it.
+    const head = (await headRef(data.boardId).get()).data()
+    if (head?.ownerId && head?.projectId) await publishBoardPolicy(String(head.ownerId), String(head.projectId), data.boardId)
+    else await refreshStorageAccess(data.boardId)
+    return result
   },
 )

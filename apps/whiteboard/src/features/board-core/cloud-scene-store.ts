@@ -56,6 +56,35 @@ import {
   type TimerHandle,
 } from './runtime'
 
+/**
+ * Downloads the object a head points at. A superseded head's object may already be gone: the
+ * checkpoint trigger deletes the previous object about a second after the next save unless it is
+ * kept as a version. A reader that read head N just before head N+1 landed then gets "not found";
+ * re-read the head and load the newer one instead. A "server" read can itself lag for a moment
+ * (the Firestore SDK answers it from an active listener on the same document, measured stale for
+ * 75+ ms after a commit on real Firebase), so an unchanged answer is retried after a short wait.
+ * Fails only when the head stays on the missing object.
+ */
+export async function readCurrentObject<E extends SceneElement>(
+  backend: CloudBackend,
+  boardId: string,
+  head: SceneHead,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ head: SceneHead; object: SceneObject<E> }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const bytes = await backend.getObject(head.objectPath)
+      return { head, object: (await decodeSceneObject(bytes)) as SceneObject<E> }
+    } catch (error) {
+      if (classifyError(error) !== 'not-found' || attempt >= 5) throw error
+      const fresh = await backend.readHead(boardId, 'server')
+      if (!fresh) throw error
+      if (fresh.objectPath === head.objectPath) await wait(200 * (attempt + 1))
+      head = fresh
+    }
+  }
+}
+
 export type CloudPhase = 'idle' | 'saving' | 'offline' | 'error' | 'blocked' | 'conflict'
 
 export interface CloudState {
@@ -209,15 +238,18 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       })
   }
 
-  private async adoptHead(head: SceneHead): Promise<void> {
+  private async adoptHead(candidate: SceneHead): Promise<void> {
+    let head = candidate
     if (this.head && head.revision <= this.head.revision && this.hasBase) return
     let object: SceneObject<E>
     const cached = this.unconfirmed.get(head.objectPath)
     if (cached) {
       object = cached
     } else {
-      const bytes = await this.options.backend.getObject(head.objectPath)
-      object = (await decodeSceneObject(bytes)) as SceneObject<E>
+      const loaded = await readCurrentObject<E>(this.options.backend, this.boardId, head)
+      this.checkContext()
+      head = loaded.head
+      object = loaded.object
     }
     this.checkContext()
     if (this.head && head.revision <= this.head.revision && this.hasBase) return

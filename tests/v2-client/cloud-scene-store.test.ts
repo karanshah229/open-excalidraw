@@ -283,3 +283,30 @@ test('a save captured for one user is never written under another (B08)', async 
   assert.equal(backend.heads.has(id), false)
   store.dispose()
 })
+
+test('a head whose object the checkpoint trigger already deleted moves on to the current head', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await writer.load()
+  writer.enqueue(scene([el("a")]))
+  await waitFor(() => backend.heads.get(id)?.revision === 1)
+  const stale = backend.heads.get(id)!
+  writer.enqueue(scene([el("a"), el("b", 1, 2)]))
+  await waitFor(() => backend.heads.get(id)?.revision === 2)
+  // The trigger deleted revision 1's object (not kept as a version) before this reader fetched it.
+  backend.objects.delete(stale.objectPath)
+  const { readCurrentObject } = await import('../../apps/whiteboard/src/features/board-core/cloud-scene-store')
+  const loaded = await readCurrentObject<El>(backend, id, stale)
+  assert.equal(loaded.head.revision, 2)
+  assert.deepEqual(loaded.object.elements.map((e) => e.id).sort(), ['a', 'b'])
+  // A head listener delivering the stale head adopts the current one instead of failing.
+  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  reader.notifyHead(stale)
+  await waitFor(() => reader.state$.get().revision === 2)
+  // The current head's own object missing is a real error.
+  backend.objects.delete(backend.heads.get(id)!.objectPath)
+  await assert.rejects(readCurrentObject<El>(backend, id, backend.heads.get(id)!), /object-not-found/)
+  writer.dispose()
+  reader.dispose()
+})

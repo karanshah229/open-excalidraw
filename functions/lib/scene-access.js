@@ -23,12 +23,12 @@ export async function authorizeScene(boardId, binding, actor, tx, editing = true
         const parent = await read(`users/${binding.ownerId}/projects/${binding.projectId}`);
         const board = await read(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`);
         parentPolicy = await read(`projectShares/${binding.projectId}`);
+        // Only the owner's own project policy is the parent (project ids are client-chosen).
+        if (parentPolicy && parentPolicy.ownerId !== binding.ownerId)
+            parentPolicy = undefined;
         if (!parent || !live(parent) || parent.ownerId !== binding.ownerId || !live(board))
             denied();
-        if (parentPolicy &&
-            (!live(parentPolicy) ||
-                parentPolicy.ownerId !== binding.ownerId ||
-                (parentPolicy.pending && actor.uid !== binding.ownerId)))
+        if (parentPolicy && (!live(parentPolicy) || (parentPolicy.pending && actor.uid !== binding.ownerId)))
             denied();
     }
     else if (!share)

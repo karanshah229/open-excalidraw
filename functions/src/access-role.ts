@@ -23,13 +23,10 @@ export function boardRole(
   parent?: AccessPolicy,
 ): AccessRole | null {
   if (policy.deletedAt || policy.active === false || (policy.pending && policy.ownerId !== uid)) return null
-  if (
-    parent &&
-    (parent.deletedAt ||
-      parent.active === false ||
-      parent.ownerId !== policy.ownerId ||
-      (parent.pending && parent.ownerId !== uid))
-  )
+  // A project policy owned by someone else is not this board's parent (project ids are client-chosen
+  // and projectShares is global): ignore it rather than letting it grant or block access.
+  if (parent && parent.ownerId !== policy.ownerId) parent = undefined
+  if (parent && (parent.deletedAt || parent.active === false || (parent.pending && parent.ownerId !== uid)))
     return null
   return strongestRole(
     policyRole(policy, uid, email),

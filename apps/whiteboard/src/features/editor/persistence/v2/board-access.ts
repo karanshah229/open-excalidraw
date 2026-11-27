@@ -237,22 +237,23 @@ function deletedProject(local: { document: BoardDocument; project: Project | und
  * if that fails for a viewer, the board fails to load. Owners and editors open
  * without a head and retry on their next open.
  */
-export async function prepareV2Scene(boardId: string, access: Extract<V2Access, { kind: 'allowed' }>): Promise<void> {
-  if (access.mode !== 'cloud' || access.projectDeleted || !navigator.onLine) return
-  if (await readV2Head(boardId).catch(() => null)) return
+export async function prepareV2Scene(boardId: string, access: Extract<V2Access, { kind: 'allowed' }>): Promise<boolean> {
+  if (access.mode !== 'cloud' || access.projectDeleted || !navigator.onLine) return false
+  if (await readV2Head(boardId).catch(() => null)) return false
   if (access.role === 'owner' || access.role === 'editor') {
     if (access.role === 'owner' && !access.isShared) await workspaceApi.ensureBoardInCloud(boardId)
     // ensureV2Head resolves "skipped" for the legitimate no-head cases (offline, metadata not in the
     // cloud yet, no access). A thrown error is a failed migration: opening the board anyway would
     // show it empty (and "synced") while its content is still only in the legacy store, so retry
     // once and otherwise let the editor show "Could not load board".
-    await ensureV2Head(boardId, access.projectId).catch(async (error) => {
+    const outcome = await ensureV2Head(boardId, access.projectId).catch(async (error) => {
       console.warn('[board-core] lazy migration failed; retrying once', error)
       await new Promise((resolve) => setTimeout(resolve, 1500))
-      await ensureV2Head(boardId, access.projectId)
+      return ensureV2Head(boardId, access.projectId)
     })
-    return
+    return outcome.status === 'migrated'
   }
   const outcome = await ensureV2Head(boardId, access.projectId)
   if (outcome.status === 'skipped' || !outcome.head) throw new Error(`Board could not be migrated (${outcome.status}).`)
+  return outcome.status === 'migrated'
 }

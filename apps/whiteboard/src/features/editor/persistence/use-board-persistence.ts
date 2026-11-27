@@ -263,9 +263,17 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
     }
     void (async () => {
       try {
-        const access = await resolveV2BoardAccess(boardId, authUser)
+        let access = await resolveV2BoardAccess(boardId, authUser)
         if (!active) return
-        if (access.kind === 'allowed' && !refresh) await prepareV2Scene(boardId, access)
+        if (access.kind === 'allowed' && !refresh) {
+          const migrated = await prepareV2Scene(boardId, access)
+          if (!active) return
+          // The first-open migration also creates a new board's share policy (migrateBoardToV2).
+          // Pick it up now, so the session starts with the live room instead of being rebuilt when
+          // the policy listener fires a moment later (which reloaded the editor right after open).
+          if (migrated && access.kind === 'allowed' && access.mode === 'cloud' && !access.isShared)
+            access = await resolveV2BoardAccess(boardId, authUser)
+        }
         if (!active) return
         const uid =
           access.kind === 'allowed' && access.mode === 'local-only'

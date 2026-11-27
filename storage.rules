@@ -1,95 +1,61 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function board(boardId) { return firestore.get(/databases/(default)/documents/boardShares/$(boardId)).data; }
-    function invited(data) { return request.auth != null && request.auth.token.email_verified == true
-      && request.auth.token.email in data.get('invitedEmails', []); }
-    function live(data) { return data.get('deletedAt', null) == null && (data.get('pending', false) == false || owner(data)); }
-    function owner(data) { return request.auth != null && data.ownerId == request.auth.uid; }
-    function readPolicy(data) { return live(data) && (owner(data) || (data.generalAccess == 'anyone_with_link') || invited(data)); }
-    function editPolicy(data) { return live(data) && (owner(data) || (data.generalAccess == 'anyone_with_link' && data.generalRole == 'editor')
-      || (invited(data) && data.collaborators[request.auth.token.email].role == 'editor')); }
-    function parentExists(data) { return data.get('projectId', '') != '' && firestore.exists(/databases/(default)/documents/projectShares/$(data.projectId)); }
-    function project(data) { return firestore.get(/databases/(default)/documents/projectShares/$(data.projectId)).data; }
-    function readBoard(data) { return live(data) && (!parentExists(data) || live(project(data)))
-      && (readPolicy(data) || (parentExists(data) && data.get('inheritProjectAccess', true) && readPolicy(project(data)))); }
-    function editBoard(data) { return live(data) && (!parentExists(data) || live(project(data)))
-      && (editPolicy(data) || (parentExists(data) && data.get('inheritProjectAccess', true) && editPolicy(project(data)))); }
     // =====================================================================================
     // Board core (ADR 008): immutable scene objects and image files under boards/{boardId}/.
-    // Reuses readBoard and editBoard. Everything else (including the legacy v1 asset and snapshot
-    // paths, read only by the migration through the Admin SDK) is denied.
+    // Everything else (including the legacy v1 asset and snapshot paths, read only by the
+    // migration through the Admin SDK) is denied.
+    //
+    // LIMIT: Cloud Storage rules may read at most TWO Firestore documents per evaluation (the
+    // Storage emulator does not enforce this). Access is therefore precomputed by Cloud Functions
+    // into storageAccess/{boardId} (functions/src/v2/storage-access.ts: owner, project and board
+    // liveness, the board policy and the inherited project policy). Every rule below reads that
+    // one document; only the clean-up delete also reads sceneHeads. tests/v2-backend/rules-limits
+    // checks the count.
     // =====================================================================================
-
-    // ---- Access: the ONLY place Storage decides who may read/edit a board. --------------------
-    // Same model as v2Access() in firestore.rules: live private metadata; boardShares policy if it
-    // exists (binding must match, readBoard/editBoard incl. project inheritance); else owner only.
-    function v2BoardLive(boardId, ownerId, projectId) {
-      return projectId == null || (
-        firestore.exists(/databases/(default)/documents/users/$(ownerId)/projects/$(projectId))
-        && firestore.get(/databases/(default)/documents/users/$(ownerId)/projects/$(projectId)).data.get('deletedAt', null) == null
-        && firestore.get(/databases/(default)/documents/users/$(ownerId)/projects/$(projectId)).data.ownerId == ownerId
-        && firestore.exists(/databases/(default)/documents/users/$(ownerId)/projects/$(projectId)/boards/$(boardId))
-        && firestore.get(/databases/(default)/documents/users/$(ownerId)/projects/$(projectId)/boards/$(boardId)).data.get('active', false) == true);
-    }
-    function v2Access(boardId, ownerId, projectId, editing) {
-      return v2BoardLive(boardId, ownerId, projectId)
-        && (firestore.exists(/databases/(default)/documents/boardShares/$(boardId))
-          ? (board(boardId).ownerId == ownerId
-            && board(boardId).get('projectId', null) == projectId
-            && (editing ? editBoard(board(boardId)) : readBoard(board(boardId))))
-          : (request.auth != null && request.auth.uid == ownerId && projectId != null));
-    }
-    // -------------------------------------------------------------------------------------------
+    function access(boardId) { return firestore.get(/databases/(default)/documents/storageAccess/$(boardId)).data; }
+    function isOwner(a) { return request.auth != null && request.auth.uid == a.ownerId; }
+    function verifiedEmail() { return request.auth != null && request.auth.token.email_verified == true
+      && request.auth.token.email != null; }
+    function canRead(a) { return a.live == true && (isOwner(a)
+      || (a.shared == true && (a.publicRead == true || (verifiedEmail() && request.auth.token.email in a.readerEmails)))); }
+    function canEdit(a) { return a.live == true && (isOwner(a)
+      || (a.shared == true && (a.publicWrite == true || (verifiedEmail() && request.auth.token.email in a.editorEmails)))); }
 
     function v2Head(boardId) { return firestore.get(/databases/(default)/documents/sceneHeads/$(boardId)).data; }
-    function v2HeadExists(boardId) { return firestore.exists(/databases/(default)/documents/sceneHeads/$(boardId)); }
-    // Binding = the head's owner/project. Before the first head exists (a new board's first upload,
-    // or a migration in flight) the uploader declares ownerId/projectId in custom metadata and
-    // v2Access verifies the declaration against the real board documents.
-    function v2Declared(metadata) { return metadata != null && metadata.get('ownerId', '') != ''; }
-    function v2DeclaredProject(metadata) { return metadata.get('projectId', '') == '' ? null : metadata.projectId; }
-    function v2CanAccess(boardId, editing, metadata) {
-      return v2HeadExists(boardId)
-        ? v2Access(boardId, v2Head(boardId).ownerId, v2Head(boardId).get('projectId', null), editing)
-        : (v2Declared(metadata) && v2Access(boardId, metadata.ownerId, v2DeclaredProject(metadata), editing));
-    }
 
     // Immutable gzip scene objects: boards/{boardId}/scenes/{revision}-{uuid}.json.gz (<= 32 MiB).
     match /boards/{boardId}/scenes/{objectName} {
-      allow read: if v2CanAccess(boardId, false, resource.metadata);
+      allow read: if canRead(access(boardId));
       allow create: if request.auth != null && resource == null
         && objectName.matches('^[1-9][0-9]{0,14}-[A-Za-z0-9-]{8,64}[.]json[.]gz$')
         && request.resource.size > 0 && request.resource.size <= 32 * 1024 * 1024
         && request.resource.contentType == 'application/gzip'
         // uploaderUid is optional; when present it must be the caller (it enables the delete below).
         && (request.resource.metadata == null || request.resource.metadata.get('uploaderUid', request.auth.uid) == request.auth.uid)
-        && v2CanAccess(boardId, true, request.resource.metadata);
+        && canEdit(access(boardId));
       allow update: if false;
       // Best-effort removal of the uploader's own failed (lost-CAS) upload, only shortly after
       // upload and never the head's object. Everything else is left to the daily sweep.
+      // Two documents: sceneHeads and storageAccess.
       allow delete: if request.auth != null
         && resource.metadata != null && resource.metadata.get('uploaderUid', '') == request.auth.uid
         && request.time < resource.timeCreated + duration.value(10, 'm')
-        && (!v2HeadExists(boardId) || v2Head(boardId).objectPath != 'boards/' + boardId + '/scenes/' + objectName)
-        && v2CanAccess(boardId, true, resource.metadata);
+        && v2Head(boardId).objectPath != 'boards/' + boardId + '/scenes/' + objectName
+        && canEdit(access(boardId));
     }
 
     // Immutable image bytes: boards/{boardId}/files/{fileId} (Excalidraw file id, <= 10 MiB, image/*).
     match /boards/{boardId}/files/{fileId} {
       // Existence check (getMetadata) of a MISSING file, so a client can skip the upload of a file
-      // that is already there without a denied round trip. Nothing about the board leaks: with a
-      // head only its readers get "not found"; without a head anyone signed in may learn that the
-      // file is absent, which says no more than the already-public "no sceneHeads doc".
-      allow get: if resource == null && request.auth != null
-        && (!v2HeadExists(boardId)
-          || v2Access(boardId, v2Head(boardId).ownerId, v2Head(boardId).get('projectId', null), false));
-      allow read: if resource != null && v2CanAccess(boardId, false, resource.metadata);
+      // that is already there without a denied round trip. Only the board's readers learn it.
+      allow get: if resource == null && canRead(access(boardId));
+      allow read: if resource != null && canRead(access(boardId));
       allow create: if request.auth != null && resource == null
         && fileId.matches('^[A-Za-z0-9_-]{1,160}$')
         && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*')
-        && v2CanAccess(boardId, true, request.resource.metadata);
+        && canEdit(access(boardId));
       allow update, delete: if false;
     }
   }

@@ -14,15 +14,19 @@ service cloud.firestore {
       || (invited(data) && data.collaborators[request.auth.token.email].role == 'editor')); }
     function project(data) { return get(/databases/$(database)/documents/projectShares/$(data.projectId)).data; }
     function parentExists(data) { return data.get('projectId', '') != '' && exists(/databases/$(database)/documents/projectShares/$(data.projectId)); }
-    function parentLive(data) { return !parentExists(data) || live(project(data)); }
+    // Project ids are client-chosen and projectShares is global: a project policy is this board's
+    // parent only when the board's owner owns it. Anyone else's policy neither grants nor blocks.
+    function ownParent(data) { return parentExists(data) && project(data).ownerId == data.ownerId; }
+    function parentLive(data) { return !ownParent(data) || live(project(data)); }
     function readBoard(data) { return parentLive(data) && (readPolicy(data)
-      || (live(data) && parentExists(data) && data.get('inheritProjectAccess', true) && readPolicy(project(data)))); }
+      || (live(data) && ownParent(data) && data.get('inheritProjectAccess', true) && readPolicy(project(data)))); }
     function editBoard(data) { return parentLive(data) && (editPolicy(data)
-      || (live(data) && parentExists(data) && data.get('inheritProjectAccess', true) && editPolicy(project(data)))); }
+      || (live(data) && ownParent(data) && data.get('inheritProjectAccess', true) && editPolicy(project(data)))); }
     function privateParentLive(userId, projectId) {
       return exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
         && get(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)).data.get('deletedAt', null) == null
         && (!exists(/databases/$(database)/documents/projectShares/$(projectId))
+          || get(/databases/$(database)/documents/projectShares/$(projectId)).data.ownerId != userId
           || live(get(/databases/$(database)/documents/projectShares/$(projectId)).data));
     }
     match /users/{userId}/projectPreferences/{projectId} {
@@ -150,6 +154,11 @@ service cloud.firestore {
             .get('scene', {}).get('elements', []).size() == 0);
     }
 
+    // Effective board access for storage.rules, written only by Cloud Functions (storage-access.ts).
+    // Holds invitee emails, so no client may read it; Storage rules read it through IAM.
+    match /storageAccess/{boardId} {
+      allow read, write: if false;
+    }
     match /sceneHeads/{boardId} {
       // A missing head is readable so a client can decide to migrate or create.
       allow get: if resource == null || v2Access(boardId, resource.data.ownerId, resource.data.get('projectId', null), false);

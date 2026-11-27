@@ -6,7 +6,7 @@
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend } from './cloud-backend'
-import { CloudSceneStore } from './cloud-scene-store'
+import { CloudSceneStore, readCurrentObject } from './cloud-scene-store'
 import {
   decodeSceneObject,
   fileObjectPath,
@@ -58,9 +58,11 @@ export async function readHeadScene<E extends SceneElement = SceneElement>(
   boardId: string,
   options: { source?: 'server' | 'default'; knownFiles?: Readonly<Record<string, SceneFile>>; head?: SceneHead } = {},
 ): Promise<HeadScene<E> | null> {
-  const head = options.head ?? (await backend.readHead(boardId, options.source ?? 'server'))
-  if (!head) return null
-  const object = (await decodeSceneObject(await backend.getObject(head.objectPath))) as SceneObject<E>
+  const current = options.head ?? (await backend.readHead(boardId, options.source ?? 'server'))
+  if (!current) return null
+  // A head read just before a newer save may point at an object the checkpoint trigger has
+  // already deleted; readCurrentObject moves on to the current head.
+  const { head, object } = await readCurrentObject<E>(backend, boardId, current)
   const files = await hydrateObjectFiles(backend, boardId, object, options.knownFiles)
   return {
     head,

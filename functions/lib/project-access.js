@@ -6,6 +6,7 @@ import { getDatabase } from 'firebase-admin/database';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { defineString } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { refreshProjectStorageAccess, refreshStorageAccess } from './v2/storage-access.js';
 const region = defineString('SYNC_ACCESS_FUNCTION_REGION');
 const triggerRegion = defineString('FIRESTORE_FUNCTION_REGION');
 const timestamp = () => new Date().toISOString();
@@ -217,6 +218,7 @@ async function mutatePolicy(kind, targetId, ownerId, patch, initial = {}, actor,
     });
     if (!pendingPolicy.pending) {
         await syncPolicyView(kind, targetId);
+        await refreshAccess(kind, targetId, ownerId);
         return pendingPolicy;
     }
     await mirrorPolicy(kind, targetId, pendingPolicy);
@@ -230,10 +232,23 @@ async function mutatePolicy(kind, targetId, ownerId, patch, initial = {}, actor,
     await mirrorPolicy(kind, targetId, committedPolicy);
     // Readers see the committed policy right away; the write trigger repairs any failure here.
     await syncPolicyView(kind, targetId);
+    // Storage authorizes from storageAccess/*: update it before returning, so a revoked reader
+    // loses Storage access when the callable answers (the write triggers repair any failure).
+    await refreshAccess(kind, targetId, ownerId);
     return committedPolicy;
+}
+async function refreshAccess(kind, targetId, ownerId) {
+    if (kind === 'board')
+        await refreshStorageAccess(targetId);
+    else
+        await refreshProjectStorageAccess(targetId, [ownerId]);
 }
 export const mirrorProjectAccess = onDocumentWritten({ document: 'projectShares/{projectId}', region: triggerRegion }, async (event) => {
     await mirrorCurrentPolicy('project', event.params.projectId);
+    await refreshProjectStorageAccess(event.params.projectId, [
+        String(event.data?.before?.data()?.ownerId ?? ''),
+        String(event.data?.after?.data()?.ownerId ?? ''),
+    ]);
 });
 function policyMetadata(policy) {
     const { scene: _scene, ...metadata } = policy;
@@ -266,6 +281,10 @@ export const manageProject = onCall({ region }, async (request) => {
     }
     const currentPolicy = await db.doc(`projectShares/${projectId}`).get();
     const ownerId = currentPolicy.data()?.ownerId ?? uid;
+    // Project ids are chosen by clients and projectShares is global: refuse to create the policy for
+    // an id another owner's boards already use (claiming it would let the claimant share them).
+    if (!currentPolicy.exists && (await projectIdUsedByOthers(projectId, uid)))
+        fail('This project id is already in use.');
     const email = verifiedEmail(request);
     // Rename, re-share and delete are owner-only. Editors (invited or link) can still
     // add boards through createProjectBoard.
@@ -340,6 +359,15 @@ export const manageProject = onCall({ region }, async (request) => {
         throw new HttpsError('invalid-argument', 'Unknown project action.');
     return { ok: true };
 });
+async function projectIdUsedByOthers(projectId, uid) {
+    const db = getFirestore();
+    for (const collection of ['boardShares', 'sceneHeads']) {
+        const used = await db.collection(collection).where('projectId', '==', projectId).select('ownerId').limit(50).get();
+        if (used.docs.some((entry) => entry.data().ownerId !== uid))
+            return true;
+    }
+    return false;
+}
 export const manageBoardAccess = onCall({ region }, async (request) => {
     const uid = identity(request), boardId = id(request.data?.boardId), db = getFirestore();
     const existing = await db.doc(`boardShares/${boardId}`).get();
@@ -531,8 +559,10 @@ export const listSharedProjects = onCall({ region }, async (request) => {
         // A direct board invitation does not grant access to its project or sibling boards.
         let parent, board;
         if (config.projectId) {
-            const [parentSnapshot, boardSnapshot, projectPolicy] = await db.getAll(db.doc(`users/${config.ownerId}/projects/${config.projectId}`), db.doc(`users/${config.ownerId}/projects/${config.projectId}/boards/${snapshot.id}`), db.doc(`projectShares/${config.projectId}`), { fieldMask: ['name', 'deletedAt', 'pending', 'active', 'createdAt', 'revision'] });
-            if (projectPolicy.data()?.deletedAt || projectPolicy.data()?.pending)
+            const [parentSnapshot, boardSnapshot, projectPolicy] = await db.getAll(db.doc(`users/${config.ownerId}/projects/${config.projectId}`), db.doc(`users/${config.ownerId}/projects/${config.projectId}/boards/${snapshot.id}`), db.doc(`projectShares/${config.projectId}`), { fieldMask: ['name', 'deletedAt', 'pending', 'active', 'createdAt', 'revision', 'ownerId'] });
+            // A project policy owned by someone else is not this board's parent.
+            const ownPolicy = projectPolicy.data()?.ownerId === config.ownerId ? projectPolicy.data() : undefined;
+            if (ownPolicy?.deletedAt || ownPolicy?.pending)
                 continue;
             parent = parentSnapshot.data();
             board = boardSnapshot.data();
@@ -639,6 +669,15 @@ async function ownerDisplayName(uid) {
 }
 export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId}/projects/{projectId}/boards/{boardId}', region: triggerRegion }, async (event) => {
     const { ownerId, projectId, boardId } = event.params;
+    await publishBoardPolicy(ownerId, projectId, boardId);
+});
+/**
+ * Creates or updates boardShares/{boardId} from the owner's private board document (and its view,
+ * RTDB mirror and storage access). Run by the board-metadata trigger, and synchronously by the
+ * migration callable on a board's first open so the editor starts with the policy in place
+ * instead of restarting its session when the trigger lands a second later. Idempotent.
+ */
+export async function publishBoardPolicy(ownerId, projectId, boardId) {
     const db = getFirestore(), privateRef = db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`);
     const policyRef = db.doc(`boardShares/${boardId}`);
     const published = await db.runTransaction(async (tx) => {
@@ -673,7 +712,8 @@ export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId
         }
         if (!privateProject.exists ||
             privateProject.data()?.deletedAt ||
-            (project.exists && (project.data()?.ownerId !== ownerId || project.data()?.deletedAt)) ||
+            // Only the owner's own project policy counts; one claimed by someone else is ignored.
+            (project.exists && project.data()?.ownerId === ownerId && project.data()?.deletedAt) ||
             data.active === false)
             return false;
         tx.create(policyRef, {
@@ -699,4 +739,5 @@ export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId
     if (published)
         await syncPolicyView('board', boardId);
     await mirrorCurrentPolicy('board', boardId);
-});
+    await refreshStorageAccess(boardId, { ownerId, projectId });
+}
