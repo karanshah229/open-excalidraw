@@ -7,6 +7,7 @@ import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-
 import {
   adminSetDoc,
   client,
+  closeAdmin,
   el,
   newBoardId,
   newProjectId,
@@ -36,6 +37,7 @@ after(async () => {
   for (const s of opened) s.dispose()
   await owner?.close()
   await guest?.close()
+  await closeAdmin()
 })
 
 async function headScene(c, boardId) {

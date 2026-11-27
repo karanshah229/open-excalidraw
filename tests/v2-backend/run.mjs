@@ -6,11 +6,13 @@
  *   node tests/v2-backend/run.mjs --only=revocation --skip-e2e  # phase A files whose name matches
  *
  * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
- *    and adds a tiny entry that exports only the v2 functions.
+ *    and adds a tiny entry that exports every function (lib/index.js: the v2 board-core functions plus
+ *    the sharing callables and the policy/metadata triggers that keep storageAccess/* current).
  * 2. Copies the REAL repository rules into the temp dir.
  * 3. Phase A: firestore, database, storage emulators (ports 9500–9599, project demo-v2-backend);
  *    runs tests/v2-backend/*.test.mjs sequentially (they share emulator state).
- * 4. Phase B: same plus the functions emulator; runs trigger.e2e.mjs against the deployed trigger.
+ * 4. Phase B: same plus auth and the functions emulator; runs trigger.e2e.mjs against the deployed
+ *    triggers and callables.
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -57,7 +59,8 @@ await writeFile(
 )
 await writeFile(
   join(functionsDir, 'v2-entry.js'),
-  "import { initializeApp } from 'firebase-admin/app'\ninitializeApp()\nexport * from './lib/v2/index.js'\n",
+  // lib/index.js initializes the Admin app itself.
+  "export * from './lib/index.js'\n",
 )
 await writeFile(
   join(functionsDir, `.env.${PROJECT}`),
@@ -109,8 +112,8 @@ let failed = false
 console.log('[v2] phase A: rules, checkpoint, cleanup, migration, notes, format')
 if ((await firebase('auth,firestore,database,storage', nodeTest)) !== 0) failed = true
 if (!args.has('--skip-e2e')) {
-  console.log('[v2] phase B: deployed trigger on the functions emulator')
-  if ((await firebase('firestore,database,storage,functions', `node ${quote(join(here, 'trigger.e2e.mjs'))}`)) !== 0)
+  console.log('[v2] phase B: deployed triggers and callables on the functions emulator')
+  if ((await firebase('auth,firestore,database,storage,functions', `node ${quote(join(here, 'trigger.e2e.mjs'))}`)) !== 0)
     failed = true
 }
 if (!args.has('--keep')) {

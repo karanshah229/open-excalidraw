@@ -12,6 +12,7 @@ import {
   clientWrite,
   db,
   idToken,
+  refreshStorageAccess,
   rtdb,
   rtdbDelete,
   rtdbGet,
@@ -62,15 +63,14 @@ describe('v2 rules', () => {
     stranger = { uid: s, token: idToken(s, { email: `${s}@example.com` }) }
   })
 
-  test('Storage scene objects: editors upload before the head exists (declared binding), others cannot', async () => {
+  test('Storage scene objects before the head exists: storageAccess decides, uploader metadata cannot', async () => {
     const meta = (uid) => ({ uploaderUid: uid, ownerId: board.ownerId, projectId: board.projectId })
     const path = `boards/${board.boardId}/scenes/${objectName(1)}`
     denied(await clientUpload(path, viewer.token, sceneBytes(), 'application/gzip', meta(viewer.uid)), 'viewer upload')
-    denied(await clientUpload(path, stranger.token, sceneBytes(), 'application/gzip', meta(stranger.uid)), 'stranger upload')
-    denied(await clientUpload(path, editor.token, sceneBytes(), 'application/gzip', { uploaderUid: editor.uid }), 'no declared binding before head')
+    denied(await clientUpload(path, stranger.token, sceneBytes(), 'application/gzip', meta(stranger.uid)), 'stranger claiming the owner binding')
     denied(
-      await clientUpload(path, editor.token, sceneBytes(), 'application/gzip', { ...meta(editor.uid), ownerId: stranger.uid }),
-      'declared binding must match the board',
+      await clientUpload(path, stranger.token, sceneBytes(), 'application/gzip', { uploaderUid: stranger.uid, ownerId: stranger.uid, projectId: board.projectId }),
+      'stranger declaring itself the owner',
     )
     denied(await clientUpload(path, editor.token, sceneBytes(), 'text/plain', meta(editor.uid)), 'content type')
     denied(
@@ -83,6 +83,26 @@ describe('v2 rules', () => {
     )
     ok(await clientUpload(path, editor.token, sceneBytes(), 'application/gzip', meta(editor.uid)), 'editor upload')
     denied(await clientUpload(path, editor.token, sceneBytes(), 'application/gzip', meta(editor.uid)), 'objects are immutable')
+    // No declared binding is needed any more (the access document carries it).
+    ok(
+      await clientUpload(`boards/${board.boardId}/scenes/${objectName(1)}`, editor.token, sceneBytes(), 'application/gzip', { uploaderUid: editor.uid }),
+      'editor upload without declared binding',
+    )
+  })
+
+  test('Storage: a board without storageAccess is closed to everyone, even its owner', async () => {
+    // Sources seeded but the server has not derived the access document yet.
+    const ownerId = unique('owner')
+    const projectId = unique('project')
+    const boardId = unique('board')
+    await db.doc(`users/${ownerId}/projects/${projectId}`).set({ ownerId, name: 'Project', active: true })
+    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).set({ name: 'Board', projectId, active: true })
+    const ownerToken = idToken(ownerId)
+    const meta = { uploaderUid: ownerId, ownerId, projectId }
+    denied(await clientUpload(`boards/${boardId}/scenes/${objectName(1)}`, ownerToken, sceneBytes(), 'application/gzip', meta), 'owner scene upload')
+    denied(await clientUpload(`boards/${boardId}/files/${unique('file')}`, ownerToken, [1, 2, 3], 'image/png', meta), 'owner file upload')
+    await refreshStorageAccess(boardId, { ownerId, projectId })
+    ok(await clientUpload(`boards/${boardId}/scenes/${objectName(1)}`, ownerToken, sceneBytes(), 'application/gzip', meta), 'owner upload once derived')
   })
 
   test('Firestore head: create at revision 1 by an editor, bound to the real owner/project', async () => {
@@ -183,7 +203,7 @@ describe('v2 rules', () => {
     denied(await clientDelete(path, owner.token), 'files are never client-deleted')
   })
 
-  test('private board (no boardShares): only the owner, binding declared then from the head', async () => {
+  test('private board (no boardShares): only the owner (storageAccess from the metadata binding, then the head)', async () => {
     const privateBoard = await seedBoard({ shared: false })
     const ownerToken = idToken(privateBoard.ownerId)
     const path = `boards/${privateBoard.boardId}/scenes/${objectName(1)}`

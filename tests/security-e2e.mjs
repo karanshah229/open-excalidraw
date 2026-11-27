@@ -96,6 +96,13 @@ async function seedBoard(id) {
 async function putShare(cfg) {
   await db.doc(`boardShares/${cfg.boardId}`).set(cfg)
   await until(async () => (await rtdb.ref(`boardAccess/${cfg.boardId}/ownerId`).get()).val() === cfg.ownerId, 'real trigger mirror')
+  // The same trigger then re-derives storageAccess/{boardId}, the only document storage.rules read.
+  await until(() => storageAccessFollows(cfg), 'real trigger storageAccess')
+}
+/** storageAccess reflects the policy link setting (a board without live metadata is closed anyway). */
+async function storageAccessFollows(cfg) {
+  const access = (await db.doc(`storageAccess/${cfg.boardId}`).get()).data()
+  return Boolean(access) && (!access.live || access.publicRead === (cfg.generalAccess === 'anyone_with_link'))
 }
 async function rest(path, method = 'GET', body, user = attacker.auth.currentUser) {
   const token = user ? await user.getIdToken() : null
@@ -406,6 +413,7 @@ try {
     const url = await st.getDownloadURL(object)
     // Revocation as manageBoardAccess performs it (policy written by the functions).
     await db.doc(`boardShares/${id}`).update({ generalAccess: 'restricted', accessRevision: 2 })
+    await until(() => storageAccessFollows({ boardId: id, generalAccess: 'restricted' }), 'storageAccess follows the revocation')
     let metadataAfterRevocation = 'accepted'
     await st.getMetadata(object).catch((error) => { metadataAfterRevocation = error.code })
     // Token URLs bypass the rules; the revokeBoardTokensOnAccessChange trigger strips the tokens

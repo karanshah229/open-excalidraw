@@ -1,11 +1,13 @@
 /**
  * End-to-end wiring on the functions emulator: the deployed `checkpointSceneHead` trigger reacts to
  * head writes, the `migrateBoardToV2` callable answers over HTTP, and the download-token revocation
- * trigger (finding #11) reacts to boardShares writes. Run by run.mjs (phase B).
+ * trigger (finding #11) reacts to boardShares writes, and the metadata/policy triggers and sharing
+ * callables keep storageAccess/{boardId} (what storage.rules read) current. Run by run.mjs (phase B).
  */
 import assert from 'node:assert/strict'
 import {
   BUCKET,
+  clientDownload,
   clientUpload,
   db,
   element,
@@ -23,7 +25,9 @@ import {
 const format = await v2('format')
 const functionsHost = process.env.FUNCTIONS_EMULATOR_HOST ?? '127.0.0.1:9550'
 
-async function eventually(check, message, timeoutMs = 45_000) {
+// Generous: on Windows the functions emulator sometimes takes ~45 s to spawn a worker for a trigger it
+// has not run yet (seen with HEAD functions too), and every later event waits behind it.
+async function eventually(check, message, timeoutMs = 150_000) {
   const started = Date.now()
   for (;;) {
     if (await check()) return
@@ -94,4 +98,41 @@ assert.equal(await tokenStatus(), 200, 'a write that removes no reader keeps tok
 await db.doc(`boardShares/${shared.boardId}`).update({ generalAccess: 'restricted' })
 await eventually(async () => (await tokenStatus()) === 403, 'token URL refused after link sharing is turned off')
 console.log('trigger e2e: download-token revocation trigger OK')
+
+// storageAccess/{boardId} from the deployed triggers and callables alone (no in-process refresh).
+{
+  const ownerId = unique('owner')
+  const projectId = unique('project')
+  const boardId = unique('board')
+  const NOW = new Date().toISOString()
+  const accessOf = async () => (await db.doc(`storageAccess/${boardId}`).get()).data()
+  await db.doc(`users/${ownerId}/projects/${projectId}`).set({ ownerId, name: 'Project', createdAt: NOW, updatedAt: NOW })
+  await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).set({ name: 'Board', projectId, active: true, createdAt: NOW, updatedAt: NOW })
+  await eventually(async () => (await accessOf())?.live === true, 'publishProjectBoard derives storageAccess for a new board')
+  const owner = idToken(ownerId)
+  const reader = idToken(unique('link_reader'))
+  const file = `boards/${boardId}/files/${unique('img')}`
+  assert.equal((await clientUpload(file, owner, new Uint8Array([1, 2, 3]), 'image/png')).status, 200, 'owner uploads')
+  assert.equal((await clientDownload(file, reader)).status, 403, 'private board: a stranger cannot read')
+
+  // Link sharing on through the deployed callable: Storage follows when the callable answers.
+  const share = await fetch(`http://${functionsHost}/${PROJECT}/us-central1/manageBoardAccess`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` },
+    body: JSON.stringify({ data: { boardId, projectId, action: 'share', policy: { generalAccess: 'anyone_with_link', generalRole: 'viewer' } } }),
+  })
+  assert.equal(share.status, 200, await share.text())
+  assert.equal((await clientDownload(file, reader)).status, 200, 'link reader reads right after the callable returns')
+
+  // Link sharing off by a direct policy write: the boardShares trigger re-derives access.
+  await db.doc(`boardShares/${boardId}`).update({ generalAccess: 'restricted' })
+  await eventually(async () => (await clientDownload(file, reader)).status === 403, 'boardShares trigger revokes the link reader')
+
+  // Project deleted and restored through its metadata: the project-metadata trigger follows.
+  await db.doc(`users/${ownerId}/projects/${projectId}`).update({ deletedAt: new Date().toISOString() })
+  await eventually(async () => (await clientDownload(file, owner)).status === 403, 'deleted project closes Storage, even to the owner')
+  await db.doc(`users/${ownerId}/projects/${projectId}`).update({ deletedAt: null })
+  await eventually(async () => (await clientDownload(file, owner)).status === 200, 'restored project reopens Storage to the owner')
+}
+console.log('trigger e2e: storageAccess triggers and callable OK')
 process.exit(0)

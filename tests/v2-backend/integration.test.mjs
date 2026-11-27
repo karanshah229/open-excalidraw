@@ -116,9 +116,11 @@ describe('v2 rules changes from the integration', () => {
     const stranger = idToken(unique('stranger'))
     const missing = `boards/${boardId}/files/${unique('missing')}`
 
-    // No head yet: any signed-in caller learns only "absent" (the missing head is public anyway).
+    // No head yet: storageAccess (derived from the metadata binding) already decides; only readers
+    // learn "absent".
     assert.equal((await getMetadata(missing, owner)).status, 404, 'owner, no head')
-    assert.equal((await getMetadata(missing, stranger)).status, 404, 'signed in, no head')
+    assert.equal((await getMetadata(missing, viewer)).status, 404, 'viewer, no head')
+    denied(await getMetadata(missing, stranger), 'signed-in stranger, no head')
     denied(await getMetadata(missing), 'unauthenticated, no head')
 
     const object = await putSceneObject(boardId, 1, { elements: [element('A')] })

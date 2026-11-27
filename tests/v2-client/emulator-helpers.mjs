@@ -64,9 +64,37 @@ export async function adminGetRtdb(path) {
 }
 
 /**
+ * storage.rules authorize from the server-maintained storageAccess/{boardId} (Cloud Functions keep
+ * it current; see functions/src/v2/storage-access.ts). These suites run without the functions
+ * emulator, so seeding calls the REAL refreshStorageAccess (functions/lib, built) through an Admin
+ * app aimed at this suite's Firestore emulator, exactly what the metadata/policy triggers do.
+ */
+let storageAccessModule
+export async function refreshStorageAccess(boardId, hint) {
+  if (!storageAccessModule) {
+    process.env.FIRESTORE_EMULATOR_HOST ??= `${HOST}:${PORTS.firestore}`
+    const { createRequire } = await import('node:module')
+    const adminRequire = createRequire(new URL('../../functions/package.json', import.meta.url))
+    const { getApps, initializeApp } = adminRequire('firebase-admin/app')
+    if (!getApps().length) initializeApp({ projectId: PROJECT_ID })
+    storageAccessModule = await import(new URL('../../functions/lib/v2/storage-access.js', import.meta.url).href)
+  }
+  return storageAccessModule.refreshStorageAccess(boardId, hint)
+}
+
+/** Closes the Admin app opened by refreshStorageAccess (so the test process can exit). */
+export async function closeAdmin() {
+  if (!storageAccessModule) return
+  const { createRequire } = await import('node:module')
+  const adminRequire = createRequire(new URL('../../functions/package.json', import.meta.url))
+  const { getApps, deleteApp } = adminRequire('firebase-admin/app')
+  await Promise.all(getApps().map((app) => deleteApp(app)))
+}
+
+/**
  * Seeds the workspace metadata the v2 rules check: the owner's project and
  * active board docs, and (for shared boards) the share policy plus its RTDB
- * access mirror.
+ * access mirror; then derives storageAccess/{boardId} as the triggers would.
  */
 export async function seedBoard({ ownerId, boardId, projectId, share = null }) {
   await adminSetDoc(`users/${ownerId}/projects/${projectId}`, { ownerId, name: 'Project' })
@@ -92,6 +120,7 @@ export async function seedBoard({ ownerId, boardId, projectId, share = null }) {
       generalRole: share,
       inheritProjectAccess: false,
     })
+  await refreshStorageAccess(boardId, { ownerId, projectId })
 }
 
 export function session(

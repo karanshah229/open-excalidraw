@@ -6,6 +6,7 @@ import { serializeElement } from '../../apps/whiteboard/src/features/board-core/
 import {
   adminGetRtdb,
   client,
+  closeAdmin,
   el,
   newBoardId,
   newProjectId,
@@ -34,6 +35,7 @@ after(async () => {
   for (const s of opened) s.dispose()
   await owner?.close()
   await guest?.close()
+  await closeAdmin()
 })
 
 const record = (element, uid) => ({

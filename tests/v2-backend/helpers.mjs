@@ -58,6 +58,17 @@ export const DAY = 24 * 60 * MINUTE
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * storage.rules authorize only from storageAccess/{boardId}, which Cloud Functions maintain (the
+ * metadata, policy and head triggers and the sharing callables; functions/src/v2/storage-access.ts).
+ * Phase A has no functions emulator: after seeding sources with Admin, call the REAL computation
+ * here (same Admin app), exactly as the trigger for that write would.
+ */
+const storageAccessModule = await v2('storage-access')
+export const refreshStorageAccess = (boardId, hint) => storageAccessModule.refreshStorageAccess(boardId, hint)
+export const refreshProjectStorageAccess = (projectId, ownerIds) =>
+  storageAccessModule.refreshProjectStorageAccess(projectId, ownerIds)
+
+/**
  * A board with private metadata and (optionally) a boardShares policy + RTDB access mirror.
  * members: { email: 'editor' | 'viewer' }.
  */
@@ -96,6 +107,8 @@ export async function seedBoard({ shared = true, members = {}, generalAccess = '
       editorEmails: pipe('editor'),
     })
   }
+  // What publishProjectBoard / mirrorBoardAccessToRtdb do for these writes.
+  await refreshStorageAccess(boardId, { ownerId, projectId })
   return { ownerId, projectId, boardId }
 }
 

@@ -20,6 +20,8 @@ import {
   clientUpload,
   db,
   idToken,
+  refreshProjectStorageAccess,
+  refreshStorageAccess,
   rtdb,
   rtdbGet,
   rtdbPut,
@@ -91,6 +93,8 @@ describe('#11 download tokens do not outlive read access', () => {
 
     // Revoke link access, as manageBoardAccess would, then run the revocation the trigger runs.
     await db.doc(`boardShares/${board.boardId}`).update({ generalAccess: 'restricted' })
+    // The boardShares trigger (mirrorBoardAccessToRtdb) re-derives storageAccess; see storage-access.ts.
+    await refreshStorageAccess(board.boardId)
     assert.equal(await fetchWithToken(file, fileTokens[0]), 200, 'precondition: the rules alone do not stop a token URL')
     const result = await revoke.revokeBoardDownloadTokens(board.boardId)
     assert.equal(result.objects, 2)
@@ -138,6 +142,8 @@ describe('#11 download tokens do not outlive read access', () => {
       collaborators: {},
       pending: false,
     })
+    // What the metadata and policy triggers derive for Storage (storageAccess/{boardId}).
+    await refreshStorageAccess(boardId)
     const file = `boards/${boardId}/files/${unique('img')}`
     ok(await clientUpload(file, idToken(ownerId), new Uint8Array([1, 2, 3]), 'image/png', { ownerId, projectId }), 'owner uploads')
     const projectReader = idToken(unique('project_reader'))
@@ -146,6 +152,7 @@ describe('#11 download tokens do not outlive read access', () => {
     assert.equal(await fetchWithToken(file, seen.tokens[0]), 200)
 
     await db.doc(`projectShares/${projectId}`).update({ generalAccess: 'restricted' })
+    await refreshProjectStorageAccess(projectId, [ownerId]) // mirrorProjectAccess trigger
     assert.deepEqual(await revoke.revokeProjectDownloadTokens(projectId), { boards: 1, tokens: seen.tokens.length })
     for (const token of seen.tokens) assert.equal(await fetchWithToken(file, token), 403, 'old token refused')
     denied(await readTokens(file, projectReader), 'former project reader denied')

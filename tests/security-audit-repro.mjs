@@ -187,6 +187,10 @@ async function run() {
   await uploadBytes(object, new Uint8Array(64), { contentType: 'image/png' })
   const downloadUrl = await getDownloadURL(object)
   await adb.doc(`boardShares/${storagePublic.boardId}`).update({ generalAccess: 'restricted' })
+  // The boardShares write trigger also re-derives storageAccess/{boardId} (what storage.rules read);
+  // run it here rather than racing the deployed copy, so the anonymous fetch below is judged by
+  // the revoked access document.
+  await handlers.mirrorBoardAccessToRtdb.run({ params: { boardId: storagePublic.boardId } })
   // Rules alone cannot stop a token URL; the boardShares write trigger strips the tokens (finding #11).
   assert.equal((await fetch(downloadUrl)).status, 200)
   await handlers.revokeBoardTokensOnAccessChange.run({
