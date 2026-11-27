@@ -14,7 +14,7 @@
  *   --limit <n>                stop after n boards
  *   --start-after <boardId>    resume the boardScenes walk after this id (printed as nextCursor)
  *   --include-embedded         also migrate never-chunked boards found via users/*\/projects/*\/boards
- *   --bucket <name>            Storage bucket (default <project>.appspot.com)
+ *   --bucket <name>            Storage bucket (default: the project's <project>.firebasestorage.app or <project>.appspot.com, whichever exists)
  *   --report <file>            write the full JSON report to this file
  *   --i-understand-production  required in addition to --project for the production project
  *
@@ -30,6 +30,25 @@ import { join } from 'node:path'
 
 export const PRODUCTION_PROJECT = 'open-excalidraw-b2ab4'
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+
+/**
+ * The project's default Storage bucket. Projects created since late 2024 (including dev and
+ * production here) use `<project>.firebasestorage.app`; older ones `<project>.appspot.com`.
+ */
+export async function defaultBucket(require, project) {
+  const { initializeApp, applicationDefault, deleteApp } = require('firebase-admin/app')
+  const { getStorage } = require('firebase-admin/storage')
+  const probe = initializeApp({ credential: applicationDefault(), projectId: project }, 'bucket-probe')
+  try {
+    for (const name of [`${project}.firebasestorage.app`, `${project}.appspot.com`]) {
+      const [exists] = await getStorage(probe).bucket(name).exists()
+      if (exists) return name
+    }
+  } finally {
+    await deleteApp(probe)
+  }
+  throw new Error(`No default Storage bucket found for ${project}; pass --bucket <name>.`)
+}
 
 export function parseArgs(argv) {
   const options = { apply: false, includeEmbedded: false, iUnderstandProduction: false }
@@ -104,10 +123,12 @@ export async function main(argv = process.argv.slice(2)) {
 
   const require = createRequire(join(repoRoot, 'functions', 'package.json'))
   const { initializeApp, applicationDefault, getApps, deleteApp } = require('firebase-admin/app')
+  const storageBucket = options.bucket ?? (emulated ? `${options.project}.appspot.com` : await defaultBucket(require, options.project))
+  console.log(`[migrate-all] bucket=${storageBucket}`)
   initializeApp({
     ...(emulated ? {} : { credential: applicationDefault() }),
     projectId: options.project,
-    storageBucket: options.bucket ?? `${options.project}.appspot.com`,
+    storageBucket,
   })
   const { migrateAllBoardsToV2 } = await import(pathToFileURL(lib).href)
   const counts = {}
