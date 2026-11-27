@@ -11,9 +11,11 @@ import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
 import {
+  MAX_SEED_ELEMENTS,
   createV2BoardSession,
   type V2BoardSessionOptions,
 } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
+import type { LocalSceneRecord } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { mergeElements } from '../../apps/whiteboard/src/features/board-core/merge'
 import {
   FakeRoomServer,
@@ -463,4 +465,178 @@ test('room session canEdit follows the role and is re-published on a live role c
   await waitFor(() => server.sessions.get(viewerTransport.sessionId)?.canEdit === false)
   owner.session.dispose()
   viewer.session.dispose()
+})
+
+// ---- A session without a downloaded base (dev stress 2026-11-27, finding 2; B10) ----
+
+/** A board this device opened and saved before: its local copy is marked downloaded. */
+async function boardOnDevice(cloud: MemoryCloudBackend, local: MemoryKeyValueBackend, count: number) {
+  const boardId = newBoard()
+  const first = make({ boardId, cloud, local })
+  await first.session.load()
+  first.session.saveLocal(scene(Array.from({ length: count }, (_, i) => el(`e${i}`, 1, 1))))
+  await waitFor(() => idle(first.session) && cloud.heads.has(boardId), 3000, 'saved')
+  await first.session.flush()
+  first.session.dispose()
+  return boardId
+}
+
+test('online, a failed scene download leaves the board not loaded: not synced, not editable, no room, no seeding', async () => {
+  const cloud = new MemoryCloudBackend()
+  const server = new FakeRoomServer()
+  const local = new MemoryKeyValueBackend()
+  const boardId = await boardOnDevice(cloud, local, 30)
+  const stored = await local.get<LocalSceneRecord<El>>('scenes', `user-a:${boardId}`)
+
+  cloud.failObjectGets = true // Storage unreachable; Firestore (the head) still answers
+  const tb = new FakeRoomTransport(server, 'user-a')
+  const b = make({ boardId, cloud, local, room: tb })
+  await assert.rejects(b.session.load(), (error: Error) => error.name === 'BoardLoadError')
+  assert.equal(b.session.status$.get().kind, 'error', 'a load error, never synced')
+  assert.equal(b.session.status$.get().readOnly, 'not-downloaded')
+  assert.equal(b.session.saveLocal(scene([el('new', 1, 1)])).accepted, false, 'nothing is accepted')
+  // A peer arrives: the failed session never joined the room and writes nothing to it.
+  await new FakeRoomTransport(server, 'user-b').joinSession({ uid: 'user-b', joinedAt: 1, canEdit: true })
+  await sleep(40)
+  assert.equal(server.sessions.has(tb.sessionId), false, 'not in the room')
+  assert.equal(tb.writes.length, 0, 'no seeding')
+  assert.equal(cloud.calls.commit, 1, 'nothing saved')
+  assert.deepEqual(await local.get('scenes', `user-a:${boardId}`), stored, 'local copy kept untouched')
+  b.session.dispose()
+})
+
+test('opened offline, then online with the download still failing: never synced; the room waits for the head', async () => {
+  const cloud = new MemoryCloudBackend()
+  const server = new FakeRoomServer()
+  const local = new MemoryKeyValueBackend()
+  const boardId = await boardOnDevice(cloud, local, 5)
+
+  cloud.offline = true
+  const connectivity = new ManualConnectivity(false)
+  const tb = new FakeRoomTransport(server, 'user-a')
+  const s = make({ boardId, cloud, local, room: tb, connectivity })
+  const loaded = await s.session.load()
+  assert.equal(loaded.readOnly, null, 'a downloaded copy stays editable offline (B09, B12)')
+  assert.equal(s.session.saveLocal(scene([...loaded.scene.elements, el('offline', 1, 1)])).accepted, true)
+  assert.equal(s.session.status$.get().kind, 'offline')
+  await sleep(30)
+  assert.equal(server.sessions.has(tb.sessionId), false, 'no room before the head is downloaded')
+
+  cloud.offline = false
+  cloud.failObjectGets = true
+  connectivity.set(true)
+  await waitFor(() => s.session.status$.get().kind === 'error', 3000, 'not-loaded status')
+  await sleep(100)
+  assert.notEqual(s.session.status$.get().kind, 'synced')
+  assert.equal(s.session.status$.get().pending, true)
+  assert.equal(server.sessions.has(tb.sessionId), false, 'still no room')
+  assert.equal(cloud.calls.commit, 1, 'never saved without a base (B10)')
+
+  cloud.failObjectGets = false // the retry downloads the head: room, save, synced
+  await waitFor(() => server.sessions.has(tb.sessionId) && idle(s.session), 6000, 'recovered')
+  assert.ok((await headElements(cloud, boardId)).some((e) => e.id === 'offline'), 'offline edit saved')
+  s.session.dispose()
+})
+
+test('entering collaboration seeds only unsaved elements, and at most MAX_SEED_ELEMENTS of them', async () => {
+  async function seedsFor(unsaved: number) {
+    const cloud = new MemoryCloudBackend()
+    const server = new FakeRoomServer()
+    const boardId = newBoard()
+    const ta = new FakeRoomTransport(server, 'user-a')
+    const a = make({ boardId, cloud, room: ta })
+    await a.session.load()
+    a.session.saveLocal(scene([el('saved', 1, 1)]))
+    await waitFor(() => idle(a.session) && cloud.heads.has(boardId), 3000, 'saved')
+    let release!: () => void
+    cloud.commitGate = new Promise((resolve) => (release = resolve)) // keep the new edits unsaved
+    const fresh = Array.from({ length: unsaved }, (_, i) => el(`n${i}`, 1, 1))
+    a.session.saveLocal(scene([el('saved', 1, 1), ...fresh]))
+    await new FakeRoomTransport(server, 'user-b').joinSession({ uid: 'user-b', joinedAt: 1, canEdit: true })
+    await waitFor(() => a.session.room.mode$.get() === 'collab', 3000, 'collab')
+    await sleep(30)
+    const seeded = ta.writes.map((write) => write.id)
+    cloud.commitGate = null
+    release()
+    await waitFor(() => idle(a.session), 3000, 'flushed')
+    const persisted = (await headElements(cloud, boardId)).length
+    a.session.dispose()
+    return { seeded, persisted }
+  }
+  const few = await seedsFor(3)
+  assert.deepEqual(few.seeded.sort(), ['n0', 'n1', 'n2'], 'unsaved elements seeded; saved ones not (B43, B57)')
+  const many = await seedsFor(MAX_SEED_ELEMENTS + 1)
+  assert.equal(many.seeded.length, 0, 'over the cap nothing is seeded')
+  assert.equal(many.persisted, MAX_SEED_ELEMENTS + 2, 'the flush delivers them through the head')
+})
+
+// ---- Local writes (finding 4) ----
+
+test('local writes are coalesced while editing; the latest edit is on the device and survives a reload (B09)', async () => {
+  const cloud = new MemoryCloudBackend()
+  const boardId = newBoard()
+  const local = new MemoryKeyValueBackend()
+  let writes = 0
+  const update = local.update.bind(local)
+  local.update = ((store, key, fn) => {
+    if (store === 'scenes') writes++
+    return update(store, key, fn)
+  }) as typeof local.update
+  const { session } = make({
+    boardId,
+    cloud,
+    local,
+    cloudOptions: { ...fast, debounceMs: 60_000, maxWaitMs: 60_000 }, // no cloud save in this test
+    localWriteOptions: { debounceMs: 30, minIntervalMs: 120 },
+  })
+  await session.load()
+  const before = writes
+  for (let i = 1; i <= 40; i++) {
+    session.saveLocal(scene([el('s', i, i, { x: i })]))
+    await sleep(5)
+  }
+  await sleep(250)
+  const during = writes - before
+  assert.ok(during >= 1 && during <= 6, `${during} local writes for 40 edits`)
+  const record = await local.get<LocalSceneRecord<El>>('scenes', `user-a:${boardId}`)
+  assert.equal(record!.scene.elements[0].version, 40, 'the latest edit is on the device')
+  assert.equal(record!.pending, true)
+
+  // An edit right before the session ends (reload, navigation) is written by dispose.
+  session.saveLocal(scene([el('s', 41, 41, { x: 41 })]))
+  session.dispose()
+  await sleep(20)
+  const reopened = make({ boardId, cloud, local })
+  await reopened.session.load()
+  await waitFor(() => idle(reopened.session) && cloud.heads.has(boardId), 3000, 'pending saved on reopen')
+  assert.equal((await headElements(cloud, boardId))[0].version, 41)
+  reopened.session.dispose()
+})
+
+test('a peer live edit not yet in the head makes the receiver pending at once, not when the device write lands (B67)', async () => {
+  const cloud = new MemoryCloudBackend()
+  const server = new FakeRoomServer()
+  const boardId = newBoard()
+  const a = make({ boardId, cloud, room: new FakeRoomTransport(server, 'user-a') })
+  const b = make({
+    boardId,
+    cloud,
+    room: new FakeRoomTransport(server, 'user-b'),
+    identity: { uid: 'user-b', name: 'B', color: '#0f0' },
+    ownerUid: 'user-b',
+    localWriteOptions: { debounceMs: 2000, minIntervalMs: 2000 }, // the device write comes late
+  })
+  await a.session.load()
+  await b.session.load()
+  await waitFor(() => a.session.room.mode$.get() === 'collab' && b.session.room.mode$.get() === 'collab')
+  let release!: () => void
+  cloud.commitGate = new Promise((resolve) => (release = resolve)) // A's save stays in flight
+  a.session.saveLocal(scene([el('from-a', 1, 1)]))
+  await waitFor(() => b.remotes.some((u) => u.source === 'room'), 3000, 'live edit at B')
+  assert.equal(b.session.status$.get().pending, true, 'pending while the edit is only live')
+  cloud.commitGate = null
+  release()
+  await waitFor(() => idle(a.session) && idle(b.session), 4000, 'persisted by the author; B clean again')
+  a.session.dispose()
+  b.session.dispose()
 })

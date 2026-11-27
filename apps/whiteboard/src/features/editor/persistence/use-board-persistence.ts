@@ -388,7 +388,13 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
   sessionRef.current = liveSession
 
   useEffect(() => {
-    if (enabled && error && !loaded) setLoadFailed(true)
+    if (!enabled || !error || loaded) return
+    // The session could not download the board (it never saves or joins the room without it).
+    // Also when a session was re-created on an open board: unmount the canvas, whose edits the
+    // failed session would refuse, and show "Could not load board" with Retry.
+    initialDataBoardRef.current = null
+    setInitialData(null)
+    setLoadFailed(true)
   }, [enabled, error, loaded])
 
   // ---- loaded scene → initialData (or a merge when the session was re-created on the same board) ----

@@ -241,3 +241,167 @@ node tests/v2-dev/dev-env.mjs cleanup                   # orchestrator only
 - `size`, `images`, `concurrency`, `rapid-real` and `restore` run `preflight` first and are skipped while Storage is blocked.
 - Results go to `core-<area>-<timestamp>.json` in `--out` (default: OS temp directory).
 - Files: `core-stress.mjs` (runner, size, images), `core-areas.mjs` (preflight, versions, live, restore, rapid, rapid-real, size-local, concurrency), `core-lib.mjs` (browser and Admin helpers, page instrumentation of the session's CloudBackend and room transport), `core-scene-gen.mjs`, and the repro/probe scripts above plus `core-board-objects.mjs`, `core-room-count.mjs`, `core-fn-list.mjs` and `core-wait-fix.mjs` (all read-only on test boards).
+
+## Fixes: merge and live room
+
+Findings 3, 4 (the board-core part), 6 and 7 are fixed. Before and after ran the same day on the same working tree and the same private Vite (:15179, dev project). For "before", a Vite plugin served the `HEAD` versions of the four changed source files; nothing else differed.
+
+### What changed
+
+| Finding | Fix | Code |
+|---|---|---|
+| 3 Resurrected deletion, version inflation | Excalidraw's index normalisation of a remote merge stays local. After `updateScene`, the adapter puts back the stamp (`version`, `versionNonce`, `updated`) of every element Excalidraw re-indexed, and records the persisted key. The session gets the persisted key (`persistedKeys`), so a re-index is never saved or broadcast and never competes in LWW. The load path (`restoreElements`) gets the same treatment before the first interaction. A later real edit carries the canvas key. | `scene-adapter.ts:96-129` (`LocalKey`, `onlyKeyChanged`), `:156-208`, `:291-306`, `:376-378` |
+| 4 `VersionGuard.normalize` per onChange | Signatures are computed lazily and cached per element object. An element that is the known copy itself (the session reuses unchanged snapshots) needs no comparison. Same-stamp content changes are still bumped (B36). | `merge.ts:194-285` |
+| 6 Live writes per frame | Per-element throttle, about 15 Hz (66 ms). The first change is written at once, later ones are coalesced, and the newest is written when the interval ends, so the final frame always lands. | `live-room.ts:86-92`, `:334-386` |
+| 7 Live record limit | `MAX_ROOM_ELEMENT_DATA_CHARS` = 262,144, the RTDB rule. Larger records are not sent (peers get them from the head, B54), with one warning per element and no retries. | `format.ts:29-33`, `live-room.ts:388-406` |
+
+**Root cause of the resurrection.** Two clients that append at the same time get the same fractional key. When a merge puts both elements in one scene, Excalidraw's `updateScene` runs `syncInvalidIndices`. That re-indexes the later duplicate through `mutateElement`, which also bumps `version` and draws a random `versionNonce`. The adapter then saved and broadcast that bump as an edit by a client that never touched the element. If its nonce was lower than the author's deletion at the same version, LWW kept the live copy: in the room (the deletion's transaction is refused), on every canvas, and in the head. Repeated re-indexing produced versions above the deletion, which is the source of the inflation.
+
+**Deterministic repro** (`tests/v2-wire/scene-adapter.test.ts`, "index normalisation of a remote merge…"): a real session and room fake, plus a fake Excalidraw that runs Excalidraw 0.18's `syncInvalidIndices` with the real `fractional-indexing` (`tests/v2-wire/fake-excalidraw.ts`). On the old code this tab broadcasts `theirs@v2/n1 live` for an element it never edited. The author's deletion `v2/n400` is then refused by the room (`committed: false`) and never renders.
+
+**Alternatives considered.**
+
+- **Jittered keys for new elements.** Not taken. They would make collisions rarer, but z-order actions (bring to front) produce colliding keys too, and the key generator lives in Excalidraw's minified bundle (a patch).
+- **A merge rule that a deletion beats an index-only bump.** Not taken. Merge cannot tell a re-index from a user's z-order change without history.
+
+### Results
+
+**Unit tests** (all fail on the old code, pass now):
+
+- `scene-adapter.test.ts`: the resurrection repro, and "load normalisation of colliding keys is not saved with the first edit";
+- `merge.test.ts`: "VersionGuard.normalize costs what changed" (0 content reads over 20 frames of 2,000 unchanged elements, against 2,000 per frame before);
+- `live-room.test.ts`: the throttle with its final-frame guarantee, and the size limit as a contract against `database.rules.json`.
+
+`pnpm test:v2-client` 59/59, `pnpm test:v2-wire` 26/26, `tsc --noEmit` clean.
+
+**E2E on dev** (`run-e2e.mjs --dev`): 20/20 scenarios passed, 0 page errors (live, guest20, gesture, undo-remote, offline and history included).
+
+**Concurrency, 10 sessions × 60 s, mixed ops:**
+
+| Run | Ops | Lost / resurrected | Converged | Created elements: version p50 / p90 / max | Sum of (version − 2) over created | RTDB tx / lost races / KB |
+|---|---:|---|---|---|---:|---|
+| Before | 916 | 0 / 0 (the 1-in-101 case did not recur) | +1 s | 4 / 8 / 13 | 907 | 9,124 / 6,808 / 3,899 |
+| After, run 1 | 972 | 0 / 0 | +1 s | 3 / 4 / 8 | 284 | 2,082 / 976 / 994 |
+| After, run 2 | 997 | 0 / 0 | +1 s | 2 / 4 / 9 | 265 | 2,011 / 886 / 951 |
+
+- About 30% of ops move or delete the user's own elements, roughly 280–300 per run. Only owners edit created elements, so after the fix the sum of increments matches the owners' own ops.
+- Before the fix the sum was about 3× that: about 600 versions nobody authored.
+- The high single values after the fix are elements created early and moved often.
+- The head still has duplicate keys (66 values on run 1): each author's key persists, and each canvas resolves duplicates locally and consistently (ties by id).
+
+**Stroke on large boards** (`--only=size`; wall time of the 40-move stroke, then long tasks):
+
+| Elements | Before: wall / long tasks total / max | After: wall / long tasks total / max |
+|---:|---|---|
+| 5,000 | 3,467 ms / 3,483 / 302 ms | 835 ms / 63 / 63 ms |
+| 20,000 | 15,896 ms / 16,131 / 887 ms | 1,531 ms / 403 / 216 ms |
+| 50,000 | 43,451 ms / 43,292 / 2,540 ms | 5,945 ms / 5,858 / 1,057 ms |
+
+- Single edit at 50k: main-thread long tasks fell from 10.5 s to 3.9 s.
+- Round trips stayed identical at every size.
+- The same work in Node (`session.saveLocal` × 40, in-memory backends) took 2.2 s, 11.8 s and 24.0 s before, and 0.1 s, 0.5 s and 1.6 s after.
+
+**What remains at 50k: about 145 ms per frame, none of it in the guard.**
+
+| Cost | When | Size or share | Owner |
+|---|---|---|---|
+| Content signatures, once per element | First `onChange` after load | About 1.2 s at 50k | merge.ts |
+| `mergeElements` / `changedElements` maps over the whole view | Every `saveLocal` | O(n) per frame | `v2-board-session.ts` (another agent's file) |
+| Full-scene local write (structured clone / IndexedDB) | Every `saveLocal` | Largest per-frame share in a Node profile | `local-scene-store.ts` (another agent's file) |
+
+**Live room** (`--only=live`):
+
+| Measure | Before | After |
+|---|---|---|
+| 60-frame, 240-point stroke | 60 tx, 205 KB | 16 tx, 55 KB; peer saw the final version 403 ms after the last frame (before: 387 ms) |
+| 434k-char freedraw | denied (`permission_denied`) | not sent, no failure, one warning; peers get it from the next head |
+| Element latency A → B, p50 / p95 | — | 308 / 540 ms (unchanged) |
+
+- **Rule change not needed.** 256 KiB per record is enough for live editing; larger elements arrive via the head.
+- **Stale harness comment.** `core-areas.mjs:351` still mentions the old 524,288 limit.
+
+## Fixes: session and save path
+
+Findings 2, 5 and 8 are fixed, and the full-scene local write behind finding 4 is coalesced. "After" ran on a private non-watching Vite (:5173, dev project) serving the working tree with these fixes and the merge/live-room fixes above. "Before" is the measurements earlier in this report (same harness, same day) and, for the open path, [dev-open-2026-11-27.md](dev-open-2026-11-27.md) and [dev-2026-11-27.md](dev-2026-11-27.md).
+
+### What changed
+
+| Finding | Fix | Code |
+|---|---|---|
+| 2 Failed head download seeds the board | A cloud load that fails while the device is online (not a denial or invalid scene) no longer counts as loaded. `load()` rejects with `BoardLoadError`, the status is `error` with `readOnly: 'not-downloaded'` (never `synced`), nothing starts (no watchers, no room, no saves), and the local copy is untouched. The editor shows the existing "Could not load board" screen with Retry; a re-created session that fails also unmounts the canvas. Offline opens keep the local-first behaviour (B09, B12). | `v2-board-session.ts:137` (`BoardLoadError`), `:343-358`, `:749-753`; `use-board-persistence.ts:396`; `status-map.ts:45` (no close warning on that screen) |
+| 2 Room and seeding without a base | The live room starts only once the session holds a downloaded head (offline opens wait for `recover()`), so nothing is broadcast or seeded against an empty base. Seeding sends only elements newer than the base, at most `MAX_SEED_ELEMENTS` (200); more reach peers through the head the accompanying flush commits. A session without a base reports `offline`, or `error` when online, never `synced`. | `v2-board-session.ts:132`, `:423-434`, `:626-642`, `:769-774` |
+| 5 Save cadence | Debounce 450 ms (unchanged) plus a **maximum wait of 3 s** (a stream with no pause still saves) and a **minimum interval of 2 s** between the starts of two debounced saves, at least twice the previous save's duration (capped at 15 s). Edits made during a save no longer chain the next save at once. `flush()` (pagehide, collaboration, restore, named checkpoint) ignores both. | `cloud-scene-store.ts:61-80`, `:443-460`, `:469-486`, `:685` |
+| 8 CAS transaction | `commitHead` is one write: `update` with `revision = base + 1` (`set` for the first head). The `sceneHeads` rules are the compare-and-swap: Firestore evaluates them against the stored head at commit time, so of two writers on one base exactly one wins. A denial whose server re-read shows the head moved is a conflict carrying the newer head; the store re-reads an unchanged head twice more (250 and 500 ms) before treating a denial as real, because a server read can lag a fresh commit. Sent as a transaction **without reads**: one commit request, fails fast offline (no SDK write queue), and never applied to the local cache, so the head listener never sees an uncommitted head. Rules unchanged. | `firebase-cloud-backend.ts:62-115`; `cloud-scene-store.ts:558-575` |
+| 4 Local writes | `LocalWriteScheduler`: a local write 200 ms after the last edit, and while edits continue at most once per 1 s, or three times the previous write's duration when longer (capped at 5 s). Each write stores the latest view, so nothing is skipped. `flush()` (pagehide, navigation, restore) and `dispose()` write at once. `pending` follows the view, not the device write: a peer's live edit that is not in the head makes the receiver pending immediately. | `local-scene-store.ts:46-171`; `v2-board-session.ts:202-217`, `:575`, `:697-699`, `:722-726` |
+
+**Choice of cadence.** A save on dev is an upload (about 1.2 s) plus the CAS (now about 0.35 s). A 2 s minimum interval keeps the loop idle at least as long as it saves; the 2× duration rule lets big boards (5–9 MB objects, several seconds per save) back off on their own. A 3 s maximum wait bounds how far the cloud lags a continuous stroke; every edit is on the device within about 1 s anyway, and a reload or close flushes both.
+
+**Crash window.** A tab that crashes (no pagehide) loses at most the current local-write interval (1 s, up to 5 s on very large boards) of edits on this device; a reload, close or navigation loses nothing.
+
+### Results (real dev)
+
+**Seed repro** (`core-seed-repro.mjs --n=5000`, Storage scene downloads blocked on tab B):
+
+| | Before | After |
+|---|---|---|
+| B's status after the failed download | `synced`, revision `null`, editable | `error`, `readOnly: not-downloaded`, "Could not load the board: … storage/retry-limit-exceeded" |
+| B's room mode when A joins | collab | `off` (never joined) |
+| RTDB writes from B over 69 s | 5,000 transactions, 5.7 MB | 0 |
+| Room element records | 5,000 | 0 |
+
+**Head CAS race** (`core-cas-race.mjs --k=6 --rounds=10`, new): six tabs of one owner commit the same base at the same moment through the app's `commitHead`.
+
+| Check | Result |
+|---|---|
+| Winners per round | exactly 1 in 10/10 rounds |
+| Losers | 50/50 got a conflict carrying the winner's head (`conflict@base+1`); none denied as real |
+| Stored head | the winner's object path in every round |
+| Uncontended commit, p50 / max (10) | **374 / 878 ms** (before: 1,460–1,530 ms) |
+
+**Rapid editing** (`--only=rapid-real --rapid-secs=120`, then `--only=rapid`):
+
+| Pattern | Head writes / min before → after | Longest stretch without a commit before → after | Synced after stopping |
+|---|---|---|---|
+| Real app, about 1 s strokes, 150 ms gaps | 45.8 → **19.9** | 2.3 → 3.8 s | 1.9 → 2.3 s |
+| Real app, about 1 s strokes, 700 ms gaps | 38.1 → **23.3** | 2.5 → 3.0 s | 1.9 → 0.9 s |
+| Simulation, continuous strokes (no 450 ms pause) | **0** → 18.8 | 60.5 → 3.3 s | — |
+| Simulation, strokes with 700 ms gaps | 102 → 23 | 2 → 3.3 s | — |
+| Simulation, discrete edits every 300 ms | **0** → 19 | 59.7 → 3.3 s | — |
+| Simulation, discrete edits every 1 s | 60 → 29.7 | 1 → 2 s | — |
+
+**Concurrency** (`--only=concurrency --conc=5,10 --conc-secs=60`, mixed ops, one session offline for 20 s):
+
+| Sessions | Ops | Head commits | Commit latency p50 / p95 (winning commits) | Conflicts / commit errors (all resolved) | Scene uploads | All synced after stop | Pages == head | Lost / resurrected |
+|---:|---:|---:|---|---|---:|---|---|---|
+| 5 (before) | 536 | 26 | about 1.5 s | 36 / 4 | 66 | 4–6 s | +1 s | 0 / 0 |
+| 5 (after) | 541 | 24 | **347 / 705 ms** | 73 / 11 | 108 | 6–8 s | +1 s | 0 / 0 |
+| 10 (before) | 976 | 20 | about 1.5 s | 115 / 6 | 141 | 11–14 s | +1 s | 0 / 1 |
+| 10 (after) | 1,000 | 21 | **386 / 669 ms** | 148 / 9 | 178 | 5–7 s | +1 s | 0 / 0 |
+
+- **Correctness holds**: every session converged to the head, 0 lost, 0 resurrected, no session left blocked or in error.
+- The "commit errors" are `permission-denied` races where the backend's first re-read still showed the old head; the store's re-check resolved every one as a conflict.
+- **Head throughput did not rise** (21–24 commits per minute). Under contention it is now bounded by the scene upload (about 1.2 s per attempt) that every writer does before its CAS, not by the CAS. More conflicts per commit than before because each writer's saves are larger and less frequent. Remaining idea: back off harder under contention, or skip the upload when a newer head arrived during it.
+
+**Open and save path** (`scripts/measure/run.mjs --target dev --only runtime --scenarios s2_open,s3_single_edit,s4_burst --label dev-save`, 3 repeats; [dev-save-2026-11-27.md](dev-save-2026-11-27.md)):
+
+| Metric | Before | After (repeats) |
+|---|---|---|
+| S2 cold open (300 el.) | 3,729 ms (2,960–4,062) | 3,783 ms (3,347–4,059) |
+| S2 warm reload | 1,946 ms (1,705–2,383) | 2,127 ms (1,771–2,270) |
+| S3 single edit → Synced | 1,998 ms | **1,571 ms** (1,490–1,706) |
+| S4 burst (50 edits over 10 s): last edit → Synced | 2,998 ms | **2,474 ms** (2,169–3,159) |
+| S4 burst: backend bytes up | 6.8 KB | 23.8 KB |
+
+- Open times are within the earlier spread; the open path was not changed.
+- S4 now uploads about 3–4 objects instead of one because its 10 s burst never pauses 450 ms: before, nothing was saved until the burst ended, which is the data-at-risk case the maximum wait fixes.
+
+**Tests.** New unit tests, each failing on the old code (checked against a copy of `HEAD`'s `board-core`) and passing now:
+
+- `cloud-scene-store.test.ts`: "a continuous edit stream … still commits within the maximum wait" (old: 0 commits), "edits made during a save do not chain the next save back-to-back" (old: 130 ms apart), "a CAS denial whose re-read still shows the old head … is re-checked, not a block" (old: blocked). Also "flush saves pending edits at once, ignoring the interval" (B67, an invariant that passes on both).
+- `v2-board-session.test.ts`: "online, a failed scene download leaves the board not loaded" (old: load resolved), "opened offline, then online with the download still failing: never synced; the room waits for the head" (old: room joined offline), "entering collaboration seeds only unsaved elements, and at most MAX_SEED_ELEMENTS" (old: 201 writes), "local writes are coalesced while editing …" (old: 40 writes for 40 edits), "a peer live edit not yet in the head makes the receiver pending at once" (fails without the eager `pending`).
+
+`pnpm test:v2-client` 60/60, `pnpm test:v2-wire` 26/26, `tsc --noEmit` clean, `run-e2e.mjs --dev` 20/20.
+
+**Not measured here.** The stroke timing at 20k/50k with coalesced local writes (`--only=size`); the merge fix above was measured before this change landed.
+
+**Harness changes.** `core-cas-race.mjs` (new); `core-areas.mjs` concurrency reports `commitMs`; `dev-env.mjs` and `tests/v2-wire/e2e-helpers.mjs` accept any `.vite*` dependency cache, so the e2e suite runs against `core-vite-server.mjs` (its `.vite-core-stress` cache broke sign-in).

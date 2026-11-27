@@ -92,7 +92,7 @@ export async function signInPage(page, user, url = base) {
   await page.evaluate(async (customToken) => {
     const firebase = await import('/src/lib/firebase.ts')
     const source = await (await fetch('/src/lib/firebase.ts')).text()
-    const authUrl = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_auth\.js\?v=\w+)"/)[1]
+    const authUrl = source.match(/"(\/node_modules\/\.vite[^/]*\/deps\/firebase_auth\.js\?v=\w+)"/)[1]
     const { signInWithCustomToken } = await import(authUrl)
     await signInWithCustomToken(firebase.getFirebaseAuth(), customToken)
   }, token)

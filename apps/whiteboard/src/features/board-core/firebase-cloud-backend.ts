@@ -41,14 +41,14 @@ class NotSignedInError extends Error {
 
 export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): CloudBackend {
   const { firestore, storage } = deps
+  const readHead = async (boardId: string, source: 'server' | 'default'): Promise<SceneHead | null> => {
+    const reference = doc(firestore, sceneHeadPath(boardId))
+    const snapshot = source === 'server' ? await getDocFromServer(reference) : await getDoc(reference)
+    return snapshot.exists() ? (snapshot.data() as SceneHead) : null
+  }
   return {
     uid: deps.uid,
-
-    async readHead(boardId, source) {
-      const reference = doc(firestore, sceneHeadPath(boardId))
-      const snapshot = source === 'server' ? await getDocFromServer(reference) : await getDoc(reference)
-      return snapshot.exists() ? (snapshot.data() as SceneHead) : null
-    },
+    readHead,
 
     watchHead(boardId, onHead, onError) {
       return onSnapshot(
@@ -58,36 +58,60 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
       )
     },
 
-    commitHead(boardId, baseRevision, write: HeadWrite): Promise<CommitOutcome> {
+    /**
+     * One write, with the security rules as the compare-and-swap (dev stress 2026-11-27, finding 8:
+     * the read + commit transaction took 1.5 s and capped a board at 20-35 commits per minute).
+     *
+     * - Update (a head exists): the rules accept it only if `revision == stored revision + 1`, and
+     *   Firestore evaluates them against the stored document at commit time, so of two writers on
+     *   the same base exactly one wins and the other is denied.
+     * - Create (`baseRevision` null): `set` on an existing head is evaluated as an update, whose
+     *   `revision == 1` can never be the stored revision + 1, so a second creator is denied too.
+     * - A denial whose re-read shows the head moved is a lost race: the newer head is returned.
+     *   A denial on an unchanged head is rethrown (the store re-checks it, then treats it as real).
+     *
+     * It is sent as a transaction without reads: that is a single commit request, it fails fast
+     * offline instead of waiting in the SDK's write queue, and it never applies the write to the
+     * local cache, so the head listener only ever sees heads the server accepted.
+     */
+    async commitHead(boardId, baseRevision, write: HeadWrite): Promise<CommitOutcome> {
       const reference = doc(firestore, sceneHeadPath(boardId))
-      return runTransaction(firestore, async (transaction): Promise<CommitOutcome> => {
-        const snapshot = await transaction.get(reference)
-        const current = snapshot.exists() ? (snapshot.data() as SceneHead) : null
-        if ((current?.revision ?? null) !== baseRevision) return { ok: false, current }
-        const uid = deps.uid()
-        if (!uid) throw new NotSignedInError()
-        const fields = {
-          formatVersion: SCENE_FORMAT_VERSION,
-          revision: (baseRevision ?? 0) + 1,
-          objectPath: write.objectPath,
-          sha256: write.sha256,
-          sizeBytes: write.sizeBytes,
-          elementCount: write.elementCount,
-          updatedAt: serverTimestamp(),
-          updatedBy: uid,
-          reason: write.reason,
-          label: write.label ?? null,
-        }
-        if (current) {
-          // Only fields the client owns; ownerId/projectId never change (rules).
-          transaction.update(reference, fields)
-          return { ok: true, head: { ...current, ...fields, updatedAt: Date.now() } }
-        }
-        // First write binds the board id to its owner (B20); rules reject other owners.
-        const created = { ...fields, ownerId: write.ownerId, projectId: write.projectId }
-        transaction.set(reference, created)
-        return { ok: true, head: { ...created, updatedAt: Date.now() } }
-      })
+      const uid = deps.uid()
+      if (!uid) throw new NotSignedInError()
+      const fields = {
+        formatVersion: SCENE_FORMAT_VERSION,
+        revision: (baseRevision ?? 0) + 1,
+        objectPath: write.objectPath,
+        sha256: write.sha256,
+        sizeBytes: write.sizeBytes,
+        elementCount: write.elementCount,
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+        reason: write.reason,
+        label: write.label ?? null,
+      }
+      try {
+        await runTransaction(firestore, async (transaction) => {
+          // Only fields the client owns on update; ownerId/projectId never change (rules).
+          if (baseRevision !== null) transaction.update(reference, fields)
+          // First write binds the board id to its owner (B20); rules reject other owners.
+          else transaction.set(reference, { ...fields, ownerId: write.ownerId, projectId: write.projectId })
+        })
+      } catch (error) {
+        const code = String((error as { code?: unknown })?.code ?? '')
+        if (code !== 'permission-denied' && code !== 'not-found') throw error
+        const current = await readHead(boardId, 'server')
+        if ((current?.revision ?? null) === baseRevision) throw error
+        return { ok: false, current }
+      }
+      // The caller's binding comes from the head it based this write on (or the board, when new).
+      const head: SceneHead = {
+        ...fields,
+        ownerId: write.ownerId,
+        projectId: write.projectId,
+        updatedAt: Date.now(),
+      }
+      return { ok: true, head }
     },
 
     async putObject(path, bytes, contentType, metadata) {

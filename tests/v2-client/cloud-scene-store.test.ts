@@ -310,3 +310,114 @@ test('a head whose object the checkpoint trigger already deleted moves on to the
   writer.dispose()
   reader.dispose()
 })
+
+// ---- Save cadence (dev stress 2026-11-27, finding 5) ----
+
+test('a continuous edit stream with no debounce pause still commits within the maximum wait', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 60, maxWaitMs: 150, minIntervalMs: 100 })
+  await store.load()
+  // An edit every 15 ms for 750 ms: never a 60 ms pause, like drawing (onChange about every frame).
+  for (let i = 1; i <= 50; i++) {
+    store.enqueue(scene([el('stroke', i, i)]))
+    await sleep(15)
+  }
+  const duringStream = backend.calls.commit
+  assert.ok(duringStream >= 2, `saved during the stream (${duringStream} commits)`)
+  assert.ok(duringStream <= 8, `coalesced, not one save per edit (${duringStream} commits)`)
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'settled')
+  assert.equal((await headScene(backend, id)).elements[0].version, 50, 'the last edit is saved')
+  store.dispose()
+})
+
+test('edits made during a save do not chain the next save back-to-back: it waits the minimum interval', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const puts: number[] = []
+  const put = backend.putObject.bind(backend)
+  backend.putObject = async (path: string, bytes: Uint8Array) => {
+    if (path.includes('/scenes/')) puts.push(Date.now())
+    return put(path, bytes)
+  }
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 400 })
+  await store.load()
+  let release!: () => void
+  backend.commitGate = new Promise((resolve) => (release = resolve))
+  store.enqueue(scene([el('a', 1, 1)]))
+  await waitFor(() => puts.length === 1, 2000, 'first save uploading')
+  store.enqueue(scene([el('a', 2, 2)])) // arrives while the first save is in flight
+  await sleep(100)
+  backend.commitGate = null
+  release()
+  await waitFor(() => puts.length === 2 && !store.hasPending && store.state$.get().phase === 'idle', 3000, 'second save')
+  assert.ok(puts[1] - puts[0] >= 380, `second save started ${puts[1] - puts[0]} ms after the first (minimum 400)`)
+  assert.equal((await headScene(backend, id)).elements[0].version, 2)
+  store.dispose()
+})
+
+test('flush saves pending edits at once, ignoring the interval (pagehide, close warning B67)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 5000 })
+  await store.load()
+  await store.enqueue(scene([el('a', 1, 1)]))
+  store.enqueue(scene([el('a', 2, 2)]))
+  assert.equal(store.state$.get().pending, true, 'pending while waiting for the interval')
+  const started = Date.now()
+  await store.flush()
+  assert.ok(Date.now() - started < 1000, 'flush did not wait for the interval')
+  assert.equal(store.state$.get().pending, false)
+  assert.equal((await headScene(backend, id)).elements[0].version, 2)
+
+  // A flush during an in-flight save also saves the newer edits before it resolves.
+  let release!: () => void
+  backend.commitGate = new Promise((resolve) => (release = resolve))
+  store.enqueue(scene([el('a', 3, 3)]), { immediate: true })
+  await waitFor(() => backend.calls.commit === 3, 2000, 'third save committing')
+  store.enqueue(scene([el('a', 4, 4)]))
+  const flushed = store.flush()
+  backend.commitGate = null
+  release()
+  await flushed
+  assert.equal(store.state$.get().pending, false)
+  assert.equal((await headScene(backend, id)).elements[0].version, 4)
+  store.dispose()
+})
+
+// ---- CAS as one write (finding 8): a lost race surfaces as a rules denial ----
+
+test('a CAS denial whose re-read still shows the old head (stale server read) is re-checked, not a block', async () => {
+  const backend = new MemoryCloudBackend()
+  backend.denyStaleCommits = true
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  await store.enqueue(scene([el('mine', 1, 1)]), { immediate: true })
+  const base = structuredClone(backend.heads.get(id)!)
+  // Another writer commits revision 2 first; our CAS on revision 1 is denied by the rules, and the
+  // first server read after the denial still answers revision 1.
+  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await other.load()
+  await other.enqueue(scene([el('theirs', 1, 1)]), { immediate: true })
+  const stale = { head: base, count: 0 }
+  const commit = backend.commitHead.bind(backend)
+  backend.commitHead = async (...args: Parameters<MemoryCloudBackend['commitHead']>) => {
+    try {
+      return await commit(...args)
+    } catch (error) {
+      stale.count = 1 // the read right after this denial is stale
+      backend.staleHeadReads = stale
+      throw error
+    }
+  }
+  // Before the re-check, this denial blocked the store and the save never resolved.
+  await Promise.race([store.enqueue(scene([el('mine', 2, 2)]), { immediate: true }), sleep(3000)])
+  assert.notEqual(store.state$.get().phase, 'blocked', 'a lost race is never a block')
+  assert.equal(store.state$.get().pending, false)
+  const head = await headScene(backend, id)
+  assert.deepEqual(head.elements.map((e) => `${e.id}@${e.version}`).sort(), ['mine@2', 'theirs@1'])
+  assert.equal(backend.heads.get(id)!.revision, 3)
+  store.dispose()
+  other.dispose()
+})

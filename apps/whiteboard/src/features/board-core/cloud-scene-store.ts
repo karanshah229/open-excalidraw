@@ -9,7 +9,9 @@
  * - B02: nothing is written until `enqueue` is called (the editor calls it only for user edits).
  * - B10: a save always merges onto a head downloaded from the server first; a
  *   board whose scene was never downloaded is never written blindly.
- * - B06: saves are single-flight and debounced (450 ms).
+ * - B06: saves are single-flight and debounced (450 ms), with a maximum wait so a continuous edit
+ *   stream still saves, and a minimum interval between debounced saves so bursts coalesce
+ *   (SAVE_MAX_WAIT_MS / SAVE_MIN_INTERVAL_MS). `flush()` bypasses both.
  * - B07/B09: an acknowledgement clears only the pending snapshot it saved; a
  *   newer local edit stays pending. Adopting a newer head never drops pending
  *   edits: they are merged at the next save.
@@ -55,6 +57,27 @@ import {
   type Connectivity,
   type TimerHandle,
 } from './runtime'
+
+/**
+ * Save cadence while editing (dev stress 2026-11-27, finding 5). Drawing calls `enqueue` about every
+ * frame, so a plain trailing debounce never fires during a continuous stroke, and chaining saves
+ * back-to-back wrote one whole-scene object per round trip (38-46 per minute for one person).
+ *
+ * - Debounce 450 ms (SAVE_DEBOUNCE_MS): a single edit after a pause still saves almost at once.
+ * - Maximum wait 3 s: an edit stream with no 450 ms pause still commits about every 3 s, so the
+ *   cloud copy is never more than a few seconds behind (IndexedDB holds every edit sooner).
+ * - Minimum interval 2 s between the starts of two debounced saves, and at least twice the
+ *   previous save's duration (capped at 15 s): a save on dev takes about 1-2 s (upload + CAS), so
+ *   the loop spends at most about half its time saving, and large boards whose saves take longer
+ *   (packing and uploading 5-9 MB) back off on their own.
+ * `flush()` (pagehide, collaboration, restore, named checkpoints) ignores both and saves now.
+ */
+export const SAVE_MAX_WAIT_MS = 3_000
+export const SAVE_MIN_INTERVAL_MS = 2_000
+export const SAVE_MAX_INTERVAL_MS = 15_000
+
+/** Re-reads after a CAS denial while the head still shows our base (a server read can lag). */
+const DENIAL_RECHECK_DELAYS_MS = [250, 500]
 
 /**
  * Downloads the object a head points at. A superseded head's object may already be gone: the
@@ -121,6 +144,10 @@ export interface CloudSceneStoreOptions<E extends SceneElement> {
   clock?: Clock
   connectivity?: Connectivity
   debounceMs?: number
+  /** Longest a continuous edit stream waits for a save (default SAVE_MAX_WAIT_MS). */
+  maxWaitMs?: number
+  /** Minimum time between the starts of two debounced saves (default SAVE_MIN_INTERVAL_MS). */
+  minIntervalMs?: number
   maxConflictRetries?: number
   conflictBaseMs?: number
   retryBaseMs?: number
@@ -158,6 +185,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   readonly state$: ValueStore<CloudState>
   private readonly clock: Clock
   private readonly debounceMs: number
+  private readonly maxWaitMs: number
+  private readonly minIntervalMs: number
   private head: SceneHead | null = null
   private baseObject: SceneObject<E> | null = null
   private baseFiles: Record<string, SceneFile> = {}
@@ -165,7 +194,15 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   private pending: PendingSave<E> | null = null
   private seq = 0
   private inFlight: Promise<void> | null = null
-  private again = false
+  /** `flush()` was called while a save was in flight: save the newer pending edits right after. */
+  private flushRequested = false
+  /** A save acknowledged an older snapshot while newer edits are pending: schedule the next one. */
+  private followUp = false
+  private lastEditAt = 0
+  /** When the oldest edit not yet taken by a save was enqueued (maximum wait). */
+  private pendingSince: number | null = null
+  private lastSaveStartedAt: number | null = null
+  private lastSaveMs = 0
   private debounceTimer: TimerHandle | null = null
   private retryTimer: TimerHandle | null = null
   private retryAttempt = 0
@@ -181,6 +218,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   constructor(private readonly options: CloudSceneStoreOptions<E>) {
     this.clock = options.clock ?? systemClock
     this.debounceMs = options.debounceMs ?? SAVE_DEBOUNCE_MS
+    this.maxWaitMs = options.maxWaitMs ?? SAVE_MAX_WAIT_MS
+    this.minIntervalMs = options.minIntervalMs ?? SAVE_MIN_INTERVAL_MS
     this.uidAtStart = options.backend.uid()
     this.state$ = new ValueStore<CloudState>(
       { phase: 'idle', pending: false, revision: null, hasBase: false },
@@ -329,6 +368,9 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   ): Promise<void> {
     if (this.disposed) return Promise.reject(new BoardContextChangedError())
     const reason = options.reason ?? 'edit'
+    const now = this.clock.now()
+    this.lastEditAt = now
+    this.pendingSince ??= now
     const previous = this.pending
     const keepPrevReason = previous && REASON_PRIORITY[previous.reason] > REASON_PRIORITY[reason]
     const promise = new Promise<void>((resolve, reject) => {
@@ -345,7 +387,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.publish({})
     if (this.state$.get().phase === 'blocked') return promise
     if (options.immediate) void this.flush()
-    else this.scheduleDebounce()
+    else this.scheduleSave()
     return promise
   }
 
@@ -362,6 +404,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     const pending = this.pending
     if (!pending) return
     this.pending = null
+    this.pendingSince = null
     this.clearTimer('debounce')
     for (const r of pending.resolvers) r.resolve()
     this.publish({})
@@ -370,6 +413,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   /** Saves now (beforeunload, collab upgrade, restore). Resolves when the save loop is idle. */
   flush(): Promise<void> {
     this.clearTimer('debounce')
+    this.flushRequested = true
     return this.runSaves()
   }
 
@@ -392,12 +436,27 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     for (const r of pending?.resolvers ?? []) r.reject(new BoardContextChangedError())
   }
 
-  private scheduleDebounce(): void {
+  /**
+   * Trailing debounce with a maximum wait, gated by the minimum interval since the previous save
+   * started. While a save is in flight nothing is scheduled: the loop schedules when it ends.
+   */
+  private scheduleSave(): void {
+    if (this.disposed || !this.pending || this.inFlight) return
+    const now = this.clock.now()
+    let at = Math.min(this.lastEditAt + this.debounceMs, (this.pendingSince ?? now) + this.maxWaitMs)
+    if (this.lastSaveStartedAt !== null) at = Math.max(at, this.lastSaveStartedAt + this.saveInterval())
     this.clearTimer('debounce')
-    this.debounceTimer = this.clock.setTimeout(() => {
-      this.debounceTimer = null
-      void this.runSaves()
-    }, this.debounceMs)
+    this.debounceTimer = this.clock.setTimeout(
+      () => {
+        this.debounceTimer = null
+        void this.runSaves()
+      },
+      Math.max(0, at - now),
+    )
+  }
+
+  private saveInterval(): number {
+    return Math.min(SAVE_MAX_INTERVAL_MS, Math.max(this.minIntervalMs, 2 * this.lastSaveMs))
   }
 
   private clearTimer(kind: 'debounce' | 'retry'): void {
@@ -408,18 +467,18 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private runSaves(): Promise<void> {
-    if (this.inFlight) {
-      this.again = true
-      return this.inFlight
-    }
+    if (this.inFlight) return this.inFlight
     this.inFlight = (async () => {
       try {
         do {
-          this.again = false
+          this.flushRequested = false
+          this.followUp = false
           await this.saveOnce()
-        } while (this.again && this.pending && !this.disposed && this.state$.get().phase === 'idle')
+        } while (this.flushRequested && this.pending && !this.disposed && this.state$.get().phase === 'idle')
       } finally {
         this.inFlight = null
+        // Edits that arrived during the save wait for the debounce, maximum wait and interval.
+        if (this.followUp && this.state$.get().phase === 'idle') this.scheduleSave()
       }
     })()
     return this.inFlight
@@ -436,6 +495,9 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     }
     this.clearTimer('retry')
     this.publish({ phase: 'saving' })
+    const startedAt = this.clock.now()
+    this.lastSaveStartedAt = startedAt
+    this.pendingSince = null // edits from now on start a new maximum wait
     try {
       if (!this.hasBase) await this.refreshFromServer() // B10: never save without a downloaded base
       const maxRetries = this.options.maxConflictRetries ?? 6
@@ -482,6 +544,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       }
     } catch (error) {
       this.handleSaveError(error)
+    } finally {
+      this.lastSaveMs = this.clock.now() - startedAt
     }
   }
 
@@ -496,9 +560,16 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       return await this.options.backend.commitHead(this.boardId, baseRevision, write)
     } catch (error) {
       if (classifyError(error) !== 'denied') throw error
-      const current = await this.options.backend.readHead(this.boardId, 'server')
-      if ((current?.revision ?? null) === baseRevision) throw error
-      return { ok: false, current }
+      // A server read issued right after a commit can still answer the previous head (the SDK may
+      // serve it from the active head listener), so an unchanged head is re-read before the denial
+      // counts as real. Real denials are rare here; lost races are the common case of this path.
+      for (let attempt = 0; ; attempt++) {
+        const current = await this.options.backend.readHead(this.boardId, 'server')
+        if ((current?.revision ?? null) !== baseRevision) return { ok: false, current }
+        if (attempt >= DENIAL_RECHECK_DELAYS_MS.length) throw error
+        await this.sleep(DENIAL_RECHECK_DELAYS_MS[attempt])
+        this.checkContext()
+      }
     }
   }
 
@@ -611,7 +682,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     if (!fullyAcked && this.pending) {
       // The resolvers were moved to the newer snapshot; drop the ones we resolved.
       this.pending.resolvers = this.pending.resolvers.filter((r) => !snapshot.resolvers.includes(r))
-      this.again = true
+      this.followUp = true
     }
     this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
     this.options.onCommitted?.(head ?? this.head, this.baseObject ?? emptyObject<E>(), fullyAcked)

@@ -75,7 +75,7 @@ export async function signIn(page, user, url = base) {
   await page.evaluate(async ({ email, password }) => {
     const firebase = await import('/src/lib/firebase.ts')
     const source = await (await fetch('/src/lib/firebase.ts')).text()
-    const authUrl = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_auth\.js\?v=\w+)"/)[1]
+    const authUrl = source.match(/"(\/node_modules\/\.vite[^/]*\/deps\/firebase_auth\.js\?v=\w+)"/)[1]
     const { signInWithEmailAndPassword } = await import(authUrl)
     await signInWithEmailAndPassword(firebase.getFirebaseAuth(), email, password)
   }, user)
@@ -96,7 +96,7 @@ export async function settleFirestore(page) {
   await page.evaluate(async () => {
     const firebase = await import('/src/lib/firebase.ts')
     const source = await (await fetch('/src/lib/firebase.ts')).text()
-    const url = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
+    const url = source.match(/"(\/node_modules\/\.vite[^/]*\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
     const { doc, getDocFromServer } = await import(url)
     await getDocFromServer(doc(firebase.getFirestoreDb(), 'sceneHeads', 'warmup')).catch(() => {})
   })
@@ -197,7 +197,7 @@ export async function readHead(page, boardId) {
     const { readHeadScene } = await import('/src/features/board-core/scene-reader-core.ts')
     const firebase = await import('/src/lib/firebase.ts')
     const source = await (await fetch('/src/lib/firebase.ts')).text()
-    const url = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
+    const url = source.match(/"(\/node_modules\/\.vite[^/]*\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
     const { doc, runTransaction } = await import(url)
     // Test oracle: a transaction read is strongly consistent. getDocFromServer is answered from the
     // page's own head listener when one is active, which lags a fresh commit on real Firebase.

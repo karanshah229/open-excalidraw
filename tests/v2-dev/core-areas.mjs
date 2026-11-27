@@ -720,6 +720,9 @@ async function concurrencyOne(ctx, n, secs) {
   }
   const c1 = await Promise.all(pages.map(L.counters))
   res.counters = L.sumCounters(c1.map((c, i) => L.diffCounters(c, c0[i])))
+  // Head CAS round trip of the commits that won (CloudBackend.commitHead call to its reply).
+  const commitMs = (await Promise.all(pages.map((p) => L.events(p)))).flat().filter((e) => e.k === 'commit').map((e) => e.t1 - e.t0)
+  res.commitMs = { p50: Math.round(L.percentile(commitMs, 50)), p95: Math.round(L.percentile(commitMs, 95)), n: commitMs.length }
   res.headWrites = hs.head.revision - head0.revision
   res.storageObjectsDelta = (await L.adminObjects(boardId)).length - objects0
   res.versionsCreated = (await L.adminVersions(boardId)).length - versions0

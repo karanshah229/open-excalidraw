@@ -41,7 +41,13 @@ import {
 } from './format'
 import { createCloudHistory, createLocalHistory, type HistoryHost, type HistorySaveOptions } from './history-client'
 import { LiveRoomController, type ActivitySource, type RoomIdentity } from './live-room'
-import { LocalSceneStore, mergeScenes, type KeyValueBackend } from './local-scene-store'
+import {
+  LocalSceneStore,
+  LocalWriteScheduler,
+  mergeScenes,
+  type KeyValueBackend,
+  type LocalWriteSchedulerOptions,
+} from './local-scene-store'
 import {
   ElementSnapshotter,
   VersionGuard,
@@ -103,12 +109,37 @@ export interface V2BoardSessionOptions<E extends SceneElement> {
   cloudOptions?: Partial<
     Pick<
       CloudSceneStoreOptions<E>,
-      'debounceMs' | 'maxConflictRetries' | 'conflictBaseMs' | 'retryBaseMs' | 'retryMaxMs'
+      | 'debounceMs'
+      | 'maxWaitMs'
+      | 'minIntervalMs'
+      | 'maxConflictRetries'
+      | 'conflictBaseMs'
+      | 'retryBaseMs'
+      | 'retryMaxMs'
     >
   >
+  /** Local write coalescing (tests); defaults in local-scene-store.ts. */
+  localWriteOptions?: Partial<Pick<LocalWriteSchedulerOptions, 'debounceMs' | 'minIntervalMs' | 'maxIntervalMs'>>
 }
 
 const EMPTY_SCENE: BoardScene = { elements: [], appState: {}, files: {} }
+
+/**
+ * Most unpersisted elements seeded into the live room on entering collaboration or reconnecting
+ * (one RTDB transaction each). More than that (a large offline import) reaches peers through the
+ * head the accompanying flush commits, instead of thousands of transactions (dev stress finding 2).
+ */
+export const MAX_SEED_ELEMENTS = 200
+
+const NOT_LOADED_MESSAGE = 'The board could not be loaded from the cloud yet. Changes are kept on this device.'
+
+/** Online, but the head or its scene could not be downloaded: the session has no base (B10). */
+export class BoardLoadError extends Error {
+  constructor(readonly cause: unknown) {
+    super(`Could not load the board: ${errorMessage(cause)}`)
+    this.name = 'BoardLoadError'
+  }
+}
 
 class OfflineRoom<E extends SceneElement> implements LiveRoom<E> {
   readonly mode$ = new ValueStore<RoomMode>('off')
@@ -145,14 +176,15 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private persistedAppState: PersistedAppState = {}
   private readOnly: ReadOnlyReason | null = null
   private loaded = false
+  /** The cloud load failed while online: the session never loaded (no base, no room, no saves). */
+  private loadError: BoardLoadError | null = null
   private disposed = false
   private localPending = false
   private remoteSeq = 0
   /** The editor mutates its element objects in place; session state only holds snapshots. */
   private readonly snapshots = new ElementSnapshotter()
   private unsubscribers: Array<() => void> = []
-  private localWriteRunning: Promise<void> | null = null
-  private localWriteQueued = false
+  private readonly localWriter: LocalWriteScheduler
   private peerTimer: unknown = null
   private recovering: Promise<void> | null = null
 
@@ -166,6 +198,22 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       boardId: options.boardId,
       ownerUid: options.ownerUid,
       clock: this.clock,
+    })
+    this.localWriter = new LocalWriteScheduler({
+      ...options.localWriteOptions,
+      clock: this.clock,
+      write: async () => {
+        try {
+          const record = await this.local.writeLocalEdit(this.view, {
+            isDirty: (scene) => this.isDirty(scene),
+            downloaded: this.readOnly !== 'not-downloaded',
+          })
+          this.localPending = record.pending
+        } catch (error) {
+          console.error('[board-core] local save failed', error)
+        }
+      },
+      onSettled: () => this.refreshStatus(),
     })
     this.status$ = new ValueStore<SyncStatus>(
       { kind: 'loading', pending: false, revision: null, readOnly: null },
@@ -294,6 +342,19 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       if (pending) this.persistView('edit')
     } catch (error) {
       const kind = classifyError(error)
+      if (kind !== 'denied' && kind !== 'invalid' && this.connectivity.online()) {
+        // Online, yet the head or its scene object could not be downloaded (a Storage or network
+        // failure). Without a base this session must not report "synced", save, or seed the room
+        // (it would seed every element: dev stress finding 2). Nothing starts; the editor shows
+        // "Could not load board" with Retry, and the local copy stays untouched.
+        console.warn('[board-core] cloud load failed while online; board not loaded', errorMessage(error))
+        this.loadError = new BoardLoadError(error)
+        this.readOnly = 'not-downloaded'
+        this.refreshStatus()
+        throw this.loadError
+      }
+      // Offline: a copy this device downloaded before stays editable locally (B09, B12); saves and
+      // the live room wait until the head is downloaded (recover()).
       if (kind === 'denied') this.readOnly = 'blocked'
       else if (kind === 'invalid') this.readOnly = 'invalid-scene'
       else if (!record?.downloaded) this.readOnly = 'not-downloaded' // B10
@@ -359,7 +420,18 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         else void this.recover()
       }),
     )
-    this.liveRoom?.start()
+    if (this.liveRoom) {
+      // B10: no live room (no broadcast, no seeding) until this session has downloaded the head.
+      if (cloud.state$.get().hasBase) this.liveRoom.start()
+      else {
+        const unsubscribe = cloud.state$.subscribe((state) => {
+          if (!state.hasBase || this.disposed) return
+          unsubscribe()
+          this.liveRoom?.start()
+        })
+        this.unsubscribers.push(unsubscribe)
+      }
+    }
   }
 
   /** B21: live edits newer than the head left by an abandoned room are merged and saved. */
@@ -443,26 +515,9 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     return this.tracker.isDirty(scene, this.cloud.baseElements, this.cloud.baseAppState)
   }
 
+  /** The view changed: write it to the device soon (coalesced, see LocalWriteScheduler). */
   private queueLocalWrite(): void {
-    this.localWriteQueued = true
-    if (this.localWriteRunning) return
-    this.localWriteRunning = (async () => {
-      while (this.localWriteQueued && !this.disposed) {
-        this.localWriteQueued = false
-        try {
-          const record = await this.local.writeLocalEdit(this.view, {
-            isDirty: (scene) => this.isDirty(scene),
-            downloaded: this.readOnly !== 'not-downloaded',
-          })
-          this.localPending = record.pending
-        } catch (error) {
-          console.error('[board-core] local save failed', error)
-        }
-      }
-    })().finally(() => {
-      this.localWriteRunning = null
-      this.refreshStatus()
-    })
+    this.localWriter.request()
   }
 
   /** Used by history: apply a full scene (restore/checkpoint) and save it now. */
@@ -481,7 +536,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.options.mode === 'local-only') {
       if (options.reason !== 'named') void this.local.maybeCheckpoint(previous, options.reason)
       this.queueLocalWrite()
-      return this.localWriteRunning ?? Promise.resolve()
+      return this.localWriter.flush()
     }
     return this.persistView(options.reason, { ...options, immediate: true })
   }
@@ -514,7 +569,12 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
           this.localPending = record.pending // B11
           this.refreshStatus()
         })
-    else this.queueLocalWrite()
+    else {
+      // Pending (close warning, status) follows the view now, not the coalesced device write: a
+      // peer's live edit not yet in the head is unsaved here until someone persists it.
+      if (winners.length && !this.localPending && this.isDirty(this.view)) this.localPending = true
+      this.queueLocalWrite()
+    }
     if (winners.length || Object.keys(files).length || appState)
       this.emitRemote({ source, elements: winners, files, appState, revision, reason })
     if (source === 'room') this.schedulePeerPersist()
@@ -555,13 +615,29 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       // B57: a joiner must see our latest local edits; B43: seed what the head lacks.
       if (this.canWrite()) {
         void this.cloud?.flush()
-        const base = buildVersionIndex(this.cloud?.baseElements ?? [])
-        this.liveRoom?.seed(this.view.elements.filter((element) => winsOver(element, base.get(element.id))))
+        this.seedUnpersisted()
       }
     } else if (previous === 'collab' && this.canWrite() && this.isDirty(this.view)) {
       // B58: last person standing persists the merged scene with current appState and files.
       void this.persistView('edit', { immediate: true })
     }
+  }
+
+  /**
+   * Seeds what the head lacks (B43, B57): only elements newer than a downloaded base, and at most
+   * MAX_SEED_ELEMENTS of them (more reach peers through the head the caller's flush commits).
+   */
+  private seedUnpersisted(): void {
+    if (!this.liveRoom || !this.cloud?.state$.get().hasBase) return
+    const base = buildVersionIndex(this.cloud.baseElements)
+    const unpersisted = this.view.elements.filter((element) => winsOver(element, base.get(element.id)))
+    if (unpersisted.length > MAX_SEED_ELEMENTS) {
+      console.warn(
+        `[board-core] ${unpersisted.length} unsaved elements reach peers through the next save, not the live room`,
+      )
+      return
+    }
+    this.liveRoom.seed(unpersisted)
   }
 
   // ---- connectivity ----
@@ -587,10 +663,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         if (this.readOnly === 'reconnecting') this.readOnly = null
         cloud.resume()
         if (this.isDirty(this.view)) void this.persistView('edit', { immediate: true })
-        if (this.room.mode$.get() === 'collab') {
-          const base = buildVersionIndex(cloud.baseElements)
-          this.liveRoom?.seed(this.view.elements.filter((element) => winsOver(element, base.get(element.id))))
-        }
+        if (this.room.mode$.get() === 'collab') this.seedUnpersisted()
       } catch (error) {
         if (this.readOnly === 'reconnecting') this.readOnly = wasNotDownloaded ? 'not-downloaded' : null
         const kind = classifyError(error)
@@ -622,8 +695,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- public API ----
 
   async flush(): Promise<void> {
-    if (this.localWriteRunning) await this.localWriteRunning
-    if (this.cloud?.hasPending) await this.cloud.flush()
+    await Promise.all([this.localWriter.flush(), this.cloud?.hasPending ? this.cloud.flush() : undefined])
   }
 
   async reconcile(): Promise<void> {
@@ -648,6 +720,10 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
    */
   dispose(): void {
     if (this.disposed) return
+    // Edits this session accepted are written to this device (its own uid/board key) right away,
+    // so they are saved on the next open; nothing new is accepted.
+    void this.localWriter.flush()
+    this.localWriter.close()
     this.disposed = true
     if (this.peerTimer != null) this.clock.clearTimeout(this.peerTimer)
     if (this.recoverTimer != null) this.clock.clearTimeout(this.recoverTimer)
@@ -670,13 +746,16 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.disposed) return
     const readOnly = this.effectiveReadOnly()
     if (!this.loaded) {
-      this.status$.set({ kind: 'loading', pending: false, revision: null, readOnly })
+      if (this.loadError)
+        // Not loaded (see load()): an error, never "synced"; nothing is editable or pending.
+        this.status$.set({ kind: 'error', pending: false, revision: null, readOnly, error: this.loadError.message })
+      else this.status$.set({ kind: 'loading', pending: false, revision: null, readOnly })
       return
     }
     if (!this.cloud) {
       // Pending only while a device write is in flight, so leaving the page right after an edit
       // warns instead of losing it.
-      const pending = this.localWriteRunning !== null || this.localWriteQueued
+      const pending = this.localWriter.busy
       this.status$.set({ kind: 'local-only', pending, revision: null, readOnly })
       return
     }
@@ -687,6 +766,12 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.readOnly === 'blocked' || cloud.phase === 'blocked') kind = 'blocked'
     else if (this.readOnly === 'invalid-scene' || cloud.phase === 'conflict') kind = 'conflict'
     else if (this.readOnly === 'reconnecting') kind = 'reconnecting'
+    else if (!cloud.hasBase) {
+      // No head downloaded in this session (opened offline, or the download keeps failing after a
+      // reconnect): never "synced". Saves wait for the download (B10); recover() retries it.
+      kind = this.connectivity.online() ? 'error' : 'offline'
+      if (kind === 'error') base.error ??= NOT_LOADED_MESSAGE
+    }
     else if (cloud.phase === 'saving') kind = 'saving'
     else if (cloud.phase === 'error') kind = 'error'
     else if (cloud.phase === 'offline' || !this.connectivity.online() || this.readOnly === 'not-downloaded')

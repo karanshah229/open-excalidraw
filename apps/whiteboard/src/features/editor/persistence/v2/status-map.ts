@@ -41,6 +41,8 @@ export function hasUnsavedV2Changes(
   if (options.readOnly || options.presentation || options.accessDenied) return false
   // Local-only boards warn only while a device write is still in flight.
   if (status.kind === 'local-only') return status.pending
+  // Never downloaded (e.g. "Could not load board"): nothing was edited here, so nothing to warn about.
+  if (status.readOnly === 'not-downloaded') return status.pending
   return status.pending || status.kind === 'error' || status.kind === 'conflict'
 }
 

@@ -59,6 +59,10 @@ export class MemoryCloudBackend implements CloudBackend {
    * fails with permission-denied instead of returning the newer head.
    */
   denyStaleCommits = false
+  /** Scene/file downloads fail as a blocked Storage request does (the SDK gives up retrying). */
+  failObjectGets = false
+  /** The next N server head reads answer this stale head (a read served from a lagging listener). */
+  staleHeadReads: { head: SceneHead | null; count: number } | null = null
   /** Holds commits until released (to test in-flight races). */
   commitGate: Promise<void> | null = null
   currentUid: string | null = 'user-a'
@@ -73,6 +77,10 @@ export class MemoryCloudBackend implements CloudBackend {
   async readHead(boardId: string) {
     this.calls.readHead++
     this.check()
+    if (this.staleHeadReads && this.staleHeadReads.count > 0) {
+      this.staleHeadReads.count--
+      return structuredClone(this.staleHeadReads.head)
+    }
     const head = this.heads.get(boardId)
     return head ? structuredClone(head) : null
   }
@@ -141,6 +149,7 @@ export class MemoryCloudBackend implements CloudBackend {
   async getObject(path: string) {
     this.calls.get++
     this.check()
+    if (this.failObjectGets) throw sdkError('storage/retry-limit-exceeded')
     const bytes = this.objects.get(path)
     if (!bytes) throw sdkError('storage/object-not-found')
     return bytes
