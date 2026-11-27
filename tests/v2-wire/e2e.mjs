@@ -445,6 +445,14 @@ await scenario(
 await scenario('history', 'history list/preview/restore while a collaborator edits concurrently', async () => {
   await waitForSynced(owner)
   trace('history 1')
+  // Versions are written by the checkpoint trigger, which can lag (functions emulator stalls of
+  // ~45 s were seen; real Firebase ~1-2 s): wait for the first one instead of reading once.
+  await owner
+    .waitForFunction(
+      async () => (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.length > 0,
+      { timeout: 90_000, polling: 1000 },
+    )
+    .catch(() => {})
   const target = await owner.evaluate(async () => {
     const page = await window.__boardCoreV2.session.history.list({ limit: 50 })
     return page.items.at(-1) ?? null
