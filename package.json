@@ -61,7 +61,9 @@
     "test:e2e:undo-session": "node tests/run-regression-tests.mjs --test=undo-session-lifecycle.test.mjs",
     "test:history:local": "node tests/board-history-local.test.mjs",
     "test:history:model": "node packages/mcp/node_modules/tsx/dist/cli.mjs tests/board-history-model.test.ts",
-    "test:e2e:board-info": "node tests/run-regression-tests.mjs --test=board-rail-ui.test.mjs"
+    "test:e2e:board-info": "node tests/run-regression-tests.mjs --test=board-rail-ui.test.mjs",
+    "test:dev": "node tests/v2-dev/run-all.mjs",
+    "test:dev:cleanup": "node tests/v2-dev/dev-env.mjs cleanup"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

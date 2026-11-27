@@ -477,4 +477,6 @@ if (only.has('squat')) {
 
 L.write()
 await closeAll()
-process.exit(0)
+// Non-zero when any check did not behave as expected, so runners and CI can gate on it.
+const { total, passed } = L.summary()
+process.exit(passed === total ? 0 : 1)
