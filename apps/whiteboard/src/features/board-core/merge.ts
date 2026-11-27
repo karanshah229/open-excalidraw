@@ -192,7 +192,13 @@ export function replaceSceneTransform<E extends SceneElement>(
 // ---- Monotonic local versions (B36, B37, B38) ----
 
 export interface KnownElement extends VersionStamp {
-  signature: string
+  readonly signature: string
+}
+
+interface KnownEntry extends VersionStamp {
+  /** The copy the stamp came from; its content signature is computed only when needed. */
+  element: SceneElement
+  signature?: string
 }
 
 /**
@@ -202,27 +208,25 @@ export interface KnownElement extends VersionStamp {
  * its version — is bumped to `max(local, known) + 1` with a fresh nonce, so it
  * reaches every peer and wins (B36). The bump is recorded before it is
  * returned, so a re-entrant call with the same element is a no-op (B38).
+ *
+ * Cost is proportional to what changed (dev stress 2026-11-27, finding 4): signatures are
+ * computed lazily and cached per element object, and an element that is the known copy itself
+ * (the session's snapshots are reused while unchanged) needs no comparison at all.
  */
 export class VersionGuard {
-  private readonly known = new Map<string, KnownElement>()
+  private readonly known = new Map<string, KnownEntry>()
+  private readonly signatures = new WeakMap<object, string>()
 
   constructor(private readonly nonce: NonceSource = randomNonce) {}
 
   /** Records elements seen from the head, the room or our own writes. */
   observe(elements: readonly SceneElement[]): void {
-    for (const element of elements) {
-      const current = this.known.get(element.id)
-      if (!current || winsOver(element, current))
-        this.known.set(element.id, {
-          version: element.version,
-          versionNonce: element.versionNonce,
-          signature: contentSignature(element),
-        })
-    }
+    for (const element of elements) this.observeOne(element)
   }
 
   get(id: string): KnownElement | undefined {
-    return this.known.get(id)
+    const entry = this.known.get(id)
+    return entry && { version: entry.version, versionNonce: entry.versionNonce, signature: this.knownSignature(entry) }
   }
 
   /** Returns the scene with monotonic versions plus the elements that were bumped. */
@@ -230,16 +234,17 @@ export class VersionGuard {
     const bumped: E[] = []
     const out = elements.map((element) => {
       const known = this.known.get(element.id)
-      if (!known) {
-        this.observe([element])
+      if (!known || winsOver(element, known)) {
+        this.observeOne(element)
         return element
       }
-      if (winsOver(element, known)) {
-        this.observe([element])
+      if (known.element === element) return element
+      const signature = this.signature(element)
+      if (signature === this.knownSignature(known)) {
+        // Same content: compare by identity next time (the caller reuses unchanged objects).
+        if (element.version === known.version && element.versionNonce === known.versionNonce) known.element = element
         return element
       }
-      const signature = contentSignature(element)
-      if (signature === known.signature) return element
       // A strictly older version is a stale rendered copy (e.g. an onChange that fires before a
       // newer remote copy reached the canvas), not a user edit: never bump it above the newer
       // copy, or it would resurrect deleted elements. LWW keeps the newer copy.
@@ -250,11 +255,32 @@ export class VersionGuard {
         versionNonce: this.nonce(),
         updated: now,
       }
-      this.known.set(next.id, { version: next.version, versionNonce: next.versionNonce, signature })
+      this.signatures.set(next, signature)
+      this.known.set(next.id, { version: next.version, versionNonce: next.versionNonce, element: next, signature })
       bumped.push(next)
       return next
     })
     return { elements: out, bumped }
+  }
+
+  private observeOne(element: SceneElement): void {
+    const current = this.known.get(element.id)
+    if (!current || winsOver(element, current))
+      this.known.set(element.id, { version: element.version, versionNonce: element.versionNonce, element })
+  }
+
+  private knownSignature(entry: KnownEntry): string {
+    entry.signature ??= this.signature(entry.element)
+    return entry.signature
+  }
+
+  private signature(element: SceneElement): string {
+    let signature = this.signatures.get(element)
+    if (signature === undefined) {
+      signature = contentSignature(element)
+      this.signatures.set(element, signature)
+    }
+    return signature
   }
 }
 

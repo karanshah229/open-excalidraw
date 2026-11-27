@@ -26,8 +26,11 @@ export const ORPHAN_GRACE_MS = 1 * DAY_MS
 export const MAX_SCENE_OBJECT_BYTES = 32 * 1024 * 1024
 /** Image files above this size are not uploaded (rules enforce the same). */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
-/** RTDB rules cap one element record's ASCII-escaped JSON at this many chars (B54). */
-export const MAX_ROOM_ELEMENT_DATA_CHARS = 512 * 1024
+/**
+ * RTDB rules cap one element record's ASCII-escaped JSON at this many chars (B54):
+ * `database.rules.json` rooms/$boardId/elements/$elementId/data `length <= 262144`.
+ */
+export const MAX_ROOM_ELEMENT_DATA_CHARS = 256 * 1024
 export const MAX_LABEL_LENGTH = 200
 export const SCENE_CONTENT_TYPE = 'application/gzip'
 

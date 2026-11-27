@@ -13,19 +13,28 @@ import {
   GUARD_FALLBACK_MS,
   createV2SceneAdapter,
 } from '../../apps/whiteboard/src/features/editor/persistence/v2/scene-adapter'
-import { MemoryCloudBackend, el, waitFor, sleep } from '../v2-client/fakes'
-import { fakeExcalidraw, manualFrames, refsFor } from './fake-excalidraw'
+import type { RoomTransport } from '../../apps/whiteboard/src/features/board-core/room-transport'
+import { serializeElement } from '../../apps/whiteboard/src/features/board-core/room-transport'
+import { FakeRoomServer, FakeRoomTransport, MemoryCloudBackend, el, waitFor, sleep } from '../v2-client/fakes'
+import { fakeExcalidraw, manualFrames, refsFor, type FakeExcalidrawOptions } from './fake-excalidraw'
 
 let n = 0
 const board = () => `wire-${++n}`
 const fast = { debounceMs: 10, conflictBaseMs: 1, retryBaseMs: 10, retryMaxMs: 30 }
 
 async function setup(
-  options: { boardId?: string; cloud?: MemoryCloudBackend; role?: 'owner' | 'viewer'; initial?: any[] } = {},
+  options: {
+    boardId?: string
+    cloud?: MemoryCloudBackend
+    role?: 'owner' | 'viewer'
+    initial?: any[]
+    room?: RoomTransport
+    excalidraw?: FakeExcalidrawOptions
+  } = {},
 ) {
   const boardId = options.boardId ?? board()
   const cloud = options.cloud ?? new MemoryCloudBackend()
-  const excalidraw = fakeExcalidraw(options.initial ?? [])
+  const excalidraw = fakeExcalidraw(options.initial ?? [], options.excalidraw)
   const frames = manualFrames()
   const refs = refsFor(excalidraw.api)
   const published: any[] = []
@@ -54,13 +63,15 @@ async function setup(
     cloud,
     connectivity: new ManualConnectivity(true),
     cloudOptions: fast,
+    room: options.room ?? null,
+    activity: { subscribe: () => () => {} },
     getRenderedElements: () => excalidraw.api.getSceneElementsIncludingDeleted(),
   })
   session.remote$.subscribe((update) => update && adapter.applyRemote(update as RemoteSceneUpdate<any>))
   session.undoReset$.subscribe(() => adapter.clearUndo())
   const loaded = await session.load()
   adapter.reset(loaded.scene.elements)
-  return { boardId, cloud, excalidraw, frames, refs, adapter, session, published, sent }
+  return { boardId, cloud, excalidraw, frames, refs, adapter, session, published, sent, loaded }
 }
 
 const change = (ctx: Awaited<ReturnType<typeof setup>>) =>
@@ -264,5 +275,117 @@ test('a stale rendered copy never resurrects a newer remote deletion', async () 
   await waitFor(() => !ctx.session.status$.get().pending, 2000)
   const head = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'x')
   assert.ok(!head || head.isDeleted || head.version === 1, 'x was not resurrected above the deletion')
+  ctx.session.dispose()
+})
+
+// ---- Fractional-index normalisation (dev stress 2026-11-27, finding 3) ----
+
+const record = (element: any, uid: string) => ({
+  version: element.version,
+  versionNonce: element.versionNonce,
+  data: serializeElement(element),
+  updatedBy: uid,
+  updatedAt: Date.now(),
+})
+const byId = (ctx: Awaited<ReturnType<typeof setup>>) =>
+  new Map<string, any>(ctx.excalidraw.api.getSceneElementsIncludingDeleted().map((e: any) => [e.id, e]))
+
+test('index normalisation of a remote merge is not an edit: never saved or broadcast, never beats a deletion', async () => {
+  const server = new FakeRoomServer()
+  const mine = new FakeRoomTransport(server, 'user-a')
+  // Excalidraw re-indexes with a random nonce; the lowest one wins every version tie, as in the 1-in-101 run.
+  const ctx = await setup({ room: mine, excalidraw: { normalizeIndices: true, nonce: () => 1 } })
+  const peer = new FakeRoomTransport(server, 'user-b')
+  await peer.joinSession({ uid: 'user-b', joinedAt: 0, canEdit: true })
+  await waitFor(() => ctx.session.room.mode$.get() === 'collab', 2000, 'collab')
+  ctx.refs.userHasInteractedRef.current = true
+  // This tab appends "mine" after the last element ...
+  ctx.excalidraw.setElements([el('mine', 1, 50, { index: 'a1' })])
+  change(ctx)
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId) && !ctx.session.status$.get().pending, 2000, 'mine saved')
+  await sleep(150)
+  const commits = ctx.cloud.calls.commit
+  const writes = mine.writes.length
+  // ... while the peer appended "theirs" after the same element and got the same key.
+  const theirs = el('theirs', 1, 500, { index: 'a1' })
+  await peer.writeElement('theirs', record(theirs, 'user-b'))
+  await waitFor(() => byId(ctx).has('theirs'), 2000, 'remote applied')
+  assert.ok(ctx.excalidraw.reindexed >= 1, 'Excalidraw re-indexed the colliding keys')
+  change(ctx) // Excalidraw's echo onChange
+  ctx.frames.flush() // the guard ends and saves the editor scene
+  await sleep(150)
+  const rendered = byId(ctx)
+  assert.ok(rendered.get('mine').index < rendered.get('theirs').index, 'the canvas keeps valid, distinct keys')
+  assert.equal(rendered.get('theirs').version, 1, 'a re-index is not a new version of the peer element')
+  assert.equal(rendered.get('mine').version, 1, 'a re-index is not a new version of our element')
+  assert.deepEqual(
+    mine.writes.slice(writes).map((w) => `${w.id}@${w.record.version}`),
+    [],
+    'nothing broadcast',
+  )
+  assert.equal(ctx.cloud.calls.commit, commits, 'nothing saved')
+  // The owner deletes its element: Excalidraw bumps it to v2 with its own nonce.
+  const committed = await peer.writeElement(
+    'theirs',
+    record({ ...theirs, version: 2, versionNonce: 400, isDeleted: true }, 'user-b'),
+  )
+  assert.equal(committed, true, 'the deletion is the room record')
+  await waitFor(() => byId(ctx).get('theirs')?.isDeleted === true, 2000, 'deletion rendered')
+  // Later edits here never resurrect it.
+  ctx.excalidraw.setElements(
+    ctx.excalidraw.api
+      .getSceneElementsIncludingDeleted()
+      .map((e: any) => (e.id === 'mine' ? { ...e, x: 99, version: e.version + 1, versionNonce: 77 } : e)),
+  )
+  change(ctx)
+  await waitFor(() => ctx.cloud.calls.commit > commits && !ctx.session.status$.get().pending, 2000, 'edit saved')
+  const head = new Map((await headElements(ctx.cloud, ctx.boardId)).map((e) => [e.id, e]))
+  assert.equal(head.get('mine').x, 99)
+  assert.ok(!head.get('theirs') || head.get('theirs').isDeleted, 'the head never holds the deleted element live')
+  assert.ok(
+    mine.writes.every((w) => w.id !== 'theirs'),
+    'this tab never wrote the element it never edited',
+  )
+  ctx.session.dispose()
+})
+
+test('load normalisation of colliding keys is not saved with the first edit', async () => {
+  const cloud = new MemoryCloudBackend()
+  const boardId = board()
+  // Two clients appended concurrently earlier; the head holds both with the same key.
+  await commitWholeScene(
+    cloud,
+    boardId,
+    { elements: [el('p', 1, 5, { index: 'a1' }), el('q', 1, 6, { index: 'a1' })], appState: {}, files: {} },
+    { ownerId: 'user-a', projectId: 'project-1' },
+  )
+  const ctx = await setup({ cloud, boardId, excalidraw: { normalizeIndices: true, nonce: () => 1 } })
+  // Excalidraw's initialData path: restoreElements re-indexes the duplicates (a version bump each).
+  ctx.excalidraw.setElements(ctx.excalidraw.restore(ctx.loaded.scene.elements))
+  assert.equal(ctx.excalidraw.reindexed, 1, 'Excalidraw re-indexed the later duplicate')
+  change(ctx) // first onChange, before any interaction
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements([...ctx.excalidraw.api.getSceneElementsIncludingDeleted(), el('new', 1, 9, { index: 'a2' })])
+  change(ctx)
+  await waitFor(() => cloud.heads.get(boardId)?.revision === 2 && !ctx.session.status$.get().pending, 2000, 'saved')
+  const head = new Map((await headElements(cloud, boardId)).map((e) => [e.id, e]))
+  assert.ok(head.has('new'))
+  assert.equal(head.get('p').version, 1, 'load normalisation is not an edit')
+  assert.equal(head.get('q').version, 1, 'load normalisation is not an edit')
+  assert.equal(head.get('p').index, 'a1', 'the persisted key stays the author’s')
+  assert.equal(head.get('q').index, 'a1', 'the persisted key stays the author’s')
+  // A real edit of the re-indexed element is one version up and carries the canvas key.
+  const q = byId(ctx).get('q')
+  ctx.excalidraw.setElements(
+    ctx.excalidraw.api
+      .getSceneElementsIncludingDeleted()
+      .map((e: any) => (e.id === 'q' ? { ...e, x: 5, version: e.version + 1, versionNonce: 31 } : e)),
+  )
+  change(ctx)
+  await waitFor(() => cloud.heads.get(boardId)?.revision === 3 && !ctx.session.status$.get().pending, 2000, 'edit')
+  const edited = (await headElements(cloud, boardId)).find((e) => e.id === 'q')
+  assert.equal(edited.version, 2)
+  assert.equal(edited.index, q.index)
+  assert.notEqual(edited.index, 'a1')
   ctx.session.dispose()
 })

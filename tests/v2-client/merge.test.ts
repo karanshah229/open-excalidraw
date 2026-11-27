@@ -226,3 +226,27 @@ test('wire format: ASCII-escaped JSON keeps Unicode (B33); complete elements onl
   const bytes = new Uint8Array([0, 1, 2, 250, 255])
   assert.deepEqual(dataUrlToBytes(bytesToDataUrl(bytes, 'image/png')), { bytes, mimeType: 'image/png' })
 })
+
+test('VersionGuard.normalize costs what changed, not the scene size (dev stress finding 4)', () => {
+  // Elements whose content reads are counted: a content signature reads every field.
+  let reads = 0
+  const counted = (id: string) => {
+    const element: any = el(id, 1, 1)
+    Object.defineProperty(element, 'x', { enumerable: true, get: () => (reads++, 0) })
+    return element
+  }
+  const scene = Array.from({ length: 2000 }, (_, i) => counted(`e${i}`))
+  const guard = new VersionGuard(() => 7)
+  guard.observe(scene.map((element) => ({ ...element, x: 0 }))) // the session's own copies
+  guard.normalize(scene) // first onChange: compares content once per element
+  reads = 0
+  for (let frame = 0; frame < 20; frame++) {
+    const moved = el('stroke', frame + 1, frame + 1, { x: frame })
+    assert.equal(guard.normalize([...scene, moved]).bumped.length, 0)
+  }
+  assert.equal(reads, 0, 'unchanged elements are not re-signed on every onChange')
+  // Same stamp, different content is still a deletion/resurrection that kept its version (B36).
+  const { bumped } = guard.normalize([{ ...el('e5', 1, 1, { x: 0 }), isDeleted: true }])
+  assert.equal(bumped.length, 1)
+  assert.equal(bumped[0].version, 2)
+})

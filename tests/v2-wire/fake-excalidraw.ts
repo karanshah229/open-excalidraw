@@ -1,4 +1,7 @@
 // Minimal stand-in for the Excalidraw imperative API used by the v2 scene adapter tests.
+// Excalidraw's own key generator (a dependency of @excalidraw/excalidraw 0.18, not of the app).
+import { generateNKeysBetween } from '../../node_modules/.pnpm/fractional-indexing@3.2.0/node_modules/fractional-indexing/src/index.js'
+
 export interface SceneUpdateCall {
   elements?: any[]
   appState?: Record<string, unknown>
@@ -6,7 +9,86 @@ export interface SceneUpdateCall {
   collaborators?: unknown
 }
 
-export function fakeExcalidraw(initial: any[] = []) {
+/**
+ * Excalidraw 0.18 `syncInvalidIndices` (fractionalIndex.ts), same algorithm: every element whose
+ * `index` is not strictly between its neighbours' gets a new key, in place, through
+ * `mutateElement`, which also bumps `version`, `versionNonce` and `updated`. `updateScene` runs it
+ * on the elements it is given (remote applies) and `restoreElements` on load.
+ */
+export function syncInvalidIndices(elements: any[], mutate: (element: any, index: string) => void): any[] {
+  const isValid = (index: string | undefined, predecessor?: string, successor?: string) => {
+    if (!index) return false
+    if (predecessor && successor) return predecessor < index && index < successor
+    if (!predecessor && successor) return index < successor
+    if (predecessor && !successor) return predecessor < index
+    return !!index
+  }
+  const groups: number[][] = []
+  let lowerBoundIndex = -1
+  let upperBoundIndex = 0
+  const getLowerBound = (i: number): [string | undefined, number] => {
+    const lower = elements[lowerBoundIndex] ? elements[lowerBoundIndex].index : undefined
+    const candidate = elements[i - 1]?.index
+    if ((!lower && candidate) || (lower && candidate && candidate > lower)) return [candidate, i - 1]
+    return [lower, lowerBoundIndex]
+  }
+  const getUpperBound = (i: number): [string | undefined, number] => {
+    const upper = elements[upperBoundIndex] ? elements[upperBoundIndex].index : undefined
+    if (upper && i < upperBoundIndex) return [upper, upperBoundIndex]
+    let j = upperBoundIndex
+    while (++j < elements.length) {
+      const candidate = elements[j]?.index
+      if ((!upper && candidate) || (upper && candidate && candidate > upper)) return [candidate, j]
+    }
+    return [undefined, j]
+  }
+  let i = 0
+  while (i < elements.length) {
+    let lowerBound: string | undefined
+    let upperBound: string | undefined
+    ;[lowerBound, lowerBoundIndex] = getLowerBound(i)
+    ;[upperBound, upperBoundIndex] = getUpperBound(i)
+    if (!isValid(elements[i].index, lowerBound, upperBound)) {
+      const group = [lowerBoundIndex, i]
+      while (++i < elements.length) {
+        const [nextLower, nextLowerIndex] = getLowerBound(i)
+        const [nextUpper, nextUpperIndex] = getUpperBound(i)
+        if (isValid(elements[i].index, nextLower, nextUpper)) break
+        ;[lowerBound, lowerBoundIndex] = [nextLower, nextLowerIndex]
+        ;[upperBound, upperBoundIndex] = [nextUpper, nextUpperIndex]
+        group.push(i)
+      }
+      group.push(upperBoundIndex)
+      groups.push(group)
+    } else i++
+  }
+  for (const group of groups) {
+    const lower = group.shift()!
+    const upper = group.pop()!
+    const keys: string[] = generateNKeysBetween(elements[lower]?.index, elements[upper]?.index, group.length)
+    group.forEach((position, k) => mutate(elements[position], keys[k]))
+  }
+  return elements
+}
+
+export interface FakeExcalidrawOptions {
+  /** Run Excalidraw's index normalisation (with its version bump) inside `updateScene`. */
+  normalizeIndices?: boolean
+  /** Nonce `mutateElement` gives a re-indexed element (Excalidraw: random). */
+  nonce?: () => number
+}
+
+export function fakeExcalidraw(initial: any[] = [], options: FakeExcalidrawOptions = {}) {
+  const nonce = options.nonce ?? (() => Math.floor(Math.random() * 2 ** 31))
+  let reindexed = 0
+  /** Excalidraw's `mutateElement(element, { index })`: in place, with a version bump. */
+  const mutateIndex = (element: any, index: string) => {
+    reindexed++
+    element.index = index
+    element.version = (element.version ?? 0) + 1
+    element.versionNonce = nonce()
+    element.updated = Date.now()
+  }
   let elements = [...initial]
   let files: Record<string, any> = {}
   let appState: Record<string, any> = { viewBackgroundColor: '#ffffff', selectedElementIds: {} }
@@ -22,6 +104,7 @@ export function fakeExcalidraw(initial: any[] = []) {
     },
     updateScene: (update: SceneUpdateCall) => {
       updates.push(update)
+      if (update.elements && options.normalizeIndices) syncInvalidIndices(update.elements, mutateIndex)
       if (update.elements) elements = [...update.elements]
       if (update.appState) appState = { ...appState, ...update.appState }
     },
@@ -43,6 +126,17 @@ export function fakeExcalidraw(initial: any[] = []) {
     },
     get undoClears() {
       return undoClears
+    },
+    /** Elements Excalidraw re-indexed so far (each one a version bump). */
+    get reindexed() {
+      return reindexed
+    },
+    /** `restoreElements` on load: copies, then index normalisation with its version bump. */
+    restore(list: any[]) {
+      return syncInvalidIndices(
+        list.map((element) => ({ ...element })),
+        mutateIndex,
+      )
     },
   }
 }

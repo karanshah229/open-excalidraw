@@ -77,9 +77,19 @@ export interface LiveRoomOptions<E extends SceneElement> {
   throttleMs?: number
   idleMs?: number
   maxRecordBytes?: number
+  /** Minimum gap between two live writes of one element (default ELEMENT_WRITE_INTERVAL_MS). */
+  elementWriteIntervalMs?: number
   /** Live editor cap (default MAX_LIVE_EDITORS); sessions ranked after it are spectators. */
   maxEditors?: number
 }
+
+/**
+ * Live writes of one element are throttled to about 15 per second (dev stress 2026-11-27,
+ * finding 6: one 240-point stroke was 60 RTDB transactions and 205 KB). The first change of an
+ * element is written at once; later ones within the interval are coalesced and the newest is
+ * written when the interval ends, so the final state always reaches the room.
+ */
+export const ELEMENT_WRITE_INTERVAL_MS = 66
 
 /**
  * v1 parity (`computeSessionEditorStatus`): editing sessions ranked by join time (server
@@ -124,6 +134,12 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
   private readonly sent = new Map<string, VersionStamp>()
   private incoming = new Map<string, E>()
   private incomingScheduled = false
+  /** Live write throttle: when each element was last written, and the newest change waiting. */
+  private readonly lastWriteAt = new Map<string, number>()
+  private readonly throttled = new Map<string, E>()
+  private throttleTimer: TimerHandle | null = null
+  /** Oversized elements already reported (one warning per element, not per frame). */
+  private readonly oversized = new Set<string>()
   // presence
   private cursor: { x: number; y: number } | null = null
   private selectedIds: readonly string[] = []
@@ -280,6 +296,10 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
 
   private leaveCollab(): void {
     for (const unsubscribe of this.collabUnsubscribers.splice(0)) unsubscribe()
+    // Solo again: nothing is streamed; the session persists the merged scene (B58).
+    if (this.throttleTimer != null) this.clock.clearTimeout(this.throttleTimer)
+    this.throttleTimer = null
+    this.throttled.clear()
     if (this.presenceTimer != null) this.clock.clearTimeout(this.presenceTimer)
     if (this.idleTimer != null) this.clock.clearTimeout(this.idleTimer)
     this.presenceTimer = null
@@ -312,8 +332,19 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
 
   /** Sends changed elements to peers (collab only). Returns the elements written. */
   broadcast(elements: readonly E[]): void {
-    if (this.mode$.get() !== 'collab' || this.options.getRole() === 'viewer' || this.spectator$.get()) return
-    for (const element of elements) this.writeIfNewer(element)
+    if (!this.canBroadcast()) return
+    const interval = this.options.elementWriteIntervalMs ?? ELEMENT_WRITE_INTERVAL_MS
+    const now = this.clock.now()
+    for (const element of elements) {
+      const waiting = this.throttled.get(element.id)
+      const newest = waiting && !winsOver(element, waiting) ? waiting : element
+      const last = this.lastWriteAt.get(element.id)
+      if (last === undefined || now - last >= interval) {
+        this.throttled.delete(element.id)
+        if (this.writeIfNewer(newest)) this.lastWriteAt.set(element.id, now)
+      } else this.throttled.set(element.id, newest)
+    }
+    this.scheduleThrottled()
   }
 
   /** Writes elements on entering collab or reconnecting so peers converge (B43, B57). */
@@ -321,18 +352,57 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
     this.broadcast(elements)
   }
 
-  private writeIfNewer(element: E): void {
+  private canBroadcast(): boolean {
+    return this.mode$.get() === 'collab' && this.options.getRole() !== 'viewer' && !this.spectator$.get()
+  }
+
+  private scheduleThrottled(): void {
+    if (this.throttleTimer != null || !this.throttled.size) return
+    const interval = this.options.elementWriteIntervalMs ?? ELEMENT_WRITE_INTERVAL_MS
+    let due = Number.POSITIVE_INFINITY
+    for (const id of this.throttled.keys()) due = Math.min(due, (this.lastWriteAt.get(id) ?? 0) + interval)
+    this.throttleTimer = this.clock.setTimeout(
+      () => {
+        this.throttleTimer = null
+        this.flushThrottled()
+      },
+      Math.max(0, due - this.clock.now()),
+    )
+  }
+
+  /** Writes the newest waiting change of every element whose interval has passed. */
+  private flushThrottled(): void {
+    if (this.stopped || !this.canBroadcast()) {
+      this.throttled.clear()
+      return
+    }
+    const interval = this.options.elementWriteIntervalMs ?? ELEMENT_WRITE_INTERVAL_MS
+    const now = this.clock.now()
+    for (const [id, element] of this.throttled) {
+      if (now - (this.lastWriteAt.get(id) ?? 0) < interval) continue
+      this.throttled.delete(id)
+      if (this.writeIfNewer(element)) this.lastWriteAt.set(id, now)
+    }
+    this.scheduleThrottled()
+  }
+
+  /** Returns true when the element was a write candidate (newer than what we sent and the room has). */
+  private writeIfNewer(element: E): boolean {
     const sent = this.sent.get(element.id)
-    if (sent && !winsOver(element, sent)) return
+    if (sent && !winsOver(element, sent)) return false
     const record = this.records.get(element.id)
-    if (record && !winsOver(element, record)) return
+    if (record && !winsOver(element, record)) return false
     const data = serializeElement(element)
     if (data.length > (this.options.maxRecordBytes ?? MAX_ROOM_ELEMENT_DATA_CHARS)) {
-      // B54: peers get it from the next persisted head (they watch the head).
-      console.warn(
-        `[board-core] element ${element.id} exceeds the live record limit; it reaches peers on the next save`,
-      )
-      return
+      // B54: over the RTDB rule's limit the write would be denied, so it is not sent; peers get the
+      // element from the next persisted head (they watch the head). Warned once per element.
+      if (!this.oversized.has(element.id)) {
+        this.oversized.add(element.id)
+        console.warn(
+          `[board-core] element ${element.id} exceeds the live record limit; it reaches peers on the next save`,
+        )
+      }
+      return true
     }
     const stamp = { version: element.version, versionNonce: element.versionNonce }
     this.sent.set(element.id, stamp)
@@ -351,6 +421,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
         console.warn(`[board-core] element ${element.id} write failed`, error)
       },
     )
+    return true
   }
 
   private noteRecord(id: string, record: RoomElementRecord): void {

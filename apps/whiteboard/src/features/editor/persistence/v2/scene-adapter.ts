@@ -21,7 +21,7 @@ import type {
   SaveLocalResult,
   SceneFile,
 } from '../../../board-core/board-session'
-import { mergeElements } from '../../../board-core/merge'
+import { canonicalStringify, mergeElements } from '../../../board-core/merge'
 import { pickPersistedAppState, type SaveReason } from '../../../board-core/format'
 import { slideMetadata } from '../../../slides/slide-model'
 import { CAPTURE_UPDATE_NEVER } from '../../capture-update'
@@ -93,6 +93,41 @@ export function orderByFractionalIndex<E extends { id: string; index?: unknown }
   })
 }
 
+/**
+ * A key Excalidraw gave an element on this canvas only. Two clients that append at the same time
+ * get the same fractional key; when the merge brings both together Excalidraw re-indexes one of
+ * them (`syncInvalidIndices` inside `updateScene`, and `restoreElements` on load) through
+ * `mutateElement`, which also bumps `version` and `versionNonce`. Saved or broadcast, that bump
+ * is a new version nobody authored: it inflates versions, churns the room, and under LWW it can
+ * tie or beat the author's deletion and resurrect the element (dev stress 2026-11-27, finding 3).
+ * So the re-index stays local: the element keeps its persisted stamp on the canvas, and the
+ * session is given the persisted key. A later real edit (a new stamp) carries the local key.
+ */
+interface LocalKey {
+  version: number
+  versionNonce: number
+  /** The key the element has in the session, head and room. */
+  index: unknown
+  /** Cached session copy (persisted key) of `source`. */
+  source?: object
+  copy?: any
+}
+
+const NOT_CONTENT = new Set(['index', 'version', 'versionNonce', 'updated'])
+
+/** True when `next` differs from `previous` only in its key and stamp (a re-index). */
+function onlyKeyChanged(previous: Record<string, unknown>, next: Record<string, unknown>): boolean {
+  for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+    if (NOT_CONTENT.has(key)) continue
+    const a = previous[key]
+    const b = next[key]
+    if (a === b) continue
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+    if (canonicalStringify(a) !== canonicalStringify(b)) return false
+  }
+  return true
+}
+
 /** appState keys we apply from a remote head; never the viewer's theme. */
 function remoteAppState(appState: BoardScene['appState'] | undefined): Record<string, unknown> | null {
   if (!appState) return null
@@ -118,8 +153,58 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
   let queued: RemoteSceneUpdate<any>[] = []
   let lastSeq = 0
 
+  /** Elements whose canvas key is a local re-index (see `LocalKey`), by id. */
+  const localKeys = new Map<string, LocalKey>()
+
   const remember = (elements: readonly any[]) => {
     known = new Map(elements.map((element) => [element.id, element]))
+  }
+
+  /**
+   * Excalidraw re-indexed `element` in place (version, nonce and `updated` bumped): put the stamp
+   * back and remember the persisted key. Runs before Excalidraw renders or snapshots the scene.
+   */
+  const keepLocal = (element: any, stamp: { version: number; versionNonce: number; updated: unknown }, index: unknown) => {
+    const previous = localKeys.get(element.id)
+    const persisted =
+      previous && previous.version === stamp.version && previous.versionNonce === stamp.versionNonce
+        ? previous.index
+        : index
+    element.version = stamp.version
+    element.versionNonce = stamp.versionNonce
+    element.updated = stamp.updated
+    if (element.index === persisted) localKeys.delete(element.id)
+    else localKeys.set(element.id, { version: stamp.version, versionNonce: stamp.versionNonce, index: persisted })
+  }
+
+  /** The scene as the session knows it: locally re-indexed elements carry their persisted key. */
+  const persistedKeys = (elements: readonly any[]): any[] => {
+    if (!localKeys.size) return elements as any[]
+    return elements.map((element) => {
+      const local = localKeys.get(element.id)
+      if (!local) return element
+      if (element.version !== local.version || element.versionNonce !== local.versionNonce) {
+        localKeys.delete(element.id) // edited (or replaced) since: a real edit carries the canvas key
+        return element
+      }
+      if (element.index === local.index) return element
+      if (local.source !== element) {
+        local.source = element
+        local.copy = { ...element, index: local.index }
+      }
+      return local.copy
+    })
+  }
+
+  /** Load (`restoreElements`) re-indexes duplicate keys too; before any interaction, keep those local. */
+  const keepLoadReindexLocal = (elements: readonly any[]) => {
+    for (const element of elements) {
+      const before = known.get(element.id)
+      if (!before || before === element || before.index === element.index) continue
+      if (before.version === element.version && before.versionNonce === element.versionNonce) continue
+      if (!onlyKeyChanged(before, element)) continue
+      keepLocal(element, before, before.index)
+    }
   }
 
   const currentScene = (): BoardScene<any> | null => {
@@ -127,7 +212,7 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
     if (!api) return null
     const appState = api.getAppState()
     return {
-      elements: tombstoneVanished(api.getSceneElementsIncludingDeleted()),
+      elements: tombstoneVanished(persistedKeys(api.getSceneElementsIncludingDeleted())),
       appState: pickPersistedAppState(appState as Record<string, unknown>),
       files: (api.getFiles() ?? {}) as Record<string, SceneFile>,
     }
@@ -203,7 +288,23 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
       mergeElements(api.getSceneElementsIncludingDeleted() as any[], update.elements as any[]),
     )
     const appState = remoteAppState(update.appState)
+    // Stamps and keys before Excalidraw's index normalisation, which mutates these objects in place.
+    const versions: number[] = new Array(elements.length)
+    const nonces: number[] = new Array(elements.length)
+    const updated: unknown[] = new Array(elements.length)
+    const indices: unknown[] = new Array(elements.length)
+    elements.forEach((element: any, i) => {
+      versions[i] = element.version
+      nonces[i] = element.versionNonce
+      updated[i] = element.updated
+      indices[i] = element.index
+    })
     api.updateScene({ elements, ...(appState ? { appState } : {}), captureUpdate: CAPTURE_UPDATE_NEVER } as any)
+    elements.forEach((element: any, i) => {
+      const restamped = element.versionNonce !== nonces[i] || element.version !== versions[i]
+      if (restamped && element.index !== indices[i])
+        keepLocal(element, { version: versions[i], versionNonce: nonces[i], updated: updated[i] }, indices[i])
+    })
     const rendered = api.getSceneElementsIncludingDeleted()
     refs.elementsRef.current = [...rendered]
     refs.filesRef.current = api.getFiles() ?? refs.filesRef.current
@@ -270,10 +371,11 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
     }
     // Load normalization, font loading and layout settling are not edits (B02, B65).
     if (!refs.userHasInteractedRef.current || !deps.canEdit || !deps.session) {
+      if (!refs.userHasInteractedRef.current) keepLoadReindexLocal(scene)
       remember(scene)
       return
     }
-    const withTombstones = tombstoneVanished(scene)
+    const withTombstones = tombstoneVanished(persistedKeys(scene))
     remember(withTombstones)
     const result = deps.session.saveLocal({
       elements: withTombstones,
@@ -291,6 +393,8 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
     save,
     /** Board switch / new session: forget the previous scene and queued updates. */
     reset(elements: readonly any[] = []) {
+      // `localKeys` is kept: entries only apply while an element still has the stamp they were made
+      // for, and a re-created session on the same canvas still renders those local keys.
       remember(elements)
       queued = []
       lastSeq = 0
