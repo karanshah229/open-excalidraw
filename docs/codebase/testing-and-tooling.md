@@ -10,7 +10,7 @@ How OpenExcalidraw is built, linted, type-checked and tested. All paths are rela
 | --- | --- |
 | `tests/*.test.ts` | Pure Node unit tests run through `tsx` (`board-history-model`, `collab-load-simulation`, `mcp-tools-suite`, `slides-model`, `storage-scene-merge`) |
 | `tests/v2-client/` | Board-core unit tests (`merge`, `cloud-scene-store`, `v2-board-session`, `parity`, with `fakes.ts`) and emulator tests (`emulator-sync`, `emulator-room`) |
-| `tests/v2-wire/` | Editor-wiring unit tests (`scene-adapter`, `boundary`) and the browser E2E (`e2e.mjs`, 19 scenarios; `legacy-fixture.mjs` seeds v1 data with admin writes) |
+| `tests/v2-wire/` | Editor-wiring unit tests (`scene-adapter`, `boundary`) and the browser E2E (`e2e.mjs`, 20 scenarios; `legacy-fixture.mjs` seeds v1 data with admin writes) |
 | `tests/v2-backend/` | Rules, checkpoint trigger, cleanup, migration, format contract, notes parity, integration, operator script, security findings #11/#13; `trigger.e2e.mjs` against the functions emulator |
 | `tests/security-fixes/` | C1 MCP bridge (`mcp-bridge.test.ts`) and C2/C3 backend (`backend.test.mjs`) |
 | `tests/editor/` | `m2-mcp-dispatch.test.ts` (unit) and the browser smoke (`browser-smoke.mjs` via `run-smoke.mjs`) |
@@ -32,7 +32,7 @@ pnpm install                 # applies patches/@excalidraw__excalidraw@0.18.1.pa
 pnpm build                   # whiteboard tsc -b && vite build; mcp, storage, functions tsc
 pnpm dev                     # Vite on http://127.0.0.1:5173
 pnpm check; pnpm check:tests; pnpm lint; pnpm test:unit
-node tests/v2-wire/run-e2e.mjs        # emulators + Vite 5190 + 19 E2E scenarios
+node tests/v2-wire/run-e2e.mjs        # emulators + Vite 5190 + 20 E2E scenarios
 ```
 
 `apps/whiteboard/.env.development` is git-ignored. When present, `pnpm dev` talks to the real development project, not to emulators; the test runners always use `demo-*` emulators.
@@ -76,7 +76,7 @@ Runs: `board-history-model`, `collab-load-simulation`, `mcp-tools-suite`, `slide
 
 Stages in order (`E2E_TEST_STAGES=a,b` selects some): `build`, `typecheck`, `lint`, `unit`, `history-local`, `slides-browser`, `slides-production`, `projects-e2e`, `images-local-persistence`, `images-local-formats`, `images-production-bundle-formats`, `images-cloud` (re-enters itself under `firebase emulators:exec` on `image-persistence.firebase.json` and runs `images-cloud-persistence`, `images-cloud-formats`, `presentation-access`, `slide-notes-access`, `deleted-project-sync`), `older-browser-regression`, `v2-backend`, `v2-client-emulators`, `security-fixes`, `v2-wire-e2e`, `editor-smoke`, `security-probes`. It copies `functions/lib` into a temp runtime with `.env.demo-*` files, so a developer's live settings cannot change test policy.
 
-The Firebase-free local suites (`images-local-*`, `images-production-bundle-formats`, `slides.e2e`, `slides-production`, and `fonts.test.mjs` when run by hand) were skipped at `d698374` through `tests/helpers/known-product-gaps.mjs` because local-only boards could not open without Firebase. <!-- TODO(orchestrator): client bug-fix batch -->
+The Firebase-free local suites (`images-local-*`, `images-production-bundle-formats`, `slides.e2e`, `slides-production`) were skipped at `d698374` through `tests/helpers/known-product-gaps.mjs` because local-only boards could not open without Firebase. `4e903c4` fixed that and deleted the helper; they all run again. `fonts.test.mjs` runs too when started by hand (it now builds and previews a Firebase-free bundle in mode `e2e`), but it is still in no runner or CI job.
 
 ### `tests/run-regression-tests.mjs`
 
@@ -113,7 +113,7 @@ See §4 (`run-unit-tests.mjs`). The v2 unit suites use in-memory fakes (`tests/v
 
 | Group | Suites |
 | --- | --- |
-| v2 editor | `tests/v2-wire/e2e.mjs`: create, flash, live, guest20, undo-remote, offline, history, image, thumb, export, present, copy, legacy, rename, spectator, notes, v1draft, projectboard, gesture |
+| v2 editor | `tests/v2-wire/e2e.mjs` (20 scenarios): create, flash, live, guest20, gesture, undo-remote, offline, history, image, rename, thumb, export, present, copy, spectator, legacy, exportlegacy, notes, v1draft, projectboard |
 | Behaviour contract | `board-behavior-contract.test.mjs` (B-number scenarios) |
 | Collaboration | `e2e-collab-suite`, `collab-chaos-live`, `network-lifecycle`, `inactive-tab-presence-cursor`, `solo-no-collab-banner`, `solo-delete-collab-undo`, `collab-undo-resurrect`, `collab-undo-further-ops`, `undo-session-lifecycle`, `incognito-undo-beforeunload`, `repro-user-str` |
 | Sharing and workspace | `sharing-flow-audit`, `presentation-access`, `projects.e2e`, `deleted-project-sync`, `unauthenticated-owner-hidden`, `create-board-modal-dropdown-scroll`, `board-rail-ui` |

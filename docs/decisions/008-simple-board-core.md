@@ -111,7 +111,7 @@ As of 2026-11-22 on branch `rework/simple-core` (nothing deployed):
 |---|---|---|
 | 2: new core behind a flag | `515f573`, `e135f98`, `8d81e1c`, `67ee536`, `a68dfa1`, `aefbc8e` | v2 client (`features/board-core`), backend (`functions/src/v2`), merged rules, editor wiring, parity gaps closed |
 | 3: delete v1 | `69bfa2c` (client), `eb8c8c1` (server and rules), `d698374` (tests and CI) | v2 is the only core; about 10k client and 7.7k server source lines and about 60 KB of rules removed; the migration path stays until every environment has run `scripts/v2/migrate-all.mjs --apply` |
-| Fixes found while verifying | `fe2e2b0`, `d70c5b5`, `ca0c937`, `cbee537` | CAS race reported as permission-denied; own commit replayed as remote; hidden-tab remote-apply guard; Storage token revocation (#11) and server-time room `joinedAt` (#13) |
+| Fixes found while verifying | `fe2e2b0`, `d70c5b5`, `ca0c937`, `cbee537`, `4e903c4` | CAS race reported as permission-denied; own commit replayed as remote; hidden-tab remote-apply guard; Storage token revocation (#11) and server-time room `joinedAt` (#13); local-only without Firebase, live access changes (B72/B73), owner fallback (B70), export of unmigrated boards and missing images (B80), `canEdit`-ranked room sessions |
 
 Implementation details and deviations from this ADR: [v2-backend.md](../rework/v2-backend.md#deviations-from-adr-008), [v2-client.md](../rework/v2-client.md#deviations-from-adr-008-and-why), [v2-integration.md](../rework/v2-integration.md). Deploy order: [phase3-plan.md](../rework/phase3-plan.md#deploy-order-for-the-user-nothing-is-deployed-from-this-branch).
 
@@ -121,10 +121,10 @@ Implementation details and deviations from this ADR: [v2-backend.md](../rework/v
 - **Reconnect** makes the board read-only ("Refreshing board…") only until the server head is re-read; pending edits then merge and save. The conflict view remains only for a scene object that fails validation, with a single "Keep Local Version" action; the v1 "save as new board" and "download draft" actions are gone.
 - **History granularity** is one version per 5 minutes of activity, plus every restore, import and named save, instead of every save. Versions expire after 30 days; named versions do not.
 - **The collaboration banner** is informational; the canvas stays editable while it shows.
-- **Spectator cap**: the first 10 sessions by server join time edit. A reconnecting editor gets a new join time and can lose its slot. Since `cbee537` the rules refuse back-dated `joinedAt`.
+- **Spectator cap**: the first 10 editing sessions (`canEdit: true`) by server join time edit; viewer sessions do not count. A reconnecting editor gets a new join time and can lose its slot. Since `cbee537` the rules refuse back-dated `joinedAt`.
 - **Viewers of unmigrated boards** trigger the server migration on open; there is no client-side legacy reader. If the migration fails, the viewer gets "Could not load board".
 - **Private (unshared) boards** have no live room; two tabs of the owner sync through the head listener only.
 - **Speaker notes** are stored only under `slideNotes/{id}`; history previews show each version's notes and a restore writes them back.
 - **Storage download tokens** under `boards/{id}/` are revoked whenever the board's read access narrows.
 
-Open items: the client bug-fix batch found by the ported suites (local-only boards without Firebase, live access changes, owner fallback on a share-policy timeout, export of unmigrated boards and missing images, `canEdit`-ranked room sessions) <!-- TODO(orchestrator): client bug-fix batch -->; Phase 3b (trim the outbox, receipts and lineage from `packages/storage`); the legacy-data purge after migration.
+The client issues the ported suites found (local-only boards without Firebase, live access changes, owner fallback on a share-policy timeout, export of unmigrated boards and missing images, `canEdit`-ranked room sessions) were fixed in `4e903c4`. Open items: Phase 3b (trim the outbox, receipts and lineage from `packages/storage`); the legacy-data purge after migration.

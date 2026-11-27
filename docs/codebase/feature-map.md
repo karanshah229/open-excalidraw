@@ -68,7 +68,7 @@ Detail: [app-shell-and-ui.md](app-shell-and-ui.md).
 | Theme light / dark / auto, pre-paint (no flash) | all | Settings → Preferences | `lib/theme-context.tsx`, `index.html:36-52` |
 | MCP server status, start/stop (dev server only), permission re-check | all | Settings → MCP Server | `features/settings/use-mcp-status.ts`, `vite.config.ts:32-95` |
 | Account details (read-only) and "Download your boards" | all | Settings → Account | `features/settings/settings-page.tsx:311-378` |
-| Global loading overlay and board-load spinner (the percentage listener in `board-loading.tsx` has no event source since the chunked loader was deleted) | all | During loads | `components/workspace-loading.tsx`, `components/board-loading.tsx` |
+| Global loading overlay and "Loading board…" spinner (no percentage since the chunked loader was deleted) | all | During loads | `components/workspace-loading.tsx`, `components/board-loading.tsx` |
 | Access-denied card (switch account, go to workspace, sign in) | all | Board or project without access | `components/access-denied.tsx` |
 | Auto-reload once after a deploy removes old code chunks | all | Invisible | `lib/chunk-recovery.ts` |
 | 20 fonts (10 system, 10 bundled WOFF2), background preload, Retry notice in picker | O/E | Excalidraw font picker | `features/fonts/*` |
@@ -149,7 +149,7 @@ Detail: [realtime-collaboration.md](realtime-collaboration.md).
 | Presence avatars (5 + `+N`), anonymous city names and colours | O/E | Header | `collaborator-bar.tsx`, `anonymous-user.ts` |
 | Live cursors and selections (33 ms throttle, cleared after 8 s idle) | O/E | Canvas | `live-room.ts` `setCursor`, `use-board-persistence.ts` |
 | Live element sync with last-writer-wins merge | O/E | Canvas | `live-room.ts`, `firebase-room-transport.ts`, `board-core/merge.ts` |
-| Spectator cap: first 10 sessions by server join time edit, the rest view with a banner | all | Banner | `live-room.ts` `isSpectatorSession` <!-- TODO(orchestrator): client bug-fix batch --> |
+| Spectator cap: the first 10 editing sessions (`canEdit: true`) by server join time edit, later ones view with a banner; viewer sessions do not count | all | Banner | `live-room.ts` `isSpectatorSession`, `roleChanged` |
 | "Refreshing board…" while the server head is re-read after a reconnect | O/E | After network drop | `v2-board-session.ts` `recover()` |
 | Peer saves unpersisted live edits if the author disappears; abandoned-room records recovered on next open | — | Invisible | `v2-board-session.ts` |
 | Daily room cleanup (records the head already contains, stale presence) | — | Invisible | `functions/src/v2/room-cleanup.ts` |
@@ -223,4 +223,4 @@ Observed on `http://localhost:5173` in local-only mode on 2026-11-21, and confir
 | The Slides panel closes after drawing a slide via "Create slide" | Not yet traced | [slides-presentation-mcp.md](slides-presentation-mcp.md) §4 |
 | Console logs a `ws://127.0.0.1:8787` error on every retry when no MCP server is running | Bridge reconnect loop in the editor | [slides-presentation-mcp.md](slides-presentation-mcp.md) §5.2 |
 | Deleting a board in local-only mode | Calls a callable that rejects guests | [workspace-projects-sharing.md](workspace-projects-sharing.md) R8 |
-| Local-only boards in a build without a Firebase configuration | <!-- TODO(orchestrator): client bug-fix batch --> | [risk-register.md](risk-register.md#open-after-phase-3) |
+| Local-only boards in a build without a Firebase configuration | Fixed in `4e903c4`: they open from the device store (`localKeyValueBackend()`) | [risk-register.md](risk-register.md#fixed-after-phase-3) |

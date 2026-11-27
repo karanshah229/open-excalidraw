@@ -40,7 +40,7 @@ Authentication is Google sign-in through a Firebase popup. Anonymous Firebase us
 | `apps/whiteboard/src/lib/chunk-recovery.ts` | 18 | `vite:preloadError` handler: guarded auto-reload | `installChunkRecovery`, `CHUNK_RECOVERY_KEY` |
 | `apps/whiteboard/src/lib/utils.ts` | 4 | `cn()` = `twMerge(clsx(...))` | `cn` |
 | `apps/whiteboard/src/components/workspace-loading.tsx` | 57 | Single global loading overlay; components declare loading phases | `GlobalLoadingProvider`, `WorkspaceLoading` |
-| `apps/whiteboard/src/components/board-loading.tsx` | 26 | Board-route Suspense fallback; listens to `board-load:<id>` progress events (no producer since Phase 3) | `BoardLoading` |
+| `apps/whiteboard/src/components/board-loading.tsx` | 26 | Board-route Suspense fallback: a "Loading board…" overlay with no percentage (a board loads as one scene object) | `BoardLoading` |
 | `apps/whiteboard/src/components/sign-in-screen.tsx` | 36 | Full-page sign-in card (Google / continue locally) | `SignInScreen` |
 | `apps/whiteboard/src/components/user-dropdown.tsx` | 50 | Avatar menu: Preferences, Logout | `UserDropdown` |
 | `apps/whiteboard/src/components/access-denied.tsx` | 98 | "You need access" card for boards/projects | `AccessDenied` |
@@ -125,7 +125,7 @@ Other browser-storage keys owned by this area:
 |---|---|---|
 | Pre-paint theme | Inline script applies `data-theme` and `.dark` before React loads, so there is no flash of the wrong theme | `apps/whiteboard/index.html:36-52` |
 | Global loading overlay | One spinner with a message and optional `NN%`; components register phases instead of drawing their own spinner | `apps/whiteboard/src/components/workspace-loading.tsx:7-56` |
-| Board load progress | `BoardLoading` listens for `board-load:<boardId>` CustomEvents (`{completed,total}`), but nothing dispatches them since Phase 3, so only the spinner shows | `apps/whiteboard/src/components/board-loading.tsx` |
+| Board load progress | None: `BoardLoading` shows "Loading board…" without a percentage. The v1 `board-load:<boardId>` progress events and their listener were removed after Phase 3 | `apps/whiteboard/src/components/board-loading.tsx` |
 | Sign-in screen | "Continue with Google" (disabled when Firebase is not configured, with a hint) and "Continue without signing in"; shows auth error | `apps/whiteboard/src/components/sign-in-screen.tsx:15-32` |
 | Local-only mode | Sets the localStorage flag and skips the gate | `apps/whiteboard/src/app.tsx:69-72` |
 | Header | Brand logo/home link, nav slot, status slot, avatar menu or **Sign in** button (Google popup) | `apps/whiteboard/src/app.tsx:78-99` |
@@ -401,7 +401,7 @@ Other config notes:
 
 | Event | Producers |
 |---|---|
-| `board-load:<boardId>` | None since Phase 3 (the chunked loader and `history-service.ts` were deleted); `BoardLoading` still listens, so no percentage is shown |
+| `board-load:<boardId>` | Removed: no producer since Phase 3, and `BoardLoading` no longer listens |
 | `vite:preloadError` | Vite runtime |
 
 ## 9. Observed risks

@@ -13,10 +13,10 @@ Sections 1–4 below are the **historical Phase 0d baseline** of the v1 core (`d
 | v2 backend | `tests/v2-backend/run.mjs` | Rules, checkpoint, cleanup, migration, format contract, notes parity, integration, operator script, security findings #11/#13; phase B trigger E2E |
 | v2 client emulators | `tests/v2-client/run-emulator-tests.mjs` | Sync and room against the real rules |
 | Security | `tests/security-fixes/run.mjs`, `tests/run-security-probes.mjs` | C1–C3 suites; probes expecting FIXED for every finding |
-| v2 editor E2E | `tests/v2-wire/run-e2e.mjs` | 19 scenarios, one Vite (5190); legacy data seeded by `legacy-fixture.mjs` |
+| v2 editor E2E | `tests/v2-wire/run-e2e.mjs` | 20 scenarios, one Vite (5190); legacy data seeded by `legacy-fixture.mjs` |
 | Editor smoke | `tests/editor/run-smoke.mjs` | Phase 1 smoke on `phase1.firebase.json` |
 | Older browser suites | `tests/run-regression-tests.mjs` | 27 files, ported to v2 observables where they read v1 internals (`tests/helpers/collab-state.mjs`) |
-| Projects, slides, images | `pnpm test:e2e:projects`, `pnpm test:slides`, `pnpm test:slides:prod`, `tests/run-all-tests.mjs` stages | Local Firebase-free stages were skipped at `d698374` (`known-product-gaps.mjs`) <!-- TODO(orchestrator): client bug-fix batch --> |
+| Projects, slides, images | `pnpm test:e2e:projects`, `pnpm test:slides`, `pnpm test:slides:prod`, `tests/run-all-tests.mjs` stages | Local Firebase-free stages were skipped at `d698374` (`known-product-gaps.mjs`); they run again since `4e903c4`, which deleted the helper |
 
 ### CI jobs now (`.github/workflows/ci.yml`)
 
@@ -32,14 +32,25 @@ The workflow has still not run on GitHub.
 
 | Suite | Result | When |
 | --- | --- | --- |
-| v2-wire E2E | 19/19 | after `d698374` (orchestrator re-run) |
+| v2-wire E2E | 19/19 (19 scenarios then) | after `d698374` (orchestrator re-run) |
 | Unit runner | 9/9 stages | after `d698374` |
 | v2-backend | 42 tests + trigger phase | `eb8c8c1` |
 | security-fixes | 13 + 12 | `eb8c8c1` |
 | `collab-chaos-live` | 3/3 | after `ca0c937` (2 of 4 runs failed before) |
 | Security probes | not run since `cbee537` changed them to expect #11/#13 FIXED | — |
 
-The full post-Phase-3 run (all runners above, including the local stages and the probes) is pending the client bug-fix batch; see the resume steps in [PROGRESS.md](PROGRESS.md). <!-- TODO(orchestrator): client bug-fix batch -->
+**Full run after the client bug-fix batch (`4e903c4`):**
+
+| Suite | Result |
+| --- | --- |
+| Unit runner | 8/9 (`collab-load-simulation`, a known Windows flake) |
+| v2-wire E2E | 20/20 |
+| Regression runner | 27/27 |
+| Projects E2E | 37/37 |
+| `run-all-tests` local stages and `images-cloud` stage | pass |
+| Security probes | all verdicts matched (#11 and #13 FIXED) |
+| v2-backend | 47 tests + all phases |
+| security-fixes | 13 + 12 |
 
 ---
 

@@ -64,7 +64,7 @@ Notes:
 - On the first open of a new cloud board there is no head yet: the client flushes the board metadata and calls `migrateBoardToV2`, which writes an empty head (or converts a v1 board's content).
 - Board creation in a project shared with you goes through the `createProjectBoard` callable, and the board is owned by the project owner.
 - "Conflict" appears only if the cloud scene object cannot be read; "Keep Local Version" then re-reads and merges.
-- Local-only boards when the build has no Firebase configuration: <!-- TODO(orchestrator): client bug-fix batch -->
+- Local-only boards also open when the build has no Firebase configuration (device store only). Closing the tab warns only while a device write is still in flight.
 - The first Excalidraw change event after load only absorbs Excalidraw's own normalisation; it does not mark the board dirty.
 - Closing the tab while a save is pending triggers the browser's leave-page prompt; in-app navigation is blocked by the router until the flush finishes or the user chooses "Leave anyway".
 
@@ -107,7 +107,7 @@ flowchart TD
   N --> K[Join rooms/id/sessions; live sync starts<br/>when 2+ sessions are present]
 ```
 
-If the sharing policy changes while the board is open, the role is re-resolved from the board's share view. <!-- TODO(orchestrator): client bug-fix batch -->
+If access changes while the board is open (a role change, a removed invitee, link sharing turned off, project inheritance changed, or the project deleted or restored), the editor re-resolves it within about a quarter of a second, without a reload: a downgrade makes the canvas read-only, lost access shows the access-denied card, and regained access opens the current scene. If the owner's share-policy read times out, the owner still opens their own copy and the editor retries the policy every 15 s (B70).
 
 ## J5. Draw together in real time
 
@@ -132,7 +132,7 @@ sequenceDiagram
 
 Limits and edge cases users can hit:
 
-- **More than 10 sessions.** Session 11 and later (by server join time) get view-only mode with a "Room at editor capacity" banner and no avatar; they become editors when a slot frees. A reconnecting editor can lose its slot. <!-- TODO(orchestrator): client bug-fix batch -->
+- **More than 10 sessions.** Session 11 and later (by server join time) get view-only mode with a "Room at editor capacity" banner and no avatar; they become editors when a slot frees. Only editing sessions count toward the cap, so viewers never push editors out. A reconnecting editor can lose its slot.
 - **Viewers.** They join the session list but never appear in the avatar bar.
 - **Undo.** Native Excalidraw undo; undo history is cleared when the connection drops or the board changes.
 - **Restore by someone else.** Other tabs simply receive the new revision and merge it; only the person restoring sees the blocking modal (J7).
@@ -219,7 +219,7 @@ Settings → MCP Server shows whether the bridge is reachable. Start/Stop only w
 
 - **Import.** Menu → Open file, Ctrl+O, or drop a `.excalidraw`/`.json` file. Imported elements replace the scene as one undoable step; old elements become tombstones so the change syncs correctly.
 - **Export one board.** Stock Excalidraw "Save to…" and "Export image…".
-- **Bulk download.** Project menu or Settings → Download your boards; choose Excalidraw, SVG and/or PNG; downloads numbered ZIP parts of at most 256 MB with a manifest; failed boards can be retried. Each board is the saved head plus this device's unsaved edits. Boards with no saved scene and boards whose cloud image is missing: <!-- TODO(orchestrator): client bug-fix batch -->
+- **Bulk download.** Project menu or Settings → Download your boards; choose Excalidraw, SVG and/or PNG; downloads numbered ZIP parts of at most 256 MB with a manifest; failed boards can be retried. Each board is the saved head plus this device's unsaved edits. A board never opened under v2 is migrated first (an empty board exports as an empty scene); offline, such a board fails with a clear message. A board whose cloud image cannot be loaded fails with "N image(s) could not be loaded from the cloud. Try the export again later." and can be retried.
 
 ## J12. Manage projects
 

@@ -218,7 +218,7 @@ The MCP bridge (C1) is a local package and is not deployed. An updated bridge wo
 - `rooms/{id}/sessions/{s}/joinedAt` must equal the server `now` on create, or stay unchanged on update.
 - A session may carry an optional boolean `canEdit`, accepted as `true` only from callers with edit access.
 
-The client-side ranking that uses `canEdit`: <!-- TODO(orchestrator): client bug-fix batch -->
+Client side (`4e903c4`): session records carry `canEdit: role !== 'viewer'`; `isSpectatorSession` ranks only `canEdit === true` sessions (a missing value counts as a viewer, so old clients count as viewers, and a viewer session is never itself the spectator); `LiveRoomController.roleChanged()` re-publishes the record when the role flips.
 
 **Tests.** `tests/v2-backend/security-findings.test.mjs` (#13 suite), `tests/v2-backend/rules.test.mjs`, `tests/security-audit-repro.mjs`, `tests/security-e2e.mjs` finding 13.
 

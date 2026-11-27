@@ -319,9 +319,9 @@ The tables above are the plan written in Phase 0a. This is where each acceptance
 | Planned test | Status | Now covered by |
 |---|---|---|
 | `delete-all-reload-flash`, `collab-undo-resurrect`, `collab-undo-further-ops`, `solo-delete-collab-undo`, `incognito-undo-beforeunload`, `inactive-tab-presence-cursor`, `board-auto-zoom-center`, `solo-no-collab-banner`, `unauthenticated-owner-hidden`, `create-board-modal-dropdown-scroll`, `network-lifecycle`, `repro-user-str`, `undo-session-lifecycle`, `collab-chaos-live`, `e2e-collab-suite` | Kept, ported to v2 observables (`tests/helpers/collab-state.mjs`) | Regression |
-| `board-behavior-contract` | Kept, ported; B72 part: <!-- TODO(orchestrator): client bug-fix batch --> | Regression |
-| `deleted-project-sync` (B73) | Kept, ported <!-- TODO(orchestrator): client bug-fix batch --> | `images-cloud` stage |
-| `export-retry` (B80) | Kept, ported <!-- TODO(orchestrator): client bug-fix batch --> | Regression |
+| `board-behavior-contract` | Kept, ported; the B72 part runs without skips or reloads since `4e903c4` | Regression |
+| `deleted-project-sync` (B73) | Kept, ported; no reload needed since `4e903c4` (the editor goes read-only and back live) | `images-cloud` stage |
+| `export-retry` (B80) | Kept, ported; asserts that a board with a missing cloud image fails and succeeds on retry (`4e903c4`) | Regression; also `tests/v2-wire/boundary.test.ts` |
 | `remote-scene-autosave.test.ts` | Deleted (`69bfa2c`) | `tests/v2-wire/scene-adapter.test.ts`, `tests/v2-client/v2-board-session.test.ts` (B34, B35, B41, B59) |
 | `collab-edge-cases.test.ts` | Deleted (`69bfa2c`) | `tests/v2-client/merge.test.ts` (B33, B42, B53, B54), `emulator-room.test.mjs`, `v2-board-session.test.ts` (presence, B46/B47) |
 | `import-scene.test.ts` | Deleted | `merge.test.ts` (`replaceSceneTransform`, B05); import step of `tests/editor/browser-smoke.mjs` |
@@ -330,11 +330,11 @@ The tables above are the plan written in Phase 0a. This is where each acceptance
 | `chunked-scenes` | Deleted (`69bfa2c`) | `cloud-scene-store.test.ts` (B06, B07, B09, B10, B16, B17), `v2-board-session.test.ts` (B10, B13), `scene-adapter.test.ts` (B11), `emulator-room.test.mjs` and `v2-board-session.test.ts` (B21) |
 | `board-history-ui`, `-timeline-ui`, `-cloud-ui`, `-sync-status-ui` | Deleted (`d698374`) | `v2-board-session.test.ts`, `emulator-sync.test.mjs` (B26, B28), `boundary.test.ts`, v2-wire E2E `history` |
 | `board-history-image-ui` | Deleted | `tests/v2-backend/cleanup.test.mjs` (B30), v2-wire E2E `image` |
-| `image-persistence`, `image-formats`, `image-access-policy` | Kept, ported to direct Storage reads | Local stages and `images-cloud`; `image-access-policy` in `test:unit`; byte handling also in `cloud-scene-store.test.ts`, `emulator-sync.test.mjs` (B82, B83, B85). Local stages: <!-- TODO(orchestrator): client bug-fix batch --> |
+| `image-persistence`, `image-formats`, `image-access-policy` | Kept, ported to direct Storage reads | Local stages and `images-cloud`; `image-access-policy` in `test:unit`; byte handling also in `cloud-scene-store.test.ts`, `emulator-sync.test.mjs` (B82, B83, B85). The local stages run again since `4e903c4` |
 | `scene-rtdb-cleanup` | Deleted (`eb8c8c1`) | `v2-backend/cleanup.test.mjs`, `emulator-room.test.mjs` (B22 cold-cache `null`) |
-| `board-loading.test.ts` (B70) | Deleted (`69bfa2c`) | `slides-shared.test.mjs` <!-- TODO(orchestrator): client bug-fix batch --> |
+| `board-loading.test.ts` (B70) | Deleted (`69bfa2c`) | `slides-shared.test.mjs` (owner copy opens while the policy read fails; viewers stay refused), unskipped in `4e903c4` |
 | `projects.e2e`, `sharing-flow-audit` | Kept, ported | `test:e2e:projects`, regression (B77–B79, B81; B72 in `projects.e2e`) |
-| `slides-shared`, `slides-production`, `slides.e2e`, `slides-model`, `presentation-access`, `slide-notes-access` | Kept | Regression, `test:slides`, `test:slides:prod`, `images-cloud` stage. `slides.e2e`/`slides-production` local runs: <!-- TODO(orchestrator): client bug-fix batch --> |
+| `slides-shared`, `slides-production`, `slides.e2e`, `slides-model`, `presentation-access`, `slide-notes-access` | Kept | Regression, `test:slides`, `test:slides:prod`, `images-cloud` stage. `slides.e2e` and `slides-production` run Firebase-free again since `4e903c4` |
 | `mcp-slides-e2e`, `mcp-live-e2e`, `mcp-tools-suite` | Kept | Regression, `test:unit`. No B94 assertion was added |
 | `fonts`, `metadata-assets` | Kept | `fonts.test.mjs` is not in any runner; `test:e2e:metadata` |
 | Rules: same-ID ownership race (B20) | New | `tests/v2-backend/rules.test.mjs`, `emulator-sync.test.mjs`, v2-wire E2E `create` |
@@ -345,7 +345,7 @@ The tables above are the plan written in Phase 0a. This is where each acceptance
 
 **Re-check items, as implemented.** B30: the daily sweep keeps every file referenced by a retained version (`cleanup.test.mjs`). B54: oversized elements are skipped live and reach peers through the next head (`merge.test.ts`). B56: a solo tab watches only `rooms/{id}/sessions` (`emulator-room.test.mjs`, `v2-board-session.test.ts`, `solo-no-collab-banner`). B59: the author saves; a peer saves unpersisted room versions after 5 s plus jitter (`v2-board-session.test.ts`, `emulator-sync.test.mjs`).
 
-**Items with work in progress** (client bug-fix batch): B69 and contract item 47 (local-only boards without Firebase), B70, B72, B73, B80. <!-- TODO(orchestrator): client bug-fix batch -->
+**Fixed after Phase 3** (`4e903c4`): B69 and contract item 47 (local-only boards open without Firebase), B70 (owner copy when the policy read fails), B72 and B73 (live access changes, project deleted or restored, without reload), B80 (export fails retryably on a missing cloud image). Unit coverage: `tests/v2-client/v2-board-session.test.ts` (room `canEdit` follows the role), `tests/v2-client/parity.test.ts`, `tests/v2-wire/boundary.test.ts`; E2E: v2-wire `exportlegacy`.
 
 ## Open questions raised by this ledger
 

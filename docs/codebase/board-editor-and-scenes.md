@@ -79,7 +79,7 @@ flowchart TD
 | Session | `useBoardSession(boardId, {...})` with role, identity, owner/project binding, `collaboration` (shared cloud boards only), `onRemote`, `onUndoReset`, `legacyLocalScene`, `maxLiveEditors` |
 | Loaded → `initialData` | The first load sets `initialData` and bumps `canvasEpoch`; a re-created session on the same board merges into the mounted canvas instead |
 | Room | Room mode, peers, spectator flag, collaboration banner, Excalidraw `collaborators` (cursors) |
-| Live role | Listens to `boardShareViews/{id}` and re-resolves access on change; polls every 4 s while denied <!-- TODO(orchestrator): client bug-fix batch --> |
+| Live access | Re-resolves access, debounced 250 ms, whenever `boardShareViews/{id}`, the caller's `members/{email}` record, the inherited `projectShareViews/{pid}` and its member record change, when a listener is denied, or on a `workspace-changed` event that flips the project-deleted state (B72, B73). An unchanged result is a no-op; lost access unmounts the canvas; a restored project re-creates the session (`epoch` option of `useBoardSession`). Polls every 4 s while denied and every 15 s while the share policy is unavailable (B70) |
 | Present role | `sharingService.subscribeToSharedBoard` feeds `PresentationView` |
 | DEV diagnostics | `window.__boardCoreV2` and `window.__lazyCollab` (DEV and emulator builds only; tests read them) |
 
@@ -123,7 +123,7 @@ flowchart TD
 4. **Hydrate.** On load and on each adopted head, `hydrateObjectFiles` (`scene-reader-core.ts`) downloads missing bytes; known bytes are reused.
 5. **Sweep.** The daily `cleanupV2Scenes` deletes a file only if it is older than 1 day and referenced by neither the head nor a retained version (B30). A client that saves after a long offline stretch re-checks and re-uploads files the head does not reference.
 
-Export of a board whose cloud image is missing (B80): <!-- TODO(orchestrator): client bug-fix batch -->
+`readHeadScene` reports `missingFileIds` (listed files whose bytes could not be downloaded). Bulk export uses `unavailableImageIds()` and fails that board, retryably, when a visible element needs an image that neither the cloud nor local bytes supply (B80). Thumbnails and the presentation page render without the missing image.
 
 ### 4.5 Deletions
 
@@ -199,7 +199,7 @@ The bridge lives in `features/mcp-bridge` (`use-mcp-bridge.ts`, `operation-dispa
 | After reconnect the head is re-read from the server before edits resume (`reconnecting`, B60) | `recover()` / `refreshFromServer()` |
 | Offline ends the undo session | `undoReset$` |
 
-Local-only (guest) boards without a Firebase configuration: <!-- TODO(orchestrator): client bug-fix batch -->
+Local-only (guest) boards open even when the build has no Firebase configuration: `useBoardSession` falls back to `localKeyValueBackend()` when `defaultBoardCoreServices()` returns null. Their status is "Synced locally"; it is `pending` (and the leave guard warns) only while a device write is in flight.
 
 ### 5.9 Header (`components/board-header.tsx`)
 
@@ -269,7 +269,7 @@ There is no conflict view for valid scenes. Concurrent saves, offline edits and 
 
 ### 6.6 Leaving the page
 
-`use-leave-guard.ts`: `visibilitychange` and `beforeunload` call `edits.flush()` (`session.flush()`). `beforeunload` prompts while `hasUnsavedChanges` holds (pending cloud changes, error or conflict; never for local-only boards, contract 44). In-app navigation awaits the flush, then asks for confirmation if still unsaved.
+`use-leave-guard.ts`: `visibilitychange` and `beforeunload` call `edits.flush()` (`session.flush()`). `beforeunload` prompts while `hasUnsavedChanges` holds (pending cloud changes, error or conflict; for local-only boards only while a device write is still in flight, contract 44). In-app navigation awaits the flush, then asks for confirmation if still unsaved.
 
 ## 7. Invariants the code relies on
 
@@ -304,7 +304,7 @@ The earlier risks R1–R12 described v1 code (`enqueueSceneSave`, `pendingSceneR
 | R1 | `scene-adapter.ts` `applyRemote` | Remote updates wait while a gesture is active, so a very long gesture delays convergence for that tab. This is deliberate: an `updateScene` mid-gesture drops Excalidraw's in-progress element. |
 | R2 | `cloud-scene-store.ts` | Each save uploads the whole compressed scene (ADR 008 trade-off); fine for boards up to tens of MB. |
 | R3 | `features/mcp-bridge` | The bridge connects to `ws://127.0.0.1:8787` unless `VITE_MCP_BRIDGE_URL` is set; see the MCP area doc for bridge authentication. |
-| R4 | `use-board-persistence.ts` live role | Live role changes follow `boardShareViews/{id}` only; a change to an inherited project policy applies on the next open or focus. <!-- TODO(orchestrator): client bug-fix batch --> |
+| R4 | `use-board-persistence.ts` live access | Opening a shared board attaches up to four small Firestore listeners (board and project views and member records), about 2–5 extra reads per open. Each change re-reads the policies once (debounced). |
 | R5 | `library.ts` | Starter libraries are fetched from `libraries.excalidraw.com` on every open until the user changes the library. |
 
 ### Doc and code disagreements

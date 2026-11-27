@@ -136,7 +136,7 @@ None specific to this area; see [backend-functions.md §4.4](backend-functions.m
 | Bulk download: Excalidraw/SVG/PNG, include shared, progress, cancel, ZIP parts ≤ 256 MB, manifest, failures, retry | `download-boards-modal.tsx`, `export-boards.ts` |
 | Share modal: invites, roles Viewer/Editor/Present, general access, link role, "Via project" rows, "Use project access", Copy Link | `share-modal.tsx` |
 | Access denied (project page; board route with sign in, switch account) | `workspace-home.tsx`, `access-denied.tsx`, `board-status-screens.tsx` |
-| Owner opening a board when the share-policy read times out | <!-- TODO(orchestrator): client bug-fix batch --> |
+| Owner opening a board when the share-policy read times out (B70): the owner's local copy opens in cloud mode with `policyUnavailable` (no live room), and the editor retries the policy every 15 s; non-owners are refused | `resolveV2BoardAccess`, `use-board-persistence.ts` |
 
 ## 6. Key flows
 
@@ -204,7 +204,7 @@ sequenceDiagram
   Fn-->>UI: committed policy
 ```
 
-The editor that shared the board calls `markShared`, which re-resolves access and starts the live room. What `saveShareConfig` sends: <!-- TODO(orchestrator): client bug-fix batch -->
+The editor that shared the board calls `markShared`, which re-resolves access and starts the live room. `saveShareConfig` sends the policy only; since `4e903c4` it no longer copies a local scene into the payload (the scene lives in `sceneHeads` + Storage).
 
 ### Recipient opens a shared link
 
@@ -227,7 +227,7 @@ flowchart TD
   SC --> ED[Editor, read-only for viewer]
 ```
 
-Live changes to the recipient's access while the board is open: <!-- TODO(orchestrator): client bug-fix batch -->
+While the board is open, the editor watches `boardShareViews/{id}`, the caller's `members/{email}`, and (when inheriting) `projectShareViews/{pid}` and its member record, plus the `workspace-changed` event. Any change, or a listener closed by the rules, re-resolves access after 250 ms (B72, B73); an unchanged result is a no-op. This costs about 2–5 extra small reads per open of a shared board.
 
 ### Delete a project that has boards
 
@@ -263,7 +263,7 @@ flowchart LR
   R --> F[failures list → Retry failed exports]
 ```
 
-Boards with no head and no local record, and boards whose cloud image is missing (B80): <!-- TODO(orchestrator): client bug-fix batch -->
+A board with no head and no local record is migrated through `ensureV2Head` and re-read; if no head can be made, the workspace's legacy local scene is used, then an empty scene. Offline, such a board fails with a clear message; a permission-denied migration reports revoked access; guest boards never touch the network. A board whose visible elements need an image that neither cloud nor local bytes supply fails, retryably (`unavailableImageIds`, B80).
 
 ## 7. Invariants and denormalisation
 

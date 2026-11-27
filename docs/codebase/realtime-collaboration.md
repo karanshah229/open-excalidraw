@@ -55,7 +55,7 @@ rooms/{boardId}/
 | `elements` read | Readers |
 | `elements/{e}` write | Editors only. Id pattern; a write must win LWW against the stored record; integer version; `data` a string ≤ 262,144 chars. Deletes allowed (version-checked cleanup) |
 
-How the client ranks sessions for the editor cap given the new `canEdit` field: <!-- TODO(orchestrator): client bug-fix batch -->
+The client writes `canEdit: role !== 'viewer'` in its session record and re-publishes it when the role flips (`LiveRoomController.roleChanged()`, called from `setRole`). `isSpectatorSession` ranks only sessions with `canEdit === true`; a missing value counts as a viewer (old clients), and a viewer session is never itself the spectator (`4e903c4`).
 
 ## 4. Protocol
 
@@ -87,7 +87,7 @@ The first `.info/connected = true` is not a reconnect (B61). A later one re-join
 | Presence avatars | Other sessions only (own session filtered by session id; your other tabs show). At most 5 avatars plus a `+N` badge | `collaborator-bar.tsx`, `peers$` |
 | Anonymous names and colours | `Anonymous <City>` and a colour from a hash of the uid; signed-in users use their name | `anonymous-user.ts` |
 | Remote cursors and selection | Throttled to 33 ms; cleared on blur, hidden tab and after 8 s idle (B47); republished on reconnect and when visible (B45); no client-clock pruning (B46) | `live-room.ts` `setCursor`, Excalidraw `collaborators` |
-| Spectator cap | The first 10 sessions by server `joinedAt` (ties by session id) edit; later ones get view mode, the "Viewing mode (Room at editor capacity)" banner, no element writes and no presence. They become editors when a slot frees. DEV/emulator builds read a lower cap from `localStorage["board-core:max-live-editors"]` | `isSpectatorSession`, `spectator$`, `editor-banners.tsx` |
+| Spectator cap | The first 10 editing sessions (`canEdit: true`) by server `joinedAt` (ties by session id) edit; viewer sessions are not ranked; later ones get view mode, the "Viewing mode (Room at editor capacity)" banner, no element writes and no presence. They become editors when a slot frees. DEV/emulator builds read a lower cap from `localStorage["board-core:max-live-editors"]` | `isSpectatorSession`, `spectator$`, `editor-banners.tsx` |
 | Collaboration banner | 700 ms, informational | `use-board-persistence.ts` |
 | Reconnect banner | "Refreshing board…" while the server head is re-read; read-only | `editor-banners.tsx`, `status.kind === 'reconnecting'` |
 | Hidden tabs | A hidden tab runs no animation frames, so the remote-apply guard also ends after 100 ms (`ca0c937`); without this a background tab swallowed later edits while showing "Synced" | `scene-adapter.ts` |
@@ -121,7 +121,7 @@ If every tab disappears before the head was saved, newer records stay in `rooms/
 
 ### Board access revoked while collaborating
 
-Rules deny further writes; the session's save is denied and the store goes to `blocked` ("Sync failed", edits kept locally). How the editor reacts live to the access change: <!-- TODO(orchestrator): client bug-fix batch -->
+Rules deny further writes; the session's save is denied and the store goes to `blocked` ("Sync failed", edits kept locally). The editor also re-resolves access live: the share-view listeners (or their permission error) trigger a re-resolution after 250 ms; a downgrade to viewer makes the canvas read-only and re-publishes the room session with `canEdit: false`; lost access unmounts the canvas and shows the access-denied screen.
 
 ## 7. Invariants and defended failure modes
 
@@ -147,7 +147,7 @@ The v1 risks R1–R20 (epoch hijack, lobby records without epochs, untyped prese
 | # | Risk | Status |
 |---|---|---|
 | C1 | **Spectator rank after a reconnect.** A rejoin writes a new server `joinedAt`, so a reconnecting editor can lose its slot to a spectator (v1 kept the tab's original join time). | Open |
-| C2 | **Viewer sessions count toward the editor cap.** Before `cbee537` a link viewer could also back-date `joinedAt`; that rule is fixed. Ranking by `canEdit` on the client: <!-- TODO(orchestrator): client bug-fix batch --> | Partly fixed |
+| C2 | **Viewer sessions counted toward the editor cap**, and a link viewer could back-date `joinedAt`. The rules fix is `cbee537`; the client ranks only `canEdit === true` sessions since `4e903c4` | Fixed |
 | C3 | **onDisconnect arming residual.** Removing a missing record is allowed, so a reader could arm removal of a session id that does not exist yet; if a victim later writes under that exact id, the victim's entry disappears until its next write. Session ids are random per instance. | Accepted |
 | C4 | **Private boards have no room.** Two tabs of the owner on a private board sync only through the head listener (no live cursors). | By design |
 | C5 | **Record and payload versions are not tied by the rules.** An editor could write a record whose `version` differs from the version inside `data`. Editors are trusted with content. | Accepted |

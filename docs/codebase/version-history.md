@@ -162,7 +162,7 @@ The v1 risks (stuck restore locks, outbox growth, branch divergence, per-chunk r
 
 | # | Risk |
 |---|---|
-| H1 | **Dialog copy is out of date.** It says every saved version is kept 30 days and that restoring hides later versions. In v2, versions are kept at most one per 5 minutes of activity, named versions never expire, and a restore hides nothing: it is a new revision. |
+| H1 | **Dialog copy** said every saved version is kept 30 days and that restoring hides later versions. Fixed after Phase 3: it now says versions are saved as you work and kept 30 days, named versions never expire, and restoring adds a new version and keeps later ones. |
 | H2 | **Versions kept before the notes change have no notes.** Versions created before the trigger stored notes show empty notes in preview. |
 | H3 | **Named checkpoints have no UI.** `BoardHistory.checkpoint` exists and the backend supports it, but no button or MCP tool calls it. |
 | H4 | **A deleted head orphans its objects.** The daily sweep walks `sceneHeads`, so objects of a board whose head document is deleted are never visited. Board deletion is soft today, so this does not happen yet. |
@@ -173,4 +173,4 @@ The v1 risks (stuck restore locks, outbox growth, branch divergence, per-chunk r
 | Doc | Claim | Code |
 |---|---|---|
 | ADR 007 (version history and restore), `docs/plans/board-history-*` | Generations, branches, restore fences, outbox, `boardHistory` callables | Historical; superseded by ADR 008 |
-| `history-dialog.tsx` description text | "Every saved version is kept for 30 days. Restoring hides later versions" | See H1 |
+| `history-dialog.tsx` description text | "Every saved version is kept for 30 days. Restoring hides later versions" (old text) | Fixed after Phase 3; see H1 |
