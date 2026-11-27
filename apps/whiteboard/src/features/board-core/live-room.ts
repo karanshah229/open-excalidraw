@@ -171,8 +171,13 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
   }
 
   /** One-time read of room records (no listener) so live edits newer than the head survive (B21). */
-  async recoverRecords(): Promise<E[]> {
-    const records = await this.transport.readElementsOnce()
+  /** Reads the room's element records once (for `recoverRecords`); can start before the load needs them. */
+  readRecords(): Promise<Record<string, RoomElementRecord>> {
+    return this.transport.readElementsOnce()
+  }
+
+  async recoverRecords(read: Promise<Record<string, RoomElementRecord>> = this.readRecords()): Promise<E[]> {
+    const records = await read
     const elements: E[] = []
     for (const [id, record] of Object.entries(records)) {
       const element = parseElementRecord<E>(id, record)

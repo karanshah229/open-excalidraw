@@ -82,23 +82,39 @@ const policyViewCollection: Record<SharePolicyKind, string> = { board: 'boardSha
  * entry in `invitedEmails` / `collaborators`, so role checks keep working.
  * Throws Firestore `permission-denied` when the caller has no access; returns
  * null when no policy exists.
+ *
+ * `expectOwner`: the caller probably owns the policy (its board is in the caller's own
+ * workspace), so the owner-only document is read together with the view instead of after it.
+ * The answer is the same; a denied early read is ignored unless the view is missing.
+ * `onView`: called with the view (null when missing) as soon as it arrives, before an owner's
+ * full read, so the caller can start reads that depend on it (the parent project's policy).
  */
-export async function readSharePolicy(kind: SharePolicyKind, id: string): Promise<Record<string, any> | null> {
+export async function readSharePolicy(
+  kind: SharePolicyKind,
+  id: string,
+  options: { expectOwner?: boolean; onView?: (view: Record<string, any> | null) => void } = {},
+): Promise<Record<string, any> | null> {
   const db = getFirestoreDb()
   if (!db) return null
   const user = getFirebaseAuth()?.currentUser
   const email = user?.emailVerified ? user.email?.trim().toLowerCase() : undefined
+  const readFull = () =>
+    getDocWithTimeout<any>(doc(db, policyCollection[kind], id)).then(
+      (snapshot) => ({ snapshot, error: null as unknown }),
+      (error: unknown) => ({ snapshot: null as any, error }),
+    )
+  const early = options.expectOwner ? readFull() : null
   const [view, member] = await Promise.all([
     getDocWithTimeout<any>(doc(db, policyViewCollection[kind], id)),
     email ? getDoc(doc(db, policyViewCollection[kind], id, 'members', email)).catch(() => null) : Promise.resolve(null),
   ])
+  options.onView?.(view.exists() ? (view.data() ?? null) : null)
   if (!view.exists() || (user?.uid && view.data()?.ownerId === user.uid)) {
     // Owners read the full policy. A missing view means it was not backfilled
     // yet; the authoritative document then answers (owner-only once rules hide it).
-    const full = await getDocWithTimeout<any>(doc(db, policyCollection[kind], id)).catch((error) => {
-      if (view.exists()) return null
-      throw error
-    })
+    const read = await (early ?? readFull())
+    if (read.error && !view.exists()) throw read.error
+    const full = read.error ? null : read.snapshot
     if (full?.exists()) return full.data()
     if (!view.exists()) return null
   }

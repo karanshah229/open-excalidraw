@@ -102,6 +102,12 @@ export interface CloudSnapshot<E extends SceneElement> {
   scene: BoardScene<E>
 }
 
+/** A head already read from the server (and optionally its downloaded or known object). */
+export interface InitialCloudHead<E extends SceneElement = SceneElement> {
+  head: SceneHead
+  object?: SceneObject<E>
+}
+
 export interface CloudRemoteHead<E extends SceneElement> extends CloudSnapshot<E> {
   head: SceneHead
 }
@@ -201,9 +207,22 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   // ---- Load / refresh ----
 
-  /** Reads the head from the server and downloads its object. Throws when offline. */
-  async load(): Promise<CloudSnapshot<E>> {
-    await this.refreshFromServer()
+  /**
+   * Reads the head from the server and downloads its object. Throws when offline.
+   *
+   * `initial`: a head the opener has just read from the server (or that the migration call just
+   * wrote), so it is not read again. Its object is still downloaded (B10), unless `object` is
+   * given: the exact content of that head, known without a download (a brand-new board's empty
+   * migration head). The head listener started after the load, and the CAS on save, still catch
+   * any newer head.
+   */
+  async load(initial?: InitialCloudHead<E> | null): Promise<CloudSnapshot<E>> {
+    if (initial?.head) {
+      await this.adoptHead(initial.head, initial.object)
+      this.checkContext()
+    } else {
+      await this.refreshFromServer()
+    }
     return { head: this.head, scene: this.baseScene() }
   }
 
@@ -238,13 +257,15 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       })
   }
 
-  private async adoptHead(candidate: SceneHead): Promise<void> {
+  private async adoptHead(candidate: SceneHead, known?: SceneObject<E>): Promise<void> {
     let head = candidate
     if (this.head && head.revision <= this.head.revision && this.hasBase) return
     let object: SceneObject<E>
     const cached = this.unconfirmed.get(head.objectPath)
     if (cached) {
       object = cached
+    } else if (known) {
+      object = known
     } else {
       const loaded = await readCurrentObject<E>(this.options.backend, this.boardId, head)
       this.checkContext()

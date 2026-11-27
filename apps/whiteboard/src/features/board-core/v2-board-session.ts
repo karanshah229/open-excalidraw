@@ -24,7 +24,12 @@ import type {
   SyncStatus,
 } from './board-session'
 import type { CloudBackend } from './cloud-backend'
-import { CloudSceneStore, type CloudSceneStoreOptions, type CloudState } from './cloud-scene-store'
+import {
+  CloudSceneStore,
+  type CloudSceneStoreOptions,
+  type CloudState,
+  type InitialCloudHead,
+} from './cloud-scene-store'
 import { SceneContentTracker } from './dirty'
 import {
   PEER_PERSIST_FALLBACK_MS,
@@ -85,6 +90,12 @@ export interface V2BoardSessionOptions<E extends SceneElement> {
    * edits, merged LWW on top of the cloud scene and saved through v2, so no work is lost on upgrade.
    */
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
+  /**
+   * A head the opener has just read from the server (board access, lazy migration), so the first
+   * load does not read it again; with `object`, its exact content is known too (a brand-new
+   * board's empty head). Called once, by the first load; later loads read from the server.
+   */
+  initialHead?: () => InitialCloudHead<E> | Promise<InitialCloudHead<E> | null | undefined> | null | undefined
   /** Live editor cap (default MAX_LIVE_EDITORS); later joiners are spectators. */
   maxLiveEditors?: number
   peerFallbackMs?: number
@@ -235,13 +246,17 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- load ----
 
   async load(): Promise<LoadedBoard<E>> {
+    // The abandoned-room read (B21) runs while the scene loads; its result is applied after the
+    // load exactly as before, and ignored when the board turns out read-only.
+    const roomRead = this.liveRoom?.readRecords() ?? null
+    roomRead?.catch(() => {})
     const record = await this.local.read()
     if (this.options.mode === 'local-only') return this.loadLocalOnly(record)
 
     if (record) this.view = record.scene
     let source: LoadedBoard<E>['source'] = record ? 'local' : 'empty'
     try {
-      const snapshot = await this.cloud!.load()
+      const snapshot = await this.cloud!.load(await this.options.initialHead?.())
       const cloudScene = snapshot.scene
       let scene: BoardScene<E> = cloudScene
       let pending = false
@@ -290,7 +305,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.loaded = true
     this.localPending = this.cloud!.hasPending || Boolean(record?.pending)
     this.startWatchers()
-    await this.recoverRoomRecords()
+    await this.recoverRoomRecords(roomRead)
     this.refreshStatus()
     return {
       boardId: this.boardId,
@@ -348,10 +363,10 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   }
 
   /** B21: live edits newer than the head left by an abandoned room are merged and saved. */
-  private async recoverRoomRecords(): Promise<void> {
+  private async recoverRoomRecords(read: ReturnType<LiveRoomController<E>['readRecords']> | null): Promise<void> {
     if (!this.liveRoom || this.readOnly) return
     try {
-      const records = await this.liveRoom.recoverRecords()
+      const records = await this.liveRoom.recoverRecords(read ?? undefined)
       const newer = records.filter((element) =>
         winsOver(
           element,

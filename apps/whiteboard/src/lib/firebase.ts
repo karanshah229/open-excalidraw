@@ -2,13 +2,14 @@ import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check'
 import { getAuth, GoogleAuthProvider, connectAuthEmulator, type Auth } from 'firebase/auth'
 import {
+  getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
   connectFirestoreEmulator,
   type Firestore,
 } from 'firebase/firestore'
-import { getDatabase, connectDatabaseEmulator, type Database } from 'firebase/database'
+import { getDatabase, connectDatabaseEmulator, ref as databaseRef, type Database } from 'firebase/database'
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage'
 
 const env =
@@ -132,9 +133,15 @@ export function getFirebaseAuth() {
 export function getFirestoreDb() {
   const currentApp = getFirebaseApp()
   if (!currentApp) return undefined
-  firestore ??= initializeFirestore(currentApp, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-  })
+  try {
+    firestore ??= initializeFirestore(currentApp, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    })
+  } catch {
+    // A second copy of this module (a Vite HMR update in development) finds the app's Firestore
+    // already initialized: use that instance.
+    firestore = getFirestore(currentApp)
+  }
   if (env.VITE_USE_FIREBASE_EMULATOR === 'true') {
     setupEmulators(currentApp)
   }
@@ -149,6 +156,15 @@ export function getFirebaseRtdb() {
     setupEmulators(currentApp)
   }
   return rtdb
+}
+
+/**
+ * Opens the Realtime Database connection now without reading anything (the SDK connects when the
+ * database is first used), so a board's live room does not wait for the WebSocket setup later.
+ */
+export function preconnectFirebaseRtdb(): void {
+  const db = getFirebaseRtdb()
+  if (db) databaseRef(db)
 }
 
 export function getFirebaseStorage() {

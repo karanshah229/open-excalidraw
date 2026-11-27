@@ -148,7 +148,9 @@ export function WorkspaceHome() {
     }
 
     const newBoard = await workspaceApi.createBoard(targetProjectId, boardName)
-    await queryClient.invalidateQueries({ queryKey: workspaceQueryKey })
+    // Refresh the list in the background: the editor opens now, and the home page refetches on
+    // mount anyway (`refetchOnMount: 'always'`).
+    void queryClient.invalidateQueries({ queryKey: workspaceQueryKey })
     navigate({ to: '/boards/$boardId', params: { boardId: newBoard.id } })
   }
 

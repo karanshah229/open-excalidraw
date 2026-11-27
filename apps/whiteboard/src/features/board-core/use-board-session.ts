@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { BoardRole, BoardScene, BoardSession, LoadedBoard, RemoteSceneUpdate, SyncStatus } from './board-session'
+import type { InitialCloudHead } from './cloud-scene-store'
 import type { SceneElement } from './format'
 import type { RoomIdentity } from './live-room'
 import { defaultBoardCoreServices, localKeyValueBackend, type BoardCoreServices } from './services'
@@ -29,6 +30,8 @@ export interface UseBoardSessionOptions<E extends SceneElement> {
   /** Clear Excalidraw undo history (disconnect/offline; B62). */
   onUndoReset?: () => void
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
+  /** One-shot head (and known object) for the first load; see `V2BoardSessionOptions.initialHead`. */
+  initialHead?: () => InitialCloudHead<E> | Promise<InitialCloudHead<E> | null | undefined> | null | undefined
   /** Live editor cap (tests); defaults to MAX_LIVE_EDITORS. */
   maxLiveEditors?: number
   /** Changing it recreates the session (re-reads the head and this device's pending record). */
@@ -94,6 +97,7 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
       room: mode === 'cloud' && collaboration && services ? services.createRoom(boardId) : null,
       getRenderedElements: () => latest.current.getRenderedElements?.() ?? [],
       legacyLocalScene: current.legacyLocalScene,
+      initialHead: current.initialHead,
       maxLiveEditors: current.maxLiveEditors,
     })
     let cancelled = false

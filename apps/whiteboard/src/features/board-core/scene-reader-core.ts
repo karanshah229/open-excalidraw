@@ -6,8 +6,9 @@
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend } from './cloud-backend'
-import { CloudSceneStore, readCurrentObject } from './cloud-scene-store'
+import { CloudSceneStore, readCurrentObject, type InitialCloudHead } from './cloud-scene-store'
 import {
+  SCENE_FORMAT_VERSION,
   decodeSceneObject,
   fileObjectPath,
   type SaveReason,
@@ -101,7 +102,14 @@ export async function commitWholeScene<E extends SceneElement = SceneElement>(
   backend: CloudBackend,
   boardId: string,
   scene: BoardScene<E>,
-  options: { ownerId: string | null; projectId: string | null; reason?: SaveReason; timeoutMs?: number },
+  options: {
+    ownerId: string | null
+    projectId: string | null
+    reason?: SaveReason
+    timeoutMs?: number
+    /** The current head (and its object, if known), e.g. as the migration call just wrote it. */
+    initial?: InitialCloudHead<E> | null
+  },
 ): Promise<SceneHead | null> {
   const store = new CloudSceneStore<E>({
     boardId,
@@ -113,7 +121,7 @@ export async function commitWholeScene<E extends SceneElement = SceneElement>(
   let timer: ReturnType<typeof setTimeout> | undefined
   let unsubscribe = () => {}
   try {
-    await store.load()
+    await store.load(options.initial)
     const saved = store.enqueue(scene, { reason: options.reason ?? 'edit', immediate: true })
     const failure = new Promise<never>((_, reject) => {
       const check = () => {
@@ -141,5 +149,77 @@ export async function commitWholeScene<E extends SceneElement = SceneElement>(
     if (timer) clearTimeout(timer)
     unsubscribe()
     store.dispose()
+  }
+}
+
+/** The `migrateBoardToV2` reply (functions/src/v2/migrate.ts `MigrationResult`), as far as the client uses it. */
+export interface MigrationReply {
+  migrated?: boolean
+  source?: 'chunked' | 'embedded' | 'none'
+  head?: {
+    ownerId?: unknown
+    projectId?: unknown
+    revision?: unknown
+    objectPath?: unknown
+    sha256?: unknown
+    sizeBytes?: unknown
+    elementCount?: unknown
+    updatedAtMs?: unknown
+  }
+}
+
+/**
+ * The head a migration produced, for a first load without a re-read; with an empty object when the
+ * server wrote an empty scene (a board without legacy content), so nothing is downloaded either.
+ */
+export function initialFromMigration<E extends SceneElement = SceneElement>(
+  head: SceneHead | null | undefined,
+  empty: boolean | undefined,
+): InitialCloudHead<E> | null {
+  if (!head) return null
+  if (!empty) return { head }
+  return { head, object: { formatVersion: SCENE_FORMAT_VERSION, elements: [], appState: {}, files: {}, fileIds: [] } }
+}
+
+/**
+ * The head this caller's migration call wrote, rebuilt from the reply (no re-read). Only a head
+ * the call itself created is rebuilt: its reason, author and label are then known. A head another
+ * migration won (`migrated: false`) or a malformed reply is re-read from the server instead.
+ */
+export function migratedHeadFromReply(
+  reply: MigrationReply | null | undefined,
+  uid: string | null,
+): { head: SceneHead; empty: boolean } | null {
+  const head = reply?.head
+  if (!reply?.migrated || !head || !uid) return null
+  const { ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAtMs } = head
+  if (
+    typeof ownerId !== 'string' ||
+    !(projectId === null || typeof projectId === 'string') ||
+    !Number.isInteger(revision) ||
+    typeof objectPath !== 'string' ||
+    typeof sha256 !== 'string' ||
+    typeof sizeBytes !== 'number' ||
+    !Number.isInteger(elementCount) ||
+    typeof updatedAtMs !== 'number'
+  )
+    return null
+  return {
+    head: {
+      formatVersion: SCENE_FORMAT_VERSION,
+      ownerId,
+      projectId,
+      revision: revision as number,
+      objectPath,
+      sha256,
+      sizeBytes,
+      elementCount: elementCount as number,
+      updatedAt: updatedAtMs,
+      updatedBy: uid,
+      reason: 'migrate',
+      label: null,
+    },
+    // No legacy scene at all: the server wrote an empty scene object (no elements, appState or files).
+    empty: reply.source === 'none' && elementCount === 0,
   }
 }

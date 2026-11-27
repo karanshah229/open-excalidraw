@@ -47,7 +47,13 @@ import type { EditorStatus } from '../editor-status'
 import type { BoardMeta, EditorInitialData } from '../editor-types'
 import { prepareInitialElements } from '../initial-elements'
 import { loadLibraryItems } from '../library'
-import { prepareV2Scene, resolveV2BoardAccess, type V2Access } from './v2/board-access'
+import {
+  openV2Board,
+  prepareV2Scene,
+  resolveV2BoardAccess,
+  type PreparedV2Scene,
+  type V2Access,
+} from './v2/board-access'
 import { createV2SceneAdapter, type V2SceneAdapter, type V2SceneDeps } from './v2/scene-adapter'
 import { createV2HistorySource } from './v2/history-source'
 import { editorStatusFromSync, hasUnsavedV2Changes, syncErrorText } from './v2/status-map'
@@ -186,6 +192,8 @@ const ACCESS_DEBOUNCE_MS = 250
 const DENIED_POLL_MS = 4000
 const POLICY_RETRY_MS = 15_000
 const SOLO_BEFORE_BANNER_MS = 1000
+/** A head read while opening is handed to the session's first load only while it is this fresh. */
+const INITIAL_HEAD_MAX_AGE_MS = 10_000
 
 /** Tests only (DEV / emulator builds): a lower live editor cap, so the spectator view is reachable. */
 function liveEditorCapOverride(): number | undefined {
@@ -240,6 +248,11 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
   const [isTransitioningCollab, setIsTransitioningCollab] = useState(false)
   const [presentationConfig, setPresentationConfig] = useState<BoardShareConfig | undefined>()
   const initialDataBoardRef = useRef<string | null>(null)
+  /**
+   * The head read (or written by the migration) while opening, handed once to the session's first
+   * load so it is not read again. The head listener and the CAS still catch anything newer.
+   */
+  const initialHeadRef = useRef<{ boardId: string; at: number; initial: PreparedV2Scene['initial'] } | null>(null)
 
   // ---- open: access, metadata, lazy migration ----
   useEffect(() => {
@@ -263,11 +276,16 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
     }
     void (async () => {
       try {
-        let access = await resolveV2BoardAccess(boardId, authUser)
+        // First open: the head is read in parallel with the access reads (refreshes skip it).
+        const opening = refresh
+          ? { access: await resolveV2BoardAccess(boardId, authUser), prefetch: undefined }
+          : await openV2Board(boardId, authUser)
+        let access = opening.access
         if (!active) return
         if (access.kind === 'allowed' && !refresh) {
-          const migrated = await prepareV2Scene(boardId, access)
+          const { migrated, initial } = await prepareV2Scene(boardId, access, opening.prefetch)
           if (!active) return
+          initialHeadRef.current = { boardId, at: Date.now(), initial }
           // The first-open migration also creates a new board's share policy (migrateBoardToV2).
           // Pick it up now, so the session starts with the live room instead of being rebuilt when
           // the policy listener fires a moment later (which reloaded the editor right after open).
@@ -357,6 +375,11 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
         sessionRole !== 'viewer'
         ? () => readV1CloudDraft(boardId, getFirebaseAuth()?.currentUser?.uid ?? null)
         : undefined,
+    initialHead: () => {
+      const known = initialHeadRef.current
+      initialHeadRef.current = null
+      return known?.boardId === boardId && Date.now() - known.at < INITIAL_HEAD_MAX_AGE_MS ? known.initial : null
+    },
     maxLiveEditors: liveEditorCapOverride(),
     epoch: sessionEpoch,
   })

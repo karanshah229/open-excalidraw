@@ -6,7 +6,8 @@
  */
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import type { BoardScene as CoreScene } from '../board-core/board-session'
-import { commitV2Scene, loadV2Scene } from './scene-reader-v2'
+import { commitV2Scene, ensureV2Head, loadV2Scene } from './scene-reader-v2'
+import { initialFromMigration } from '../board-core/scene-reader-core'
 
 export interface ReadScene {
   scene: BoardScene
@@ -36,12 +37,20 @@ export const sceneReader = {
    * Seeds the first head of a board that was just created in the caller's
    * workspace (Make a copy). The board metadata must already be in the cloud;
    * callers flush the workspace first.
+   *
+   * The board's first open runs first (`migrateBoardToV2`): it writes the empty head bound to the
+   * real owner and project (B20), publishes the board's policy and its `storageAccess` record
+   * before it answers. Uploading before that raced the asynchronous policy trigger, and Storage
+   * refused the upload. The copy is then committed as a normal CAS update on that head.
    */
   async seedNewBoard(
     boardId: string,
     scene: BoardScene,
     binding: { ownerId: string; projectId: string },
   ): Promise<void> {
+    // The board was created a moment ago, so it has no head to read first.
+    const outcome = await ensureV2Head(boardId, binding.projectId, { knownMissing: true })
+    if (outcome.status === 'skipped') throw new Error(`The new board could not be prepared (${outcome.reason}).`)
     await commitV2Scene(
       boardId,
       {
@@ -50,6 +59,7 @@ export const sceneReader = {
         files: (scene.files ?? {}) as never,
       },
       binding,
+      initialFromMigration(outcome.head, outcome.status === 'migrated' && outcome.empty),
     )
   },
 }

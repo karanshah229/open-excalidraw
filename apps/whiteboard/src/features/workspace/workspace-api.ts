@@ -33,6 +33,13 @@ const dirtyProjectIds = new Set<string>()
 const projectListeners = new Map<string, () => void>()
 let projectsListener: (() => void) | undefined
 const deletedProjectIds = new Set<string>()
+/**
+ * Projects the server has just confirmed to exist and not be deleted: the latest server snapshot
+ * of `users/{uid}/projects`, plus project and board transactions that read the project. A board
+ * of such a project needs no separate project transaction before its metadata is written; the
+ * board transaction re-checks the project anyway (deleted or missing -> blocked, as before).
+ */
+let liveCloudProjectIds = new Set<string>()
 let projectUpdates = Promise.resolve()
 const PROJECT_DELETED_MESSAGE =
   'This project was deleted. Local changes are retained. Restore the project to resume cloud sync.'
@@ -156,6 +163,9 @@ async function performWorkspaceSync(userId: string) {
   const projectIds = new Set([...dirtyProjectIds, ...unsyncedBoards.map((board) => board.projectId)])
 
   for (const project of projects.filter((item) => projectIds.has(item.id))) {
+    // Only there for an unsynced board, and the server just showed it live: the board
+    // transaction below re-checks it, so a separate read-only transaction adds nothing.
+    if (!dirtyProjectIds.has(project.id) && liveCloudProjectIds.has(project.id)) continue
     try {
       if (activation !== generation || activeUserId !== userId || project.ownerId !== userId) return
       const projectRef = doc(db, 'users', userId, 'projects', project.id)
@@ -164,6 +174,7 @@ async function performWorkspaceSync(userId: string) {
         if (!existing.exists()) transaction.set(projectRef, firestoreValue(project))
         else if (isProjectDeleted(existing.data())) throw new DeletedProjectError(PROJECT_DELETED_MESSAGE)
       })
+      if (activation === generation && activeUserId === userId) liveCloudProjectIds.add(project.id)
       dirtyProjectIds.delete(project.id)
     } catch (error) {
       if (error instanceof DeletedProjectError) await blockProjectSync(project.id)
@@ -188,10 +199,16 @@ async function performWorkspaceSync(userId: string) {
         // The metadata document (with the name) is the only workspace write: the scene lives in
         // sceneHeads, and the rules refuse `scene`/`sceneId` on board metadata.
         await runTransaction(db, async (transaction) => {
-          const parent = await transaction.get(doc(db, 'users', userId, 'projects', current.projectId))
+          // Both reads in one round trip. The rules refuse the board read when the project is
+          // missing or deleted; the project read then decides, as when the reads ran in order.
+          const [parent, remoteOrError] = await Promise.all([
+            transaction.get(doc(db, 'users', userId, 'projects', current.projectId)),
+            transaction.get(ref).catch((error: unknown) => ({ error })),
+          ])
           if (!parent.exists() || isProjectDeleted(parent.data()))
             throw new DeletedProjectError(PROJECT_DELETED_MESSAGE)
-          const remote = await transaction.get(ref)
+          if ('error' in remoteOrError) throw remoteOrError.error
+          const remote = remoteOrError
           if (remote.exists() && remote.data().active === false && current.active) throw new Error('Board was deleted.')
           // A tombstone already present in Firestore is terminal. Updating it
           // again is denied by the rules (updates require resource.active),
@@ -201,6 +218,7 @@ async function performWorkspaceSync(userId: string) {
           transaction.set(ref, firestoreValue(metadata) as Record<string, unknown>, { merge: true })
         })
         if (generation !== activation || activeUserId !== userId) return
+        liveCloudProjectIds.add(current.projectId)
         await workspaceStore.markBoardSynced(current.id, current.revision)
       })
     } catch (error) {
@@ -255,6 +273,11 @@ function subscribeToRemoteWorkspace(userId: string) {
   const db = getFirestoreDb()
   if (!db || projectsListener) return
   projectsListener = onSnapshot(collection(db, 'users', userId, 'projects'), (snapshot) => {
+    // A cached snapshot is no proof that a project exists on the server.
+    if (!snapshot.metadata.fromCache && generation === activation && activeUserId === userId)
+      liveCloudProjectIds = new Set(
+        snapshot.docs.filter((entry) => !isProjectDeleted(entry.data())).map((entry) => entry.id),
+      )
     projectUpdates = projectUpdates
       .catch(console.error)
       .then(async () => {
@@ -572,6 +595,7 @@ export const workspaceApi = {
     syncTimer = undefined
     dirtyProjectIds.clear()
     deletedProjectIds.clear()
+    liveCloudProjectIds = new Set()
     activeUserId = null
     setWorkspaceIdentity(null)
     emitWorkspaceChange()
