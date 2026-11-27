@@ -195,7 +195,7 @@ export default function HistoryDialog({ open, onOpenChange, source, canRestore, 
               <Dialog.Title>Board history</Dialog.Title>
               <Dialog.Close className="history-button history-close" disabled={restoring} aria-label="Close board history"><X size={20} aria-hidden="true" /></Dialog.Close>
             </div>
-            <Dialog.Description className="history-dialog-description">Every saved version is kept for 30 days. Restoring hides later versions and keeps current sharing.</Dialog.Description>
+            <Dialog.Description className="history-dialog-description">Versions are saved as you work and kept for 30 days; named versions never expire. Restoring adds a new version, keeps later ones in history and keeps current sharing.</Dialog.Description>
             {error ? <p role="alert" className="history-error">{error}</p> : null}
             <div className="history-layout">
               <aside className="history-list" aria-label="Saved board versions">

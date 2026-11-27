@@ -39,7 +39,8 @@ export function hasUnsavedV2Changes(
   options: { readOnly: boolean; presentation: boolean; accessDenied: boolean },
 ): boolean {
   if (options.readOnly || options.presentation || options.accessDenied) return false
-  if (status.kind === 'local-only') return false
+  // Local-only boards warn only while a device write is still in flight.
+  if (status.kind === 'local-only') return status.pending
   return status.pending || status.kind === 'error' || status.kind === 'conflict'
 }
 

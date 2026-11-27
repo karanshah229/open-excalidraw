@@ -393,6 +393,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.options.mode === 'local-only') {
       void this.local.maybeCheckpoint(previous, options.reason ?? 'edit')
       this.queueLocalWrite()
+      this.refreshStatus()
     } else {
       this.persistView(options.reason ?? 'edit')
     }
@@ -658,7 +659,10 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       return
     }
     if (!this.cloud) {
-      this.status$.set({ kind: 'local-only', pending: false, revision: null, readOnly })
+      // Pending only while a device write is in flight, so leaving the page right after an edit
+      // warns instead of losing it.
+      const pending = this.localWriteRunning !== null || this.localWriteQueued
+      this.status$.set({ kind: 'local-only', pending, revision: null, readOnly })
       return
     }
     const cloud: CloudState = this.cloud.state$.get()
