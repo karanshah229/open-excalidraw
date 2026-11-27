@@ -23,6 +23,7 @@ import {
 import {
   CURRENT_VERSION_ID,
   createV2HistorySource,
+  toHistoryEntry,
 } from '../../apps/whiteboard/src/features/editor/persistence/v2/history-source'
 import { effectiveShareRole } from '../../apps/whiteboard/src/features/editor/persistence/v2/policy-role'
 import { readV1CloudDraft } from '../../apps/whiteboard/src/features/editor/persistence/v2/legacy-draft'
@@ -398,4 +399,14 @@ test('v1 local drafts: only unsynced shared drafts and owned scenes with unackno
     null,
     'shared drafts are per account',
   )
+})
+
+test('the empty starting version of a new board is "Board created", not an import', () => {
+  const base = { id: '1', revision: 1, createdAt: 0, createdBy: 'u', label: null, reason: 'migrate' as const }
+  const created = toHistoryEntry({ ...base, elementCount: 0 }, false)
+  assert.equal(created.name, 'Board created')
+  assert.equal(created.actorLabel, undefined)
+  const migrated = toHistoryEntry({ ...base, elementCount: 12 }, false)
+  assert.equal(migrated.name, 'Migrated version')
+  assert.equal(migrated.actorLabel, 'Imported from the previous storage')
 })

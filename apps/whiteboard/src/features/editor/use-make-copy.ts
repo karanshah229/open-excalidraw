@@ -35,8 +35,11 @@ export function useMakeCopy({
     setIsCopyingBoard(true)
     try {
       const { projects } = await workspaceApi.listWorkspace()
-      let targetProjectId = projects[0]?.id
-      let targetOwnerId = projects[0]?.ownerId ?? authUser.uid
+      // The copy goes into a project the viewer owns; projects shared with them (often the
+      // source board's own project) do not let a viewer create boards.
+      const own = projects.find((project) => project.ownerId === authUser.uid)
+      let targetProjectId = own?.id
+      let targetOwnerId = own?.ownerId ?? authUser.uid
       if (!targetProjectId) {
         const newProj = await workspaceApi.createProject('General')
         targetProjectId = newProj.id

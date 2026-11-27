@@ -47,7 +47,8 @@ function reasonLabel(version: HistoryVersionSummary): string {
     case 'import':
       return 'Before import'
     case 'migrate':
-      return 'Migrated version'
+      // New boards start from an empty migration head (ensureV2Head); nothing was imported.
+      return version.elementCount === 0 ? 'Board created' : 'Migrated version'
     case 'named':
       return 'Named version'
     default:
@@ -73,7 +74,8 @@ export function toHistoryEntry(version: HistoryVersionSummary, isLocal: boolean)
     current: false,
     restorable: true,
     origin: isLocal ? 'local' : 'cloud',
-    actorLabel: version.reason === 'migrate' ? 'Imported from the previous storage' : undefined,
+    actorLabel:
+      version.reason === 'migrate' && version.elementCount > 0 ? 'Imported from the previous storage' : undefined,
   }
 }
 

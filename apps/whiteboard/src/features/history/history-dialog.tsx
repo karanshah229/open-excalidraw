@@ -30,7 +30,7 @@ function SnapshotPreview({ snapshot }: { snapshot: HistorySnapshot }) {
       <div className="history-preview-canvas" data-testid="history-preview-canvas">
         <Excalidraw
           key={snapshot.entry.id}
-          initialData={{ elements, appState: { ...scene.appState, viewModeEnabled: true }, files: scene.files as any, scrollToContent: true }}
+          initialData={{ elements, appState: { ...scene.appState, selectedElementIds: {}, selectedGroupIds: {}, viewModeEnabled: true }, files: scene.files as any, scrollToContent: true }}
           theme={resolvedTheme}
           viewModeEnabled
           zenModeEnabled
@@ -80,7 +80,8 @@ export default function HistoryDialog({ open, onOpenChange, source, canRestore, 
     }
     const epoch = ++previewEpoch.current
     previewAbort.current?.abort()
-    const cached = previewCache.current.get(entry.id)
+    // "Current version" is the live scene: it changes between opens, so it is never cached.
+    const cached = entry.current ? undefined : previewCache.current.get(entry.id)
     if (cached) {
       setSelectedId(entry.id)
       setSnapshot(cached)
@@ -97,7 +98,7 @@ export default function HistoryDialog({ open, onOpenChange, source, canRestore, 
     try {
       const value = await source.preview(entry.id, abort.signal)
       if (epoch === previewEpoch.current) {
-        previewCache.current.set(entry.id, value)
+        if (!entry.current) previewCache.current.set(entry.id, value)
         setSnapshot(value)
       }
     } catch (reason) {
@@ -115,6 +116,8 @@ export default function HistoryDialog({ open, onOpenChange, source, canRestore, 
     setConfirm(false)
     setError('')
     if (!open) return
+    // Versions are immutable, but a restore or cleanup since the last open can change the list.
+    previewCache.current.clear()
     setEntries([])
     setClosedGroups([])
     setLoading(true)

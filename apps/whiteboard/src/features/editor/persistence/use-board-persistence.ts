@@ -281,9 +281,9 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
         }
         setOpened(next)
         if (access.kind === 'allowed') {
-          setBoardMeta((current) =>
-            refresh && current ? { ...access.meta, boardName: current.boardName } : access.meta,
-          )
+          // A re-check also carries a rename made elsewhere: collaborators read the policy's name,
+          // owners their own copy (board-access.ts), so the fresh name is never older.
+          setBoardMeta(access.meta)
           if (access.role === 'presentation') setPresentationConfig((current) => current ?? access.shareConfig)
         }
       } catch (error) {

@@ -107,7 +107,7 @@ const testFiles = (await readdir(here))
 const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
 let failed = false
 console.log('[v2] phase A: rules, checkpoint, cleanup, migration, notes, format')
-if ((await firebase('firestore,database,storage', nodeTest)) !== 0) failed = true
+if ((await firebase('auth,firestore,database,storage', nodeTest)) !== 0) failed = true
 if (!args.has('--skip-e2e')) {
   console.log('[v2] phase B: deployed trigger on the functions emulator')
   if ((await firebase('firestore,database,storage,functions', `node ${quote(join(here, 'trigger.e2e.mjs'))}`)) !== 0)

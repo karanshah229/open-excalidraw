@@ -1,5 +1,6 @@
 import { policyRole, strongestRole } from './access-role.js';
 export { policyRole } from './access-role.js';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getDatabase } from 'firebase-admin/database';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -371,7 +372,12 @@ export const manageBoardAccess = onCall({ region }, async (request) => {
                     : null;
     if (!patch)
         throw new HttpsError('invalid-argument', 'Unknown board action.');
-    const committed = await mutatePolicy('board', boardId, uid, { ...patch, projectId }, {
+    // Only the owner gets here; refresh the owner name collaborators see (policies created by
+    // publishProjectBoard may carry the "Owner" placeholder). The board name is owned by
+    // publishProjectBoard, which follows the private board document.
+    const tokenName = typeof request.auth?.token.name === 'string' ? request.auth.token.name.slice(0, 120) : '';
+    const names = action !== 'delete' && tokenName ? { ownerName: tokenName } : {};
+    const committed = await mutatePolicy('board', boardId, uid, { ...patch, ...names, projectId }, {
         boardId,
         projectId,
         boardName: board.data().name,
@@ -622,6 +628,15 @@ export const createProjectBoard = onCall({ region }, async (request) => {
     return board;
 });
 // Publishes offline owner-created boards after their private cloud sync succeeds.
+/** The owner's display name for a new policy when no project policy carries one. */
+async function ownerDisplayName(uid) {
+    try {
+        return (await getAuth().getUser(uid)).displayName || null;
+    }
+    catch {
+        return null;
+    }
+}
 export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId}/projects/{projectId}/boards/{boardId}', region: triggerRegion }, async (event) => {
     const { ownerId, projectId, boardId } = event.params;
     const db = getFirestore(), privateRef = db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`);
@@ -632,22 +647,29 @@ export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId
             return false;
         const data = board.data();
         if (existing.exists) {
-            if (existing.data()?.ownerId !== ownerId)
+            const current = existing.data();
+            if (current.ownerId !== ownerId)
                 return false;
-            if (data.active === false && !existing.data()?.deletedAt) {
+            if (data.active === false && !current.deletedAt) {
                 tx.update(policyRef, {
                     deletedAt: timestamp(),
-                    accessRevision: Number(existing.data()?.accessRevision ?? 0) + 1,
+                    accessRevision: Number(current.accessRevision ?? 0) + 1,
                     pending: false,
                     projectId,
                 });
                 return true;
             }
-            if (!existing.data()?.projectId) {
-                tx.update(policyRef, { projectId });
-                return true;
-            }
-            return false;
+            const update = {};
+            if (!current.projectId)
+                update.projectId = projectId;
+            // The owner renames through the private board document; collaborators read the name from
+            // the policy (and its share view), so keep it current. Editors rename via renameBoardV2.
+            if (!current.deletedAt && typeof data.name === 'string' && data.name && current.boardName !== data.name)
+                update.boardName = data.name;
+            if (!Object.keys(update).length)
+                return false;
+            tx.update(policyRef, update);
+            return true;
         }
         if (!privateProject.exists ||
             privateProject.data()?.deletedAt ||
@@ -659,7 +681,7 @@ export const publishProjectBoard = onDocumentWritten({ document: 'users/{ownerId
             projectId,
             ownerId,
             boardName: data.name,
-            ownerName: project.data()?.ownerName ?? 'Owner',
+            ownerName: project.data()?.ownerName ?? (await ownerDisplayName(ownerId)) ?? 'Owner',
             generalAccess: 'restricted',
             generalRole: 'viewer',
             collaborators: {},
