@@ -1,10 +1,16 @@
 // Browser helpers for the v2 wiring E2E (puppeteer-core, emulators, Vite in `--mode v2`).
+//
+// V2_TARGET=dev runs the same scenarios against the real dev project (open-excalidraw-dev-2)
+// through the Vite dev server on localhost:5173: users, sign-in and admin reads then come from
+// tests/v2-dev/e2e-dev-adapter.mjs (Admin SDK), and real Firebase traffic is allowed.
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { chromePath } from '../helpers/platform.mjs'
 
-export const base = process.env.V2_BASE ?? 'http://127.0.0.1:5190'
+export const target = process.env.V2_TARGET === 'dev' ? 'dev' : 'emulator'
+const dev = target === 'dev' ? await import('../v2-dev/e2e-dev-adapter.mjs') : null
+export const base = dev ? dev.base : (process.env.V2_BASE ?? 'http://127.0.0.1:5190')
 export const authPort = process.env.V2_AUTH_PORT ?? '9910'
 export const firestorePort = process.env.V2_FIRESTORE_PORT ?? '9920'
 export const projectId = process.env.V2_PROJECT ?? 'demo-image-persistence'
@@ -13,6 +19,7 @@ const chrome = chromePath()
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export async function signUpUser(prefix) {
+  if (dev) return dev.signUpUser(prefix)
   const email = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.test`
   const password = 'v2-wire-pass-123'
   const response = await fetch(
@@ -47,6 +54,7 @@ export async function newPage(browser, role, pageErrors) {
     if (process.env.V2_E2E_CONSOLE && /board-core|error/i.test(message.text()))
       console.log(`  [${role}] ${message.text()}`)
   })
+  if (dev) return page // dev target: the page talks to real dev Firebase
   await page.setRequestInterception(true)
   page.on('request', (request) => {
     // Never let test traffic reach real Firebase endpoints.
@@ -58,6 +66,11 @@ export async function newPage(browser, role, pageErrors) {
 }
 
 export async function signIn(page, user, url = base) {
+  if (dev) {
+    await dev.signIn(page, user, url)
+    await settleFirestore(page)
+    return
+  }
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.evaluate(async ({ email, password }) => {
     const firebase = await import('/src/lib/firebase.ts')
@@ -182,8 +195,17 @@ export async function readHead(page, boardId) {
   return page.evaluate(async (id) => {
     const { boardCoreServices } = await import('/src/features/scenes/scene-reader-v2.ts')
     const { readHeadScene } = await import('/src/features/board-core/scene-reader-core.ts')
+    const firebase = await import('/src/lib/firebase.ts')
+    const source = await (await fetch('/src/lib/firebase.ts')).text()
+    const url = source.match(/"(\/node_modules\/\.vite\/deps\/firebase_firestore\.js\?v=\w+)"/)[1]
+    const { doc, runTransaction } = await import(url)
+    // Test oracle: a transaction read is strongly consistent. getDocFromServer is answered from the
+    // page's own head listener when one is active, which lags a fresh commit on real Firebase.
+    const db = firebase.getFirestoreDb()
+    const head = await runTransaction(db, async (tx) => (await tx.get(doc(db, 'sceneHeads', id))).data() ?? null)
+    if (!head) return null
     const services = boardCoreServices()
-    const result = await readHeadScene(services.cloud, id)
+    const result = await readHeadScene(services.cloud, id, { head })
     if (!result) return null
     return {
       revision: result.head.revision,
@@ -290,6 +312,7 @@ export async function setOffline(page, offline) {
 
 /** Reads a Firestore document through the emulator REST API with admin rights (test oracle only). */
 export async function adminDoc(path) {
+  if (dev) return dev.adminDoc(path)
   const response = await fetch(
     `http://127.0.0.1:${firestorePort}/v1/projects/${projectId}/databases/(default)/documents/${path}`,
     { headers: { Authorization: 'Bearer owner' } },

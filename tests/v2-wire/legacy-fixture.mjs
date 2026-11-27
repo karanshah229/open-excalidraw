@@ -14,6 +14,8 @@
 //   await seedLegacyBoard({ ownerId, projectId, boardId, elements: [rectangle('a', 100, 100)] })
 //
 // Every writer takes `{ host, project }` to target another emulator (default: the v2-wire block).
+// With V2_TARGET=dev and no explicit host, writes go to the dev project through the Admin SDK
+// (tests/v2-dev/e2e-dev-adapter.mjs; same document shapes, test-user boards only).
 import { createHash } from 'node:crypto'
 
 const defaults = {
@@ -74,7 +76,10 @@ export function firestoreFields(object) {
 }
 
 /** Merges `fields` into the document at `path` (creates it when missing), bypassing the rules. */
-export async function adminPatch(path, fields, { host = defaults.host, project = defaults.project } = {}) {
+export async function adminPatch(path, fields, { host, project = defaults.project } = {}) {
+  if (host === undefined && process.env.V2_TARGET === 'dev')
+    return (await import('../v2-dev/e2e-dev-adapter.mjs')).adminPatch(path, fields)
+  host ??= defaults.host
   const mask = Object.keys(fields)
     .map((field) => `updateMask.fieldPaths=${encodeURIComponent(field)}`)
     .join('&')

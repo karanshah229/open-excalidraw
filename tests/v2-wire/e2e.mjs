@@ -5,6 +5,9 @@
 //   pnpm --filter @agentic-whiteboard/whiteboard exec vite --mode v2 --host 127.0.0.1 --port 5190 --strictPort
 //   node tests/v2-wire/e2e.mjs [--only=create,flash,...]
 //
+// Against real dev Firebase instead (Vite dev server on localhost:5173, Admin SDK via ADC):
+//   V2_TARGET=dev node tests/v2-wire/e2e.mjs [--only=...]   (or: node tests/v2-wire/run-e2e.mjs --dev)
+//
 // Every wait is a condition wait (no fixed sleeps for correctness). Results and screenshots go to
 // .system_generated/v2-wire/e2e/.
 import assert from 'node:assert/strict'
@@ -13,6 +16,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   base,
+  target,
   createBoard,
   drawRectangle,
   headerText,
@@ -42,7 +46,7 @@ import {
 } from './e2e-helpers.mjs'
 import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
-const out = fileURLToPath(new URL('../../.system_generated/v2-wire/e2e/', import.meta.url))
+const out = fileURLToPath(new URL(`../../.system_generated/v2-wire/${target === 'dev' ? 'e2e-dev' : 'e2e'}/`, import.meta.url))
 await mkdir(out, { recursive: true })
 const only =
   process.argv
@@ -1143,7 +1147,7 @@ await scenario('projectboard', 'createProjectBoard writes no legacy head; the bo
 
 await browser.close()
 const relevantErrors = pageErrors.filter((e) => !/ResizeObserver|ws:\/\/127\.0\.0\.1:9999/.test(e.error))
-await writeFile(resolve(out, 'results.json'), JSON.stringify({ base, results, pageErrors: relevantErrors }, null, 2))
+await writeFile(resolve(out, 'results.json'), JSON.stringify({ base, target, results, pageErrors: relevantErrors }, null, 2))
 console.log(
   `\n${results.filter((r) => r.ok).length}/${results.length} scenarios passed; page errors: ${relevantErrors.length}`,
 )

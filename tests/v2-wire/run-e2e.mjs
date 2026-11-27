@@ -5,6 +5,11 @@
 // (e.g. --only=create,live).
 //
 //   node tests/v2-wire/run-e2e.mjs [--only=...] [--keep]   (--keep leaves the stack running)
+//   node tests/v2-wire/run-e2e.mjs --dev [--only=...]       (real dev Firebase, see below)
+//
+// --dev (or V2_TARGET=dev): starts nothing. Runs e2e.mjs with V2_TARGET=dev against the already
+// running Vite dev server (V2_DEV_BASE, default http://localhost:5173) wired to the dev project;
+// the Admin SDK uses the operator's ADC. Fails fast when the dev server is not reachable.
 //
 // Java 21+: V2_JAVA_HOME, else Android Studio's JBR on Windows, else JAVA_HOME / PATH
 // (tests/helpers/platform.mjs emulatorEnv). JAVA_TOOL_OPTIONS unset, private TMP.
@@ -18,7 +23,22 @@ const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..')
 const tmp = resolve(root, '.system_generated/tmp-wire')
 mkdirSync(tmp, { recursive: true })
 const keep = process.argv.includes('--keep')
-const e2eArgs = process.argv.slice(2).filter((arg) => arg !== '--keep')
+const devTarget = process.argv.includes('--dev') || process.env.V2_TARGET === 'dev'
+const e2eArgs = process.argv.slice(2).filter((arg) => arg !== '--keep' && arg !== '--dev')
+
+if (devTarget) {
+  const devBase = process.env.V2_DEV_BASE ?? 'http://localhost:5173'
+  const up = await fetch(devBase).then((response) => response.ok).catch(() => false)
+  if (!up) {
+    console.error(`dev target: no Vite dev server at ${devBase}; start it (it is not started here)`)
+    process.exit(1)
+  }
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./e2e.mjs', import.meta.url)), ...e2eArgs], {
+    env: { ...process.env, V2_TARGET: 'dev' },
+    stdio: 'inherit',
+  })
+  process.exit(await new Promise((done) => child.on('exit', (status) => done(status ?? 1))))
+}
 
 const env = emulatorEnv({ ...process.env, TMP: tmp, TEMP: tmp })
 
