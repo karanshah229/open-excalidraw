@@ -21,7 +21,7 @@
  * Cleanup deletes EVERY `coretest-` user and their data (tests/v2-dev/dev-env.mjs cleanup), so do
  * not run two copies at once.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createWriteStream, mkdirSync, openSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertDevProject, base, cleanupDevTestData, createTestUser, devAdmin, devWebConfig, repoRoot } from './dev-env.mjs'
@@ -119,7 +119,8 @@ async function ensureDevServer() {
 
 function stopDevServer() {
   if (!devServer) return
-  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(devServer.pid), '/t', '/f'], { stdio: 'ignore' })
+  // Synchronous: the runner exits right after, which would abandon an async taskkill.
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(devServer.pid), '/t', '/f'], { stdio: 'ignore' })
   else devServer.kill('SIGTERM')
 }
 

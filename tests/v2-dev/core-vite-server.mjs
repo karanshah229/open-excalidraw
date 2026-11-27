@@ -13,7 +13,7 @@ const server = await createServer({
   configFile: join(appRoot, 'vite.config.ts'),
   mode: 'development',
   cacheDir: join(appRoot, 'node_modules', '.vite-core-stress'),
-  server: { host: '127.0.0.1', port: 9390, strictPort: true, hmr: false, watch: { ignored: ['**/*'] } },
+  server: { host: '127.0.0.1', port: Number(process.env.V2_PRIVATE_VITE_PORT ?? 9390), strictPort: true, hmr: false, watch: { ignored: ['**/*'] } },
 })
 await server.listen()
-console.log('core-vite ready http://127.0.0.1:9390')
+console.log(`core-vite ready http://127.0.0.1:${process.env.V2_PRIVATE_VITE_PORT ?? 9390}`)
