@@ -43,7 +43,14 @@ export const ALWAYS_KEEP_PREVIOUS_REASONS = ['restore', 'import', 'named'] as co
 
 /** Client tuning (not part of the backend contract). */
 export const SAVE_DEBOUNCE_MS = 450
-export const PEER_PERSIST_FALLBACK_MS = 5000
+/**
+ * Peer fallback (ADR §2.3): an editor peer persists live edits the author has not saved. It must
+ * be longer than the author's longest normal save delay, or peers save the author's edits for
+ * them (extra writes and CAS conflicts): the save loop may wait up to SAVE_MAX_INTERVAL_MS (15 s)
+ * between saves on slow or large boards, plus SAVE_MAX_WAIT_MS (3 s). Closing tabs flush on
+ * pagehide and the last collaborator persists on leaving, so this only covers a vanished author.
+ */
+export const PEER_PERSIST_FALLBACK_MS = 18_000
 export const PEER_PERSIST_JITTER_MS = 1500
 export const PRESENCE_THROTTLE_MS = 33
 export const CURSOR_IDLE_MS = 8000

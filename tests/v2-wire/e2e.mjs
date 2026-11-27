@@ -732,6 +732,9 @@ await scenario('spectator', 'beyond the live editor cap a session only watches (
     await drawRectangle(third, 700, 500)
     await waitForLiveCount(owner, 2, 30000)
     await waitForSynced(owner)
+    // The author persists its own edit; the owner's "synced" covers only the owner's edits. The
+    // save loop paces saves (cloud-scene-store.ts), so wait for the author too.
+    await waitForSynced(third, 30000)
     assert.equal((await readHead(owner, capBoard)).live.length, 2)
   } catch (error) {
     for (const page of pages)

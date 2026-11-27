@@ -143,7 +143,8 @@ export function session(
     connectivity: connectivity ?? new ManualConnectivity(true),
     activity: { subscribe: () => () => {} },
     getRenderedElements,
-    cloudOptions: { debounceMs: 30, conflictBaseMs: 20, retryBaseMs: 200, retryMaxMs: 1000 },
+    // Fast save cadence, kept well below the (shortened) peer fallback as in production.
+    cloudOptions: { debounceMs: 30, maxWaitMs: 200, minIntervalMs: 50, conflictBaseMs: 20, retryBaseMs: 200, retryMaxMs: 1000 },
     peerFallbackMs: 400,
     peerJitterMs: 100,
   }
