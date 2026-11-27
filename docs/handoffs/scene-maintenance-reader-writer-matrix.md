@@ -1,5 +1,7 @@
 # Scene maintenance reader/writer matrix
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 This inventory records the current `boardScenes/{boardId}` scene protocol for ADR 007 Phase 0. “Pinned” means a server-created durable `readerPins` record protects the exact immutable revision while its pages/chunks are read. “Fenced” means the operation serializes against the board’s `maintenance/control` admission epoch. Source locations are repository-relative and line numbers refer to this worktree at the time of this audit.
 
 ## Readers

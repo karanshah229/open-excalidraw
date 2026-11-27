@@ -1,5 +1,7 @@
 # Scene maintenance implementation log
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 Objective: implement the accepted design in [ADR 007](../decisions/007-scene-maintenance-and-safe-garbage-collection.md) safely, phase by phase. Base branch: `main` at `4cd058ecf6dff522d5c7ba8aa8698d470e27d20a` (ADR 006 chunked persistence release). Worktree: `.worktrees/scene-maintenance`, branch `codex/scene-maintenance`.
 
 ## Status

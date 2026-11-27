@@ -1,5 +1,7 @@
 # Real-Time Multi-User Collaboration Architecture
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## 1. Executive Summary
 
 This document details the complete end-to-end design, evolution, implementation, testing, and infrastructure constraints of the **Real-Time Multi-User Collaboration** system for Open Excalidraw.

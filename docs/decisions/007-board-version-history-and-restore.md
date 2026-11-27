@@ -1,5 +1,7 @@
 # ADR 007: Automatic board history and coordinated restore
 
+> **Superseded (2026-11-22)** by [ADR 008](008-simple-board-core.md). The code this ADR describes was deleted in Phase 3 of the core rework; only the migration path reads its data.
+
 - Status: Proposed implementation; product behavior agreed with the user. No runtime changes implemented.
 - Date: 2026-10-11
 - Related: [ADR 006](006-chunked-firestore-board-persistence.md), [ADR 003](003-image-access-and-soft-delete.md), [ADR 005](005-live-presentation-sharing.md)

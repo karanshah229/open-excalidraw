@@ -9,6 +9,10 @@ Phase 0c of the core rework. All five critical risks from [the risk register](..
 | C3 | Link and invited editors can rename, re-share or delete a project | Fixed | None |
 | C4 | Any editor can rotate another tab's collaboration epoch | Fixed | None |
 | C5 | Readers can write permanent fake lobby (`activeSessions`) records | Fixed | None (old tabs drop out of the lobby until reloaded) |
+| #11 | Storage download-token URLs keep working after a reader loses access | Fixed in `cbee537` | Deploy two new functions; run a one-off revocation over existing boards (see [#11](#11-storage-token-urls-outlive-revocation)) |
+| #13 | A link viewer can back-date room sessions (`joinedAt`) to take live-editor slots | Fixed in `cbee537` (rules) | Deploy `database.rules.json` |
+
+**After Phase 3 (2026-11-22).** C4 and C5 protected v1 code that no longer exists: `scene-connection-epoch.ts` (epoch minting), the RTDB `activeSessions` lobby and the `pruneStaleLobbySessions` sweep were deleted with the v1 core (`69bfa2c`, `eb8c8c1`). The v2 live room (`rooms/{id}/sessions`, `presence`, `elements`) has its own typed rules; see [realtime-collaboration.md](../codebase/realtime-collaboration.md#3-rtdb-data-tree). The C4/C5 sections below are kept as the record of what was fixed. C1, C2 and C3 still apply unchanged. #11 and #13 were found by the security probes after Phase 3 (`tests/security-e2e.mjs` findings 11 and 13).
 
 ## Deploy order
 
@@ -26,7 +30,9 @@ flowchart LR
 3. **Backfill** (operator runs it against the target project): `node functions/lib/backfill-board-access.js --views-only`. It is idempotent and skips unchanged documents. Without `--views-only` it also runs the older board-registration and RTDB-mirror backfill, then the view sync.
 4. **Rules**: `firestore.rules` (hides `boardShares` / `projectShares` from non-owners) and `database.rules.json` (strict lobby records). Deploy only after the backfill finished; otherwise non-owners lose access to boards whose view does not exist yet.
 
-**Interplay with the v2 rules.** `firestore.rules`, `storage.rules` and `database.rules.json` now also carry the v2 board-core rules and the v2 rollout gate ([v2-backend.md](v2-backend.md#integration)). The v2 Firestore and Storage access helper reuses the C2 `readBoard` / `editBoard`, so it inherits the member-email model. Its RTDB room rules use the same `boardAccess` / `projectAccess` mirror expressions, with no new mirror fields. The C2–C5 rules themselves are unchanged (backend suite 15/15 on the merged files). The v2 additions are inert until a board has a `sceneHeads` document, so step 4 here can ship the merged files. The v2 deploy order starts only after this rollout is finished.
+This order is for the C1–C5 commit (`2a59f2b`). After Phase 3 the functions in step 2 differ: `pruneStaleLobbySessions` and the epoch callable no longer exist, and the final commit adds the token revocation triggers (#11). The overall Phase 3 deploy order is in [phase3-plan.md](phase3-plan.md#deploy-order-for-the-user-nothing-is-deployed-from-this-branch).
+
+**Interplay with the v2 rules.** `firestore.rules`, `storage.rules` and `database.rules.json` carry the v2 board-core rules ([v2-backend.md](v2-backend.md)). The v2 rollout gate described there was removed in Phase 3. The v2 Firestore and Storage access helper reuses the C2 `readBoard` / `editBoard`, so it inherits the member-email model. Its RTDB room rules use the same `boardAccess` / `projectAccess` mirror expressions, with no new mirror fields. The C2–C5 rules themselves are unchanged (backend suite 15/15 on the merged files). The v2 additions are inert until a board has a `sceneHeads` document, so step 4 here can ship the merged files. The v2 deploy order starts only after this rollout is finished.
 
 The MCP bridge (C1) is a local package and is not deployed. An updated bridge works with the old hosted app, and the new hosted app works with an old bridge.
 
@@ -180,6 +186,43 @@ The MCP bridge (C1) is a local package and is not deployed. An updated bridge wo
 - Tabs opened before the hosting deploy do not heartbeat, so they drop out of the lobby after 10 minutes until reloaded.
 - Old clients with a clock more than 5 minutes off are rejected.
 - Viewers still count in the lobby (M9).
+
+## #11: Storage token URLs outlive revocation
+
+**Risk.** Firebase Storage token URLs (`?alt=media&token=…`) bypass the Storage rules. Any reader of a v2 board can obtain a token for its scene objects and images (`getMetadata` returns tokens, an upload response returns one, a metadata read mints one). A reader who was later removed could keep downloading the board's content with that URL.
+
+**Fix (`cbee537`).**
+
+- `functions/src/v2/revoke-download-tokens.ts`, two Firestore triggers (region `FIRESTORE_FUNCTION_REGION`, retry on):
+  - `revokeBoardTokensOnAccessChange` on `boardShares/{boardId}`;
+  - `revokeProjectTokensOnAccessChange` on `projectShares/{projectId}`, which revokes every board whose `boardShares` names the project.
+- `readAccessNarrowed(before, after)` decides whether a write may have removed a reader: policy deleted or soft-deleted, link sharing turned off, an invitee removed, project inheritance turned off, or owner/project changed. Role downgrades keep read access and revoke nothing.
+- When it fires, every object under `boards/{boardId}/` loses its tokens: the `firebaseStorageDownloadTokens` metadata key in production, the emulator's `delete_token` endpoint locally.
+- The client never uses token URLs; it reads with the rule-checked `getBytes`. Readers who still have access can mint a new token through a rule-checked read; revoked readers cannot.
+
+**Tests.** `tests/v2-backend/security-findings.test.mjs` (#11 suite: the narrowing predicate, a reader-minted token stops working after link revocation while owners keep rule-checked reads, and project revocation reaches inheriting boards); `tests/v2-backend/trigger.e2e.mjs` (the deployed trigger in the functions emulator); `tests/security-e2e.mjs` finding 11.
+
+**Deploy notes.**
+
+- Two new functions: `revokeBoardTokensOnAccessChange` and `revokeProjectTokensOnAccessChange` (functions deploy, `FIRESTORE_FUNCTION_REGION` must be set).
+- **Tokens leaked before the deploy stay valid** until the board's next access narrowing, because the triggers react only to policy writes. A one-off operator run of the revocation over every existing board (for example calling `revokeBoardDownloadTokens` for each `boardShares` document through the Admin SDK) is advisable right after the deploy. No script for this exists yet.
+
+**Residual risk.** A revoked reader who saved the bytes keeps them. Between the policy write and the trigger run (seconds) an old token still works.
+
+## #13: forged room `joinedAt`
+
+**Risk.** Live-room sessions are ranked by `joinedAt` for the 10-editor cap (`isSpectatorSession`). A link viewer could write sessions with an early `joinedAt` and push real editors into spectator mode.
+
+**Fix (`cbee537`, `database.rules.json`).**
+
+- `rooms/{id}/sessions/{s}/joinedAt` must equal the server `now` on create, or stay unchanged on update.
+- A session may carry an optional boolean `canEdit`, accepted as `true` only from callers with edit access.
+
+The client-side ranking that uses `canEdit`: <!-- TODO(orchestrator): client bug-fix batch -->
+
+**Tests.** `tests/v2-backend/security-findings.test.mjs` (#13 suite), `tests/v2-backend/rules.test.mjs`, `tests/security-audit-repro.mjs`, `tests/security-e2e.mjs` finding 13.
+
+**Deploy notes.** RTDB rules deploy (`database.rules.json`). Clients that write a client-clock `joinedAt` are refused; the v2 client writes the server timestamp.
 
 ## How to run the tests
 

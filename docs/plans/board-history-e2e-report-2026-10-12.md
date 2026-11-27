@@ -1,5 +1,7 @@
 # Board history E2E actions and evidence — 2026-10-12
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## Outcome and scope
 
 Actual Puppeteer browser actions against the implemented frontend and disposable Firebase emulators verified all eligible versions in the timeline fixture, isolated historical preview, restore branching, offline uploads and collaboration failure recovery. This is a finite fixture result, not proof that all 64 ADR scenarios are complete. The [case-by-case audit](board-history-e2e-coverage-2026-10-12.md) records remaining gaps.

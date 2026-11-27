@@ -1,5 +1,7 @@
 # Divergent offline collaboration E2E
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 The agreed boundaries are real editor actions, browser network traffic, Firebase state and historical previews. Routine regression runs use disposable demo emulators. An explicitly selected live run uses only `open-excalidraw-dev-2`, a local development frontend, a registered owner and isolated guest contexts. Production is rejected. Tests must not invoke the history worker, merge helper, or flush helpers during the scenario; only initial fixture setup may use public workspace/sharing APIs.
 
 ## Scenario and independent expectations

@@ -1,6 +1,6 @@
 # Feature map
 
-Every user-visible feature of OpenExcalidraw, where you reach it in the UI, and where it lives in code. Built from the area docs in this folder, which hold the detail and the file:line references; this page is the index into them. Line numbers are as of commit `fcddd8b`.
+Every user-visible feature of OpenExcalidraw, where you reach it in the UI, and where it lives in code. Built from the area docs in this folder, which hold the detail and the file:line references; this page is the index into them. Updated after the core rework (Phase 3, 2026-11-22); line numbers that remain in the table are from commit `fcddd8b` and may have drifted.
 
 Legend for the **Who** column: **O** owner, **E** editor, **V** viewer, **P** present-role recipient, **A** anonymous link visitor, **L** "continue without signing in" (local-only) user.
 
@@ -22,10 +22,10 @@ mindmap
     Editor
       Excalidraw canvas
       Autosave local then cloud
-      Chunked cloud scenes
+      Cloud scene head + gzip objects
       Images
       Import .excalidraw
-      Conflict handling
+      LWW merge, lazy migration
       Read-only and gated modes
     Sharing
       Invite by email
@@ -33,16 +33,16 @@ mindmap
       Anyone with the link
       Project inheritance
     Collaboration
-      Lazy collab on 2+ sessions
+      Lazy room on 2+ sessions
       Presence avatars, cursors
       LWW element sync
       Spectator cap 10
-      Reconnect barrier
+      Reconnect re-read
     History
-      Local versions and outbox
+      Server checkpoints
       Timeline and preview
-      Restore with editing gate
-      Offline import branches
+      Restore as an LWW edit
+      30-day retention
     Slides
       Slide frames
       Reorder, duplicate
@@ -68,7 +68,7 @@ Detail: [app-shell-and-ui.md](app-shell-and-ui.md).
 | Theme light / dark / auto, pre-paint (no flash) | all | Settings → Preferences | `lib/theme-context.tsx`, `index.html:36-52` |
 | MCP server status, start/stop (dev server only), permission re-check | all | Settings → MCP Server | `features/settings/use-mcp-status.ts`, `vite.config.ts:32-95` |
 | Account details (read-only) and "Download your boards" | all | Settings → Account | `features/settings/settings-page.tsx:311-378` |
-| Global loading overlay and board-load percentage | all | During loads | `components/workspace-loading.tsx`, `components/board-loading.tsx` |
+| Global loading overlay and board-load spinner (the percentage listener in `board-loading.tsx` has no event source since the chunked loader was deleted) | all | During loads | `components/workspace-loading.tsx`, `components/board-loading.tsx` |
 | Access-denied card (switch account, go to workspace, sign in) | all | Board or project without access | `components/access-denied.tsx` |
 | Auto-reload once after a deploy removes old code chunks | all | Invisible | `lib/chunk-recovery.ts` |
 | 20 fonts (10 system, 10 bundled WOFF2), background preload, Retry notice in picker | O/E | Excalidraw font picker | `features/fonts/*` |
@@ -88,7 +88,7 @@ Detail: [workspace-projects-sharing.md](workspace-projects-sharing.md).
 | Empty states with quick-idea chips | all | Empty workspace or project | `workspace-empty-state.tsx` |
 | Create board, optionally creating a project inline | O/L | "New board" | `create-board-modal.tsx`, `workspace-api.ts:818-835` |
 | Create board in someone else's shared project (callable) | E | "New board" in shared project | `functions/src/project-access.ts:495-555` |
-| Rename board inline (max 60 chars) | O/E | Breadcrumb pencil in editor | `board-editor.tsx:882-995` |
+| Rename board inline (max 60 chars) | O/E | Breadcrumb pencil in editor | `use-board-persistence.ts` `renameBoard` (owner: `workspaceApi.renameBoard`; editor: `renameBoardV2`) |
 | Delete board (owner only, soft delete on server) | O | Card menu | `delete-board-modal.tsx`, `project-access.ts:288-315` |
 | Project menu: Share, Rename, Download, Archive, Delete | O (others: Download, Archive) | "⋮" on a project group | `project-actions.tsx` |
 | Archive / unarchive project (personal preference) | all | Project menu | `workspace-api.ts:785-801` |
@@ -104,23 +104,24 @@ Detail: [board-editor-and-scenes.md](board-editor-and-scenes.md).
 
 | Feature | Who | Where in the UI | Main code |
 |---|---|---|---|
-| Excalidraw canvas with image tool, snapping on, AI off, `https:` embeds only | O/E | `/boards/:id` | `routes/board-editor.tsx:3601-3667` |
-| Customised main menu: Open file, Save to, Export image, Search, Help, Reset canvas, background | O/E | Hamburger menu | `board-editor.tsx:3698-3710` |
-| Library with starter libraries (persisted in localStorage) | O/E | Right rail → Library | `board-editor.tsx:119-138,3690-3696` |
+| Excalidraw canvas with image tool, snapping on, AI off, `https:` embeds only | O/E | `/boards/:id` | `features/editor/components/board-canvas.tsx` |
+| Customised main menu: Open file, Save to, Export image, Search, Help, Reset canvas, background | O/E | Hamburger menu | `features/editor/components/board-main-menu.tsx` |
+| Library with starter libraries (persisted in localStorage) | O/E | Right rail → Library | `features/editor/library.ts` |
 | Search on canvas | all | Right rail → Search, Ctrl+F | stock Excalidraw |
-| Auto zoom-to-content on open | all | On load | `board-editor.tsx:474-536` |
-| Autosave: 450 ms debounce → IndexedDB → background cloud sync | O/E | Automatic | `board-editor.tsx:2557-2846`, `features/scenes/scene-service.ts` |
-| Sync status popover (8 states) and board details (filename, version, size) | O/E | (i) button in header | `components/sync-status-dropdown.tsx` |
-| Conflict actions: keep local, save as new board, download draft | O/E | Sync popover in Conflict state | `board-editor.tsx:997-1070` |
-| Image upload, persistence and hydration | O/E | Image tool, paste, drop | `features/assets/scene-assets.ts` |
-| Import `.excalidraw` / `.json` (menu, Ctrl+O, drag-and-drop) as one undoable step | O/E | Menu → Open file | `board-editor.tsx:3056-3130`, `features/scenes/import-scene.ts` |
+| Auto zoom-to-content on open | all | On load | `features/editor/use-canvas-interaction.ts` |
+| Autosave: local IndexedDB at once, cloud save after 450 ms (one gzip object + head CAS) | O/E | Automatic | `persistence/v2/scene-adapter.ts`, `features/board-core/cloud-scene-store.ts` |
+| Lazy migration of a v1 board on first open | all | Automatic | `persistence/v2/board-access.ts` `prepareV2Scene` → `migrateBoardToV2` |
+| Sync status popover and board details (filename, revision, size) | O/E | (i) button in header | `components/sync-status-dropdown.tsx`, `persistence/v2/status-map.ts` |
+| "Keep Local Version" in the Conflict state (only for an unreadable cloud scene): re-read and merge | O/E | Sync popover | `actions.resolveConflict` in `use-board-persistence.ts` |
+| Image upload once to `boards/{id}/files/*`, hydration on load | O/E | Image tool, paste, drop | `cloud-scene-store.ts`, `board-core/scene-reader-core.ts` |
+| Import `.excalidraw` / `.json` (menu, Ctrl+O, drag-and-drop) as one undoable step that wins LWW | O/E | Menu → Open file | `features/editor/use-scene-import.ts`, `board-core/merge.ts` `replaceSceneTransform` |
 | Export image, save to file (stock) | all | Menu | stock Excalidraw |
-| "Make a copy" into own workspace | V | Read-only header | `board-editor.tsx:3177-3207` |
-| Read-only mode with "View only" badge | V | Header | `board-editor.tsx:3441-3458` |
-| Leave-page protection while saves are pending | O/E | Close tab or navigate away | `board-editor.tsx:3132-3219` |
-| Offline editing with queued cloud sync | O/E | Automatic | `board-editor.tsx:2575-2599` |
-| Guest drafts for shared recipients, replayed on reload | E (non-owner) | Automatic | `features/sharing/shared-scene-drafts.ts` |
-| Copy `.excalidraw` filename | O/E | Breadcrumb copy icon | `board-editor.tsx:868-880` |
+| "Make a copy" into own workspace | V | Read-only header | `features/editor/use-make-copy.ts` |
+| Read-only mode with "View only" badge | V | Header | `features/editor/components/board-header.tsx` |
+| Leave-page protection while saves are pending | O/E | Close tab or navigate away | `features/editor/use-leave-guard.ts` |
+| Offline editing; merged by LWW and saved on reconnect | O/E | Automatic | `board-core/v2-board-session.ts`, `local-scene-store.ts` |
+| One-time import of unsynced v1 local edits on the first v2 open | O/E | Automatic | `persistence/v2/legacy-draft.ts` |
+| Copy `.excalidraw` filename | O/E | Header dropdowns | `components/sync-status-dropdown.tsx`, `board-info-dropdown.tsx` |
 
 ## 4. Sharing and permissions
 
@@ -143,14 +144,15 @@ Detail: [realtime-collaboration.md](realtime-collaboration.md).
 
 | Feature | Who | Where in the UI | Main code |
 |---|---|---|---|
-| Lazy collab: turns on when a shared board has ≥2 sessions in the lobby | O/E/V/A | Automatic | `board-editor.tsx:559-602`, `sharing-service.ts:539-695` |
-| "Connecting to live collaboration…" banner (700 ms, read-only) | O/E | When the second person joins | `board-editor.tsx:2744-2793` |
+| Lazy collab: turns on when a shared board has ≥2 sessions in `rooms/{id}/sessions` | O/E/V/A | Automatic | `features/board-core/live-room.ts` |
+| "Connecting to live collaboration…" banner (700 ms, informational; canvas stays editable) | O/E | When the second person joins | `use-board-persistence.ts`, `editor-banners.tsx` |
 | Presence avatars (5 + `+N`), anonymous city names and colours | O/E | Header | `collaborator-bar.tsx`, `anonymous-user.ts` |
-| Live cursors and selections (33 ms throttle, cleared after 8 s idle) | O/E | Canvas | `use-collaboration.ts:390-568` |
-| Live element sync with last-writer-wins reconciliation | O/E | Canvas | `collaboration-service.ts:485-584`, `reconcile.ts` |
-| Spectator cap: first 10 sessions edit, the rest view with a banner | all | Banner | `collaboration-service.ts:737-778` |
-| "Refreshing board…" reconnect barrier | O/E | After network drop | `board-editor.tsx:335-431` |
-| Abandoned room checkpoint and cleanup (server, 30 s after last presence) | — | Invisible | `functions/src/scene-collaboration-fence.ts` |
+| Live cursors and selections (33 ms throttle, cleared after 8 s idle) | O/E | Canvas | `live-room.ts` `setCursor`, `use-board-persistence.ts` |
+| Live element sync with last-writer-wins merge | O/E | Canvas | `live-room.ts`, `firebase-room-transport.ts`, `board-core/merge.ts` |
+| Spectator cap: first 10 sessions by server join time edit, the rest view with a banner | all | Banner | `live-room.ts` `isSpectatorSession` <!-- TODO(orchestrator): client bug-fix batch --> |
+| "Refreshing board…" while the server head is re-read after a reconnect | O/E | After network drop | `v2-board-session.ts` `recover()` |
+| Peer saves unpersisted live edits if the author disappears; abandoned-room records recovered on next open | — | Invisible | `v2-board-session.ts` |
+| Daily room cleanup (records the head already contains, stale presence) | — | Invisible | `functions/src/v2/room-cleanup.ts` |
 | Follow mode | — | **Not implemented**; Excalidraw's user list is hidden by CSS | `styles.css:609-613` |
 
 ## 6. Version history
@@ -159,15 +161,13 @@ Detail: [version-history.md](version-history.md).
 
 | Feature | Who | Where in the UI | Main code |
 |---|---|---|---|
-| Local version + outbox on every save | O/E | Automatic | `packages/storage/src/board-history.ts` |
-| Outbox sync worker (head commit, history-only imports, receipts) | O/E | Automatic | `features/workspace/history-sync.ts` |
-| History dialog: day-grouped timeline, 50 per page, "Saved on device / to cloud" | O/E | Right rail → clock icon (bottom) | `features/history/history-dialog.tsx` |
-| Isolated preview with speaker notes per slide | O/E | Select a version | `history-dialog.tsx:22-108` |
-| Restore with data-loss confirmation | O/E | "Restore this version" | `history-dialog.tsx:179-245`, `history-service.ts` |
-| Blocking restore progress in every connected tab, with retry | all on board | Modal | `features/history/restoration-progress.tsx` |
-| Offline edits kept as `offline-import` branches | O/E | Timeline | `history-sync.ts:224-261` |
-| History upload status (pending / failed counts) | O/E | Sync popover | `components/use-history-sync-status.ts` |
-| 30-day retention, hourly cleanup | — | Invisible | `functions/src/board-history-cleanup.ts` |
+| Versions kept server-side: previous scene object kept when 5 min passed, or on restore/import/named | — | Automatic | `functions/src/v2/checkpoint-trigger.ts` |
+| Local checkpoints for local-only boards (capped at 50) | L | Automatic | `board-core/local-scene-store.ts` |
+| History dialog: day-grouped timeline, "Current version" first, "Load more versions" | O/E | Right rail → clock icon (bottom) | `features/history/history-dialog.tsx`, `persistence/v2/history-source.ts` |
+| Isolated preview with speaker notes per slide | O/E | Select a version | `history-dialog.tsx`, `board-core/history-client.ts` |
+| Restore as a normal edit; merges with pending and offline edits (no data-loss prompt); undo cleared | O/E | "Restore this version" | `history-client.ts`, `merge.ts` `replaceSceneTransform` |
+| Blocking restore progress for the initiator until the restore is durable | O/E | Modal | `features/history/restoration-progress.tsx` |
+| 30-day retention (named versions kept), daily cleanup | — | Invisible | `functions/src/v2/cleanup-scheduled.ts`, `cleanup-board.ts` |
 
 ## 7. Slides and presenting
 
@@ -192,7 +192,7 @@ Detail: [slides-presentation-mcp.md](slides-presentation-mcp.md) §5.
 | Feature | Who | Where | Main code |
 |---|---|---|---|
 | Stdio MCP server launched by the agent client | developer | `packages/mcp/dist/index.js` | `packages/mcp/src/index.ts` |
-| WebSocket bridge `ws://…:8787` to the open editor tab (retry 5 s → 60 s backoff) | developer | Automatic | `packages/mcp/src/index.ts:713`, `board-editor.tsx:2046-2555` |
+| WebSocket bridge `ws://…:8787` to the open editor tab (retry 5 s → 60 s backoff) | developer | Automatic | `packages/mcp/src/index.ts`, `features/mcp-bridge/use-mcp-bridge.ts` |
 | 32 tools: canvas read/write, selection, layout, templates, export, boards/projects, slides, notes, previews, sharing, DAG validation | developer | Agent client | catalogue in `slides-presentation-mcp.md` §5.1 |
 | Write confirmation by operation ID; `expectedRevision` check (MCP-side only) | developer | — | `packages/mcp/src/index.ts:37-91` |
 
@@ -202,14 +202,13 @@ Detail: [backend-functions.md](backend-functions.md).
 
 | Capability | Main code |
 |---|---|
-| Chunked scene storage in Firestore (generations, chunks, manifests, compare-and-swap commit) | `functions/src/board-scenes.ts`, `scene-codec.ts` |
-| Deletion ledger and tombstone compaction | `functions/src/scene-deletion-ledger.ts`, `scene-compaction-cleanup.ts` |
-| Generation reset / transition | `functions/src/scene-generation-reset.ts`, `scene-generation-transition.ts` |
-| Scene maintenance and safe garbage collection (planner, dry run, canary) | `functions/src/scene-maintenance-*.ts`, `scripts/scene-maintenance-*.mjs` |
-| Board assets (image upload policy, access, soft delete) | `functions/src/board-assets.ts`, `asset-policy.ts`, `storage.rules` |
-| Access mirroring and project callables | `functions/src/project-access.ts`, `access-role.ts` |
-| Collaboration epochs and fence | `functions/src/scene-connection-epoch.ts`, `scene-collaboration-fence.ts` |
-| History callables and cleanup | `functions/src/board-history*.ts` |
+| Scene head CAS and immutable scene objects (rules only, no callable) | `firestore.rules` (`sceneHeads`), `storage.rules` (`boards/{id}/scenes`, `files`) |
+| Version checkpoints and version notes | `functions/src/v2/checkpoint-trigger.ts`, `v2/notes.ts` |
+| Daily retention: expired versions, orphan objects and images, abandoned room records | `functions/src/v2/cleanup-scheduled.ts`, `cleanup-board.ts`, `room-cleanup.ts` |
+| Migration of v1 boards (lazy callable and operator script) | `functions/src/v2/migrate.ts`, `migrate-all-admin.ts`, `scripts/v2/migrate-all.mjs` |
+| Editor rename of a shared board | `functions/src/v2/rename.ts` (`renameBoardV2`) |
+| Storage download-token revocation when read access narrows | `functions/src/v2/revoke-download-tokens.ts` |
+| Access mirroring, share views and project callables | `functions/src/project-access.ts`, `access-role.ts` |
 | Slide notes callable | `functions/src/slide-notes.ts` |
 
 ## 10. Known gaps and behaviour seen in the running app
@@ -224,3 +223,4 @@ Observed on `http://localhost:5173` in local-only mode on 2026-11-21, and confir
 | The Slides panel closes after drawing a slide via "Create slide" | Not yet traced | [slides-presentation-mcp.md](slides-presentation-mcp.md) §4 |
 | Console logs a `ws://127.0.0.1:8787` error on every retry when no MCP server is running | Bridge reconnect loop in the editor | [slides-presentation-mcp.md](slides-presentation-mcp.md) §5.2 |
 | Deleting a board in local-only mode | Calls a callable that rejects guests | [workspace-projects-sharing.md](workspace-projects-sharing.md) R8 |
+| Local-only boards in a build without a Firebase configuration | <!-- TODO(orchestrator): client bug-fix batch --> | [risk-register.md](risk-register.md#open-after-phase-3) |

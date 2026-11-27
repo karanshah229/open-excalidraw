@@ -1,5 +1,7 @@
 # Handoff Document: Resilient Collaboration Lifecycle, Compaction & Zero Data-Loss Sync
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## 1. Context & Objective
 
 This handoff document provides the complete specification and implementation guide for the incoming AI agent or engineer tasked with building the **Resilient Collaboration Lifecycle, Server-Side Room Compaction, and Monotonic Version Guarding** in Open Excalidraw.

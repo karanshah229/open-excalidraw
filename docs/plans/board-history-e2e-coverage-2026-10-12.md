@@ -1,5 +1,7 @@
 # Board history validation coverage — 2026-10-12
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 This is a source audit of the ADR's 64 named cases, plus fresh test execution evidence. It is not a claim that all ADR assertions have passed. “All versions” means all eligible versions produced by a finite fixture, not every possible board state or history size.
 
 ## Fresh execution evidence

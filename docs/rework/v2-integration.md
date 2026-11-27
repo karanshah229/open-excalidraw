@@ -1,33 +1,29 @@
 # v2 board core wired into the app
 
-Part of the [core rework](PROGRESS.md), Phase 2. The [v2 client](v2-client.md) (`features/board-core`) and the [v2 backend](v2-backend.md) (`functions/src/v2`, merged rules) now run behind the editor's persistence boundary from [Phase 1](phase1-editor-split.md). A build-time flag picks the core; v1 stays the default and is unchanged.
+Part of the [core rework](PROGRESS.md). The [v2 client](v2-client.md) (`features/board-core`) and the [v2 backend](v2-backend.md) (`functions/src/v2`, merged rules) run behind the editor's persistence boundary from [Phase 1](phase1-editor-split.md).
 
-## 1. The flag
+> **Status after Phase 3 (2026-11-22).** v2 is the only core. The build flag `VITE_BOARD_CORE`, `core-flag.ts`, the v1 hook, the v1 Vite on port 5191, the rollout gate and its "board was upgraded — Reload" notice, the legacy `sceneService` adapter (`installV2SceneService`) and the viewer's legacy-read fallback are deleted (`69bfa2c`, `eb8c8c1`). §1–§5 below describe the current wiring; where Phase 2 text describes something Phase 3 removed, it says so. §9 lists the Phase 3 client changes.
 
-`VITE_BOARD_CORE=v1` (default) or `v2`, read once at module load in `features/board-core/core-flag.ts` (`BOARD_CORE`, `isBoardCoreV2`). Nothing switches at run time and no hook is called conditionally:
+## 1. The boundary (formerly the flag)
 
-- `useBoardPersistence` is `isBoardCoreV2 ? useBoardPersistenceV2 : useBoardPersistenceV1` (the v1 function is the Phase 1 hook, renamed, same body).
-- Every other v1/v2 difference is a guarded branch next to the v1 code (listed in §3).
+During Phase 2, `VITE_BOARD_CORE=v1|v2` picked the core at build time. Since Phase 3 there is one hook: `useBoardPersistence` in `features/editor/persistence/use-board-persistence.ts` is the former v2 hook, with an explicit `BoardPersistence` interface. The editor route calls nothing else for persistence.
 
 ```mermaid
 flowchart TD
-  BE["routes/board-editor.tsx (unchanged)"] --> P{"useBoardPersistence<br/>VITE_BOARD_CORE"}
-  P -- v1 --> V1["Phase 1 sub-hooks<br/>(scene-service, history-sync, use-collaboration)"]
-  P -- v2 --> V2["persistence/v2/use-board-persistence-v2"]
-  V2 --> ACC["board-access.ts<br/>role, metadata, lazy migration"]
-  V2 --> BS["useBoardSession → BoardSession<br/>(features/board-core)"]
-  V2 --> AD["scene-adapter.ts<br/>onChange ↔ saveLocal, remote$ → Excalidraw (NEVER)"]
-  V2 --> HS["history-source.ts → HistoryDialog"]
+  BE["routes/board-editor.tsx"] --> P["useBoardPersistence<br/>(persistence/use-board-persistence.ts)"]
+  P --> ACC["v2/board-access.ts<br/>role, metadata, lazy migration"]
+  P --> BS["useBoardSession → BoardSession<br/>(features/board-core)"]
+  P --> AD["v2/scene-adapter.ts<br/>onChange ↔ saveLocal, remote$ → Excalidraw (NEVER)"]
+  P --> HS["v2/history-source.ts → HistoryDialog"]
   R["thumbnails, export, presentation,<br/>share reader, Make a copy"] --> SR["scenes/scene-reader.ts (facade)"]
   SR --> SR2["scenes/scene-reader-v2.ts"] --> BC["board-core/scene-reader-core.ts"]
-  SS["scenes/scene-service.ts (legacy)"] -. "v2: installV2SceneService" .-> SR2
 ```
 
-## 2. The editor on v2 (`features/editor/persistence/v2/`)
+## 2. The editor (`features/editor/persistence/`)
 
 | File                          | Job                                                                                                                                                                                                                          |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `use-board-persistence-v2.ts` | Returns the same `BoardPersistence` shape as v1 (type-checked against it). Composes access, session, adapter, room, history, rename, import, MCP bridge members.                                                             |
+| `use-board-persistence.ts`    | The `BoardPersistence` boundary (Phase 2 name: `v2/use-board-persistence-v2.ts`). Composes access, session, adapter, room, history, rename, import, MCP bridge members.                                                      |
 | `board-access.ts`             | Before a session exists: who may open the board, in which role, with which metadata (workspace store + `boardShares`/`projectShares` views), local-only vs cloud, deleted project. `prepareV2Scene` runs the lazy migration. |
 | `policy-role.ts`              | Effective role (strongest of direct and inherited grants), the same rules as `sharing-service.policyRole`, without Firebase imports so it is unit-testable.                                                                  |
 | `scene-adapter.ts`            | Excalidraw `onChange` → `session.saveLocal`; `remote$`, restore and undo resets → the Excalidraw API with `captureUpdate: NEVER`. Framework-free.                                                                            |
@@ -37,33 +33,33 @@ flowchart TD
 ### Behaviour
 
 - **Open.** `resolveV2BoardAccess` → `prepareV2Scene` → `useBoardSession` loads the head plus pending local edits → `initialData` (through `restoreElements`, B04). Nothing is written on open (B02); the only exception is the lazy migration below.
-- **Lazy migration.** When `sceneHeads/{id}` is missing, owners and editors call `migrateBoardToV2` before the session starts. That covers legacy boards and brand-new boards (the rules refuse a head the client creates itself). `createProjectBoard` no longer creates a `boardScenes` document; the v1 workspace sync of a v1 client still does for private boards. The migration also flattens the legacy note snapshot into `slideNotes/{id}/notes/*`, and on the first v2 open on a device unsynced v1 local edits are imported (§7). For a new private board the workspace metadata is flushed first (`workspaceApi.ensureBoardInCloud`), so the server binds the head to the real owner and project (B20). Viewers migrate boards that have legacy content too (any reader may; the server only converts what exists); only if that fails do they get the legacy scene read-only, and the head listener switches them to v2 once someone migrates the board.
+- **Lazy migration.** When `sceneHeads/{id}` is missing, owners and editors call `migrateBoardToV2` before the session starts. That covers legacy boards and brand-new boards (the rules refuse a head the client creates itself). `createProjectBoard` no longer creates a `boardScenes` document; the v1 workspace sync of a v1 client still does for private boards. The migration also flattens the legacy note snapshot into `slideNotes/{id}/notes/*`, and on the first v2 open on a device unsynced v1 local edits are imported (§7). For a new private board the workspace metadata is flushed first (`workspaceApi.ensureBoardInCloud`), so the server binds the head to the real owner and project (B20). Viewers migrate boards that have legacy content too (any reader may; the server only converts what exists). *Phase 3:* there is no client legacy reader any more; a viewer whose migration fails gets "Could not load board", and no v1 client exists to create legacy content.
 - **Edits.** `onChange` publishes slides and the MCP mirror, absorbs everything before the first real interaction (B02, B65), turns elements that vanished after an interaction into versioned tombstones (B01), and calls `saveLocal`. The session bumps deletions and resurrections (B36) and sends the bump back as a `local-bump` update, which the adapter applies.
 - **Remote.** Updates are merged LWW into the canvas with `captureUpdate: NEVER` (B41). The appState from a head never overwrites the viewer's theme. A guard holds until the next animation frame (B34); when it ends, the adapter re-offers the canvas to `saveLocal`, so an edit made inside the guard window is not lost (the session ignores echoes). Updates are queued while Excalidraw is not mounted yet, and while the user is mid-gesture (drawing, dragging, resizing, typing): an `updateScene` at that moment drops Excalidraw's in-progress element. The merged array is kept in fractional-index order, so Excalidraw does not re-index and re-version elements differently on each client.
 - **Status.** `saved-locally`/`saving` → "Saving"; `synced` → "Synced"; `offline`/`reconnecting` with pending → "Synced locally"; `error`/`blocked` → "Sync failed"; `conflict` → "Conflict"; local-only → "Synced locally". The close warning is `status.pending` (plus error/conflict) and never fires for local-only boards (contract 44). `edits.flush()` → `session.flush()` (leave guard, `pagehide`).
 - **Undo.** Cleared on `undoReset$` (disconnect, offline), restore, board switch and unmount (B62). Remote applies never enter it.
 - **Collaboration.** The live room runs for shared boards only (private boards have no RTDB access mirror; `collaboration: false`). Presence avatars come from `room.peers$` and cursors from Excalidraw `collaborators`, with `room.setCursor` on pointer moves. The collaboration banner shows for 700 ms when a second person joins after at least 1 s solo (never for a solo user, B55). In v2 the banner is informational: the canvas stays editable (`board-canvas.tsx`), because v2 merges by LWW at any time and freezing the canvas dropped strokes that were in progress. **Spectator cap (v1 parity):** sessions ranked after the first 10 by server join time (`rooms/{id}/sessions`, ties by session id) are spectators (`room.spectator$`): view mode, the "Viewing mode (Room at editor capacity)" banner, no element writes, no presence (no avatar); they become editors when a slot frees. DEV/emulator builds read a lower cap from `localStorage["board-core:max-live-editors"]` (tests only).
-- **Roles.** Viewers and the "View only" header; owners and editors edit. Present-role recipients get `PresentationView`, which is fed live by `sharingService.subscribeToSharedBoard` over the v2-aware share reader. A deleted project gives a read-only "Project deleted" view (B73). Share-policy changes re-resolve the role live (`boardShareViews` listener, B48). A denied tab polls every 4 s, so a later grant opens the board (B72). Sharing a board while it is open restarts the session with the live room (B51); the canvas is merged, not remounted.
+- **Roles.** Viewers and the "View only" header; owners and editors edit. Present-role recipients get `PresentationView`, which is fed live by `sharingService.subscribeToSharedBoard` over the v2-aware share reader. A deleted project gives a read-only "Project deleted" view (B73). Share-policy changes re-resolve the role live (`boardShareViews` listener, B48). A denied tab polls every 4 s, so a later grant opens the board (B72). <!-- TODO(orchestrator): client bug-fix batch --> Sharing a board while it is open restarts the session with the live room (B94); the canvas is merged, not remounted.
 - **History.** List and preview never write (B26). Previews show the version's speaker notes, and a restore writes them back (v1 parity). The first entry is a synthetic "Current version". Restore is `history.restore` → the result is applied with NEVER → undo is cleared → the dialog waits until the restore is durable. The blocking restoration modal shows only for the initiator while saving; collaborators just receive the new revision. There is no data-loss prompt, because pending edits merge by LWW instead of being discarded.
 - **Rename.** Owner: `workspaceApi.renameBoard` (the v2 workspace sync writes the name to the metadata document; no legacy history outbox entry), plus the share policy's `boardName` for shared boards. Editor: the `renameBoardV2` callable writes the owner's metadata document and `boardShares.boardName` with v1's authorization (owner or editor via `authorizeScene`), so it does not depend on the v1 client-update rule for `boardShares`.
 - **MCP bridge, import.** These keep the same `bridge` and `imports` members. Import uses `replaceSceneTransform` and saves with reason `import` (B05). `publishToShareIfPrivate` is a no-op, because v2 has one scene location (B94).
 
-## 3. Scene readers and workspace (v2 branches)
+## 3. Scene readers and workspace
 
-| Reader / writer                                                                                                   | v2 behaviour                                                                                                                                                                                                                                                          | Where                                                               |
-| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Legacy `sceneService` (used by `sharing-service`, so by `getSharedBoard`, `subscribeToSharedBoard`, presentation) | `installV2SceneService` at module load. `load*` reads the v2 head and falls back to the legacy reader only when a `boardScenes` head exists. `subscribeHead` watches `sceneHeads/{id}`. `ensure` never bootstraps a legacy head. `commit` writes through the v2 path. | `scenes/scene-service.ts` (last lines), `scenes/scene-reader-v2.ts` |
-| Facade for everything else                                                                                        | `sceneReader.load(boardId)` (v2 head, else legacy, read-only); `sceneReader.seedNewBoard` (first head of a new board, B20)                                                                                                                                            | `scenes/scene-reader.ts`                                            |
-| Workspace thumbnails                                                                                              | Always read the committed head (the workspace store holds no v2 scene)                                                                                                                                                                                                | `workspace/board-preview.tsx`                                       |
-| Bulk export                                                                                                       | Head plus this device's pending v2 edits, merged LWW                                                                                                                                                                                                                  | `workspace/export-boards.ts` (`captureV2`)                          |
-| Presentation page                                                                                                 | Unchanged route code; `subscribeToSharedBoard` → v2 head listener → v2 read                                                                                                                                                                                           | `routes/presentation.tsx` (no change needed)                        |
-| Make a copy                                                                                                       | Create board → `ensureBoardInCloud` → `seedNewBoard` (no legacy local save)                                                                                                                                                                                           | `editor/use-make-copy.ts`                                           |
-| Slide data ops (MCP `get_slides`, previews)                                                                       | Work on the editor/presentation scene snapshot; nothing to change                                                                                                                                                                                                     | —                                                                   |
-| Workspace sync                                                                                                    | Metadata only (name included, never `scene`/`sceneId`, which the rollout-gate rules refuse). Legacy history outbox entries are parked (`blocked`) so they are not retried forever. `hydrateBoardOnOpen` never reads legacy scenes.                                    | `workspace/workspace-api.ts`                                        |
-| Board creation, delete                                                                                            | Unchanged callables, except that `createProjectBoard` writes no legacy `boardScenes` doc (a v1 client bootstraps it lazily). The first head comes from `migrateBoardToV2` on first open.                                                                                                                                                                                      | —                                                                   |
-| Speaker notes                                                                                                     | `slideNotes` callable, `slideNotes/{board}/notes/*`; on v2 boards the legacy head is ignored and the v1 local history store is never used. Version notes: `slideNotes/{board}/versions/{revision}` (checkpoint trigger) or a link to the legacy snapshot; local-only boards keep a note log. See §7.                                                                                                                                                                                            | —                                                                   |
+| Reader / writer | Behaviour | Where |
+| --- | --- | --- |
+| Share reader (`getSharedBoard`, `subscribeToSharedBoard`, presentation) | Reads the policy views and the v2 head (`loadV2Scene`); `subscribeToSharedBoard` listens to `sceneHeads/{id}` and the policy views. *Phase 2 used a v2 adapter installed into the legacy `sceneService` (`installV2SceneService`); deleted in Phase 3* | `sharing/sharing-service.ts`, `scenes/scene-reader-v2.ts` |
+| Facade for everything else | `sceneReader.load(boardId)` (v2 head only since Phase 3); `sceneReader.seedNewBoard` (first head of a new board, B20) | `scenes/scene-reader.ts` |
+| Workspace thumbnails | Always read the committed head (the workspace store holds no v2 scene) | `workspace/board-preview.tsx` |
+| Bulk export | Head plus this device's pending v2 edits, merged LWW. Boards without a head or with a missing image: <!-- TODO(orchestrator): client bug-fix batch --> | `workspace/export-boards.ts` (`capture`) |
+| Presentation page | `subscribeToSharedBoard` → v2 head listener → v2 read | `routes/presentation.tsx` |
+| Make a copy | Create board → `ensureBoardInCloud` → `seedNewBoard` | `editor/use-make-copy.ts` |
+| Slide data ops (MCP `get_slides`, previews) | Work on the editor/presentation scene snapshot | — |
+| Workspace sync | Metadata only (name included, never `scene`/`sceneId`, which the rules refuse). No history hydration, cloud-scene or sync-status subscriptions since Phase 3 | `workspace/workspace-api.ts` |
+| Board creation, delete | `createProjectBoard` writes no legacy `boardScenes` doc. The first head comes from `migrateBoardToV2` on first open | `functions/src/project-access.ts` |
+| Speaker notes | `slideNotes` callable, `slideNotes/{board}/notes/*` (authoritative). Version notes: `slideNotes/{board}/versions/{revision}` (checkpoint trigger; migration copies legacy snapshots); local-only boards keep a note log. See §7 | `functions/src/slide-notes.ts`, `functions/src/v2/notes.ts` |
 
-**Rollout gate in v1** (orchestrator requirement): `features/editor/board-upgrade.ts` recognises `failed-precondition` with `details.reason === 'board-migrated'`. The v1 save pipeline, the v1 loader and the v1 workspace sync record it. The editor then shows "This board was upgraded — Reload" (an overlay in `editor-banners.tsx`, or in place of the load-failure screen), and the v1 save pipeline goes read-only.
+**Rollout gate in v1** (Phase 2 only, deleted in Phase 3): `features/editor/board-upgrade.ts` showed "This board was upgraded — Reload" to v1 tabs whose legacy writes the gate refused. With no v1 client and no legacy callables, both sides are gone.
 
 **Changes inside `features/board-core`** (found by the E2E):
 
@@ -73,29 +69,32 @@ flowchart TD
 ## 4. Running v2 locally against emulators
 
 ```sh
-# one shot: emulators + Vite v2 (5190) + Vite v1 (5191) + E2E, then stop
+# one shot: emulators + Vite (5190) + E2E, then stop
 node tests/v2-wire/run-e2e.mjs                 # add --only=create,live ... or --keep
 
-# or by hand (Git Bash), three terminals:
+# or by hand (Git Bash), two terminals:
 bash tests/v2-wire/emulators.sh                # auth/firestore/rtdb/storage/functions on 9900-9999
 pnpm --filter @agentic-whiteboard/whiteboard exec vite --mode v2 --host 127.0.0.1 --port 5190 --strictPort
-VITE_BOARD_CORE=v1 pnpm --filter @agentic-whiteboard/whiteboard exec vite --mode v2 --host 127.0.0.1 --port 5191 --strictPort  # legacy scenario only
 node tests/v2-wire/e2e.mjs
 
 # unit tests (no emulators)
-node packages/mcp/node_modules/tsx/dist/cli.mjs --test tests/v2-wire/scene-adapter.test.ts tests/v2-wire/boundary.test.ts
+pnpm test:v2-wire                              # scene-adapter + boundary
 
-# measurement harness with the v2 core (same ports/project as v1 runs; default stays v1)
-node scripts/measure/run.mjs --label v2 --mode v2      # --mode is an alias of --core
+# measurement harness (the current tree; measure v1 from history with --ref aa5fa0b)
+node scripts/measure/run.mjs --label <name>
 ```
 
-- `apps/whiteboard/.env.v2`: Vite mode `v2`, `VITE_BOARD_CORE=v2`, emulator ports 9910–9950. The MCP bridge points at 9999, where nothing listens.
+Since Phase 3 there is no second (v1) Vite on 5191: the `legacy`, `notes` and `v1draft` scenarios seed v1 data with admin writes (`tests/v2-wire/legacy-fixture.mjs`), and the harness's `--core`/`--mode` options are gone.
+
+- `apps/whiteboard/.env.v2`: Vite mode `v2` (emulator settings only; the name is historical), emulator ports 9910–9950. The MCP bridge points at 9999, where nothing listens.
 - `v2.firebase.json`: hub 9900, auth 9910, Firestore 9920/9921, RTDB 9930, Storage 9940, functions 9950. It uses the real `firestore.rules`, `storage.rules`, `database.rules.json` and `functions/` (`lib` as committed).
 - **Project id:** the project id is `demo-image-persistence`, because `functions/.env.demo-image-persistence` supplies the function params (regions, App Check off) and `functions/**` was outside this change.
 - **Windows:** use Android Studio's JBR (Java 21+), with its `bin` first on PATH in `/c/...` form, not `C:/...` (in Git Bash the colon breaks PATH). Leave `JAVA_TOOL_OPTIONS` unset and keep a private `TMP`/`TEMP` (`.system_generated/tmp-wire`).
 - **After editing a stateful module, restart Vite** (for example `workspace-api.ts`). HMR then serves the app a `?t=` copy, while `page.evaluate(import('/src/...'))` in tests gets a second instance with its own state.
 
 ## 5. Test results
+
+*Phase 2 results (2026-11-22, with both cores). Rows that mention the v1 tab, the v1 Vite (5191), the rollout-gate notice or the v1 regression suites describe the Phase 2 setup; Phase 3 results are in §9 and [ci-and-test-baseline.md](ci-and-test-baseline.md#0-current-state-after-phase-3-2026-11-22).*
 
 ### Unit (`tests/v2-wire`, tsx `--test`)
 
@@ -166,7 +165,7 @@ Same harness, same emulator setup and machine. v1 = `baseline-2026-11-22.json`, 
 Notes:
 
 - **"Edit → Synced" reads `n/a` for v2.** v2 shows "Saving" during the gesture, before the harness's `since` mark (see Requests). "Settled" is the harness's own end-of-save measure, and in v1 it equalled "Synced" in every scenario. That makes it the comparable number.
-- **Static metrics.** v2 static metrics (45.2k source lines, rules 20.5 / 61.6 / 8.3 KB) are higher than v1 for now, because both cores and the rollout gate coexist until Phase 3 deletes the v1 core. The bundle is +0.02 MB gzip.
+- **Static metrics.** v2 static metrics measured in Phase 2 (45.2k source lines, rules 20.5 / 61.6 / 8.3 KB) included both cores and the rollout gate. Phase 3 removed the v1 core (rules now about 12 / 18 / 7 KB for Firestore / RTDB / Storage); the re-measurement is recorded separately in `docs/rework/metrics/`.
 - **Reproducing v1.** v1 runs stay as before: `--core` defaults to `v1`, and v1 builds get no extra environment.
 
 ## 7. Known gaps
@@ -186,27 +185,25 @@ Notes:
 
 ### Still open
 
-- **Live role changes** follow the board's share view only. A change to an inherited project policy applies on the next open or focus.
+*Updated after Phase 3.*
+
+- **Live role changes** follow the board's share view only. A change to an inherited project policy applies on the next open or focus. <!-- TODO(orchestrator): client bug-fix batch -->
 - **Notes edited by others while open** reach an open notes editor through its 15 s poll (as in v1) or a reload; notes are not live-streamed.
-- **Version notes of versions kept before this change** are empty (no snapshot was taken). Versions created by a migration that ran before this change have no link to their legacy note snapshot either.
-- **Spectator rank after a reconnect:** a rejoin writes a new server join time, so a reconnecting editor can lose its slot to a spectator (v1 kept the tab's original join time).
-- **v1 drafts on devices that already opened the board under v2** before this change are not imported (the v2 local record exists).
-- **Popover text.** With `cloudHistoryEnabled` off in v2 (the v1 outbox indicator does not apply), the "Synced locally" state reads "Saved to this device only" while offline.
-- **The note store still calls `history-editing-gate`** (`assertHistoryMutationAllowed`, `historyEditingState`). Under v2 nothing sets that gate, so these calls are no-ops; Phase 3 can remove them with the v1 history protocol.
+- **Version notes of versions kept before the notes change** are empty (no snapshot was taken).
+- **Spectator rank after a reconnect:** a rejoin writes a new server join time, so a reconnecting editor can lose its slot to a spectator (v1 kept the tab's original join time). Viewer sessions also count toward the cap: <!-- TODO(orchestrator): client bug-fix batch -->
+- **v1 drafts on devices that already opened the board under v2** before the import existed are not imported (the v2 local record exists).
+- **Product issues found by the ported suites** (local-only boards without Firebase, B70, B72/B73, export of unmigrated boards, B80): <!-- TODO(orchestrator): client bug-fix batch -->
 - **Test-environment effects** (not core bugs, worked around in the helpers):
-  - Navigating while Firestore's multi-tab IndexedDB cache is still initialising leaves the next page's Firestore client without a connection. This affects both cores.
+  - Navigating while Firestore's multi-tab IndexedDB cache is still initialising leaves the next page's Firestore client without a connection.
   - Puppeteer `Ctrl+Z` does not reach Excalidraw headless on Windows, so the tests use the Undo/Redo buttons.
-  - Two Vite servers share `node_modules/.vite`.
-  - v1 and v2 run on different origins in the E2E, so the `v1draft` scenario writes the v1 IndexedDB stores through the same modules in the v2 page (in production both cores share an origin).
+  - The `v1draft` scenario writes the v1 IndexedDB stores directly in the page.
 - **One unexplained flake.** One full E2E run, before the reconnect-retry change, failed `offline` (the owner never reached "Synced" within 40 s after coming back online) and then `history` as a consequence. Watch for it.
-- **Not run.** `tests/run-regression-tests.mjs` and the legacy UI suites, which still target v1 internals (the bug ledger's port list).
+
+Closed by Phase 3: the note store no longer calls the history editing gate; the regression runner and the legacy UI suites were ported or deleted (`d698374`); the v1 outbox popover text no longer applies (the sync dropdown's `cloudSync` follows `!history.isLocal`).
 
 ## 8. Requests
 
-- **`tests/run-unit-tests.mjs`:** add the v2 unit suites (`tests/v2-wire/scene-adapter.test.ts`, `tests/v2-wire/boundary.test.ts`, `tests/v2-client/*.test.ts`) with `--test`.
-- **Optional `functions/.env.demo-v2-wire`** (copy of `.env.demo-image-persistence`), so the v2 stack can use its own `demo-*` project id.
-- **`docs/rework/PROGRESS.md`:** add the port block row "v2 wiring | `v2.firebase.json` | 9900–9999 (Vite 5190/5191)".
-- **Phase 3:** delete the `boardShares` client-update rule for `boardName` (v2 renames use `renameBoardV2`), the `historyEditingState` calls in the note store, and the `skipOutbox` option together with the v1 history store.
+All done in Phase 3: the v2 unit suites are in `tests/run-unit-tests.mjs`; the `boardShares` client-update rule, the note store's gate calls and the v1 Vite are gone. Still open: an optional `functions/.env.demo-v2-wire` so the v2 stack can use its own `demo-*` project id, and removing `skipOutbox` with the v1 history store (Phase 3b).
 
 ## 9. Phase 3 client: v2 is the only client core
 
@@ -221,3 +218,13 @@ The v1 client core is deleted ([phase3-plan.md](phase3-plan.md) Steps 1–3). Th
 - **Removed with v1:** the rollout-gate notice (`board-upgrade.ts`), `scene-service`, `import-scene`, `scene-signature`, `history-service`, `history-editing-gate`, `history-sync`, `board-loading`, `shared-scene-drafts`, `scene-assets`, `collaboration-service`, `use-collaboration`, `connection-epoch-service`, `reconcile`, `pending-scene`, the v1 persistence sub-hooks and `use-history-sync-status`.
 - **E2E.** `run-e2e.mjs` starts one Vite (5190). The `legacy`, `notes` and `v1draft` scenarios seed legacy content with `tests/v2-wire/legacy-fixture.mjs` (embedded legacy scene on the private board metadata document, optional `boardScenes` stub head, admin REST writes); `legacy` also covers a viewer migrating a never-migrated board. `v1draft` writes v1's IndexedDB stores directly. `projectboard` checks that `createProjectBoard` writes no legacy head and that the board opens and round-trips. 19/19, 0 page errors.
 - **Measure harness:** `--core`/`--mode` removed; measure v1 with `--ref aa5fa0b`.
+
+### Fixes to the v2 client found while verifying Phase 3
+
+| Commit | Bug | Fix |
+| --- | --- | --- |
+| `fe2e2b0` | The `sceneHeads` rules re-check the revision against the live head, so a CAS race could surface as permission-denied; the store went to `blocked` until reload | On a denied commit the store re-reads the head from the server; if it moved, it is an ordinary conflict (`cloud-scene-store.ts`, unit test) |
+| `d70c5b5` | The head listener could deliver our own commit before the commit reply; the store replayed it to the editor as a remote head and the guard window swallowed the next edit | A head whose object is our own unconfirmed upload becomes the base without `onRemoteHead` |
+| `ca0c937` | Hidden tabs run no animation frames, so a background tab that received one peer update swallowed every later edit while showing "Synced" | The remote-apply guard also ends after `GUARD_FALLBACK_MS` (100 ms) (`scene-adapter.ts`, unit test; `collab-chaos-live` 3/3) |
+
+The tests and CI changes of Phase 3 (`d698374`) are described in [ci-and-test-baseline.md](ci-and-test-baseline.md#0-current-state-after-phase-3-2026-11-22); the server side in [v2-backend.md](v2-backend.md#phase-3-server-v1-backend-deleted). Open client bugs found by the ported suites: <!-- TODO(orchestrator): client bug-fix batch -->

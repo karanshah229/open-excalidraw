@@ -17,7 +17,7 @@ pnpm build
 pnpm dev
 ```
 
-Open `http://127.0.0.1:5173/`. The canvas retries its local bridge connection every second, so it can be opened before or after your agent client launches the MCP server.
+Open `http://127.0.0.1:5173/`. The canvas retries its local bridge connection with backoff (5 s, growing to 60 s; focusing the tab retries at once), so it can be opened before or after your agent client launches the MCP server.
 
 The whiteboard and MCP process are separate by design: the web app keeps the editable scene open; your agent client owns the stdio MCP process. A single `pnpm dev:all` command is available for raw-protocol development, but it is not the normal way to attach Pi or another MCP client.
 
@@ -60,4 +60,4 @@ For slide creation, previews, notes and Present sharing, see the [MCP slideshow 
 
 ## Local persistence
 
-The web app stores projects and board documents in IndexedDB through `@agentic-whiteboard/storage`. The current adapter creates one local project and an initial board, autosaves canvas changes after a short idle period, and migrates any former localStorage scene into that board. The UI does not depend on IndexedDB directly, leaving SQLite for Tauri, platform storage for React Native, and cloud providers as future adapters. See [ADR 002](docs/decisions/002-storage-seam-and-local-indexeddb.md).
+The web app stores projects and board metadata in IndexedDB through `@agentic-whiteboard/storage` (see [ADR 002](docs/decisions/002-storage-seam-and-local-indexeddb.md)). Board content is saved by the board core (`apps/whiteboard/src/features/board-core`): every edit goes to IndexedDB first, and signed-in boards are then saved to Firebase as one compressed scene object per revision with a Firestore head, plus server-side version history and lazy live collaboration. See [ADR 008](docs/decisions/008-simple-board-core.md) and the [codebase guide](docs/codebase/README.md).

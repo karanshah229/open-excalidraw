@@ -37,7 +37,7 @@ flowchart TD
 
 What the user sees afterwards:
 
-- **Cloud mode.** Owned boards are kept in IndexedDB and synced to Firestore; shared projects come from one `listSharedProjects` call, and the home page polls every 10 s.
+- **Cloud mode.** Board names and projects are kept in IndexedDB and synced to Firestore, and board content is saved as scene objects in Cloud Storage; shared projects come from one `listSharedProjects` call, and the home page polls every 10 s.
 - **Local mode.** Everything stays in this browser. A placeholder identity appears in the Share dialog and Settings → Account, and local projects show a "Shared" badge (both are known issues; see [feature-map.md §10](feature-map.md#10-known-gaps-and-behaviour-seen-in-the-running-app)).
 
 ## J2. Create a project and board, draw, autosave
@@ -48,18 +48,23 @@ flowchart LR
   B --> C[Board saved in IndexedDB]
   C --> D[Editor opens at /boards/:id]
   D --> E[Draw]
-  E --> F[450 ms idle]
-  F --> G[Save to IndexedDB<br/>+ local history version + outbox entry]
-  G --> H{Online and signed in?}
-  H -->|yes| I[Background sync: upload images,<br/>commit scene chunks with compare-and-swap]
+  E --> G[Local IndexedDB record updated at once]
+  G --> F[450 ms idle]
+  F --> H{Cloud board and online?}
+  H -->|yes| I[Upload new images once, upload one gzip scene object,<br/>move sceneHeads revision with compare-and-swap]
   I --> J[Status: Synced]
-  H -->|no| K[Status: Synced locally]
-  I -->|generation moved on| X[Status: Conflict<br/>keep local / save as new / download]
+  I -->|someone saved first| M[Merge their scene by LWW, retry]
+  M --> I
+  H -->|offline| K[Status: Synced locally]
+  H -->|local-only board| L[Status: Synced locally, never uploads]
 ```
 
 Notes:
 
+- On the first open of a new cloud board there is no head yet: the client flushes the board metadata and calls `migrateBoardToV2`, which writes an empty head (or converts a v1 board's content).
 - Board creation in a project shared with you goes through the `createProjectBoard` callable, and the board is owned by the project owner.
+- "Conflict" appears only if the cloud scene object cannot be read; "Keep Local Version" then re-reads and merges.
+- Local-only boards when the build has no Firebase configuration: <!-- TODO(orchestrator): client bug-fix batch -->
 - The first Excalidraw change event after load only absorbs Excalidraw's own normalisation; it does not mark the board dirty.
 - Closing the tab while a save is pending triggers the browser's leave-page prompt; in-app navigation is blocked by the router until the flush finishes or the user chooses "Leave anyway".
 
@@ -89,15 +94,20 @@ flowchart TD
   A[Open /boards/:id] --> B{Signed in?}
   B -->|no| C[Silent anonymous Firebase sign-in]
   B -->|yes| D
-  C --> D[Read board share + parent project share]
+  C --> D[Read board share view + parent project share view]
   D --> E{Effective role<br/>= strongest of direct and inherited}
   E -->|none| F[Access denied card:<br/>sign in / switch account / workspace]
   E -->|Present| G[Presentation page: live slides]
   E -->|Viewer| H[Read-only editor + Make a copy]
-  E -->|Editor| I[Editor; edits saved as guest drafts<br/>and committed to the owner's board]
+  E -->|Editor| I[Editor; saves go to the same board head as the owner's]
   E -->|Owner| J[Full editor]
-  H & I & J --> K[Join lobby; collaboration starts<br/>when 2+ sessions are present]
+  H & I & J --> M{Board has a v2 head?}
+  M -->|no| N[migrateBoardToV2; a viewer whose migration fails<br/>sees 'Could not load board']
+  M -->|yes| K
+  N --> K[Join rooms/id/sessions; live sync starts<br/>when 2+ sessions are present]
 ```
+
+If the sharing policy changes while the board is open, the role is re-resolved from the board's share view. <!-- TODO(orchestrator): client bug-fix batch -->
 
 ## J5. Draw together in real time
 
@@ -106,39 +116,40 @@ sequenceDiagram
   actor A as Editor A
   participant RT as Realtime Database
   actor B as Editor B
-  A->>RT: joins lobby (solo mode, no live sync)
-  B->>RT: joins lobby → 2 sessions
-  RT-->>A: lobby changed
-  Note over A,B: Both tabs: "Connecting to live collaboration…" (read-only),<br/>refresh committed scene, mint connection epoch,<br/>publish presence, re-seed elements
+  A->>RT: writes rooms/id/sessions/A (solo, no live sync)
+  B->>RT: writes rooms/id/sessions/B → 2 sessions
+  RT-->>A: session list changed
+  Note over A,B: Both tabs: "Connecting to live collaboration…" banner (canvas stays editable),<br/>watch elements + presence, publish presence,<br/>seed elements newer than the saved head
   A->>RT: element change (LWW transaction)
   RT-->>B: element record
-  Note over B: apply with last-writer-wins,<br/>never enters B's undo stack
+  Note over B: merge with last-writer-wins,<br/>never enters B's undo stack
   A->>RT: cursor (33 ms throttle)
   RT-->>B: cursor + selection shown
   B--xRT: network drops
-  Note over B: onDisconnect clears presence and token
-  B->>RT: back online → "Refreshing board…" barrier,<br/>new epoch, re-seed
+  Note over B: onDisconnect removes B's session and presence; undo cleared
+  B->>RT: back online → re-join; "Refreshing board…" while the head is re-read from the server
 ```
 
 Limits and edge cases users can hit:
 
-- **More than 10 sessions.** Session 11 and later get view-only mode with a "Room at editor capacity" banner.
-- **Viewers.** They count in the lobby but never appear in the avatar bar.
+- **More than 10 sessions.** Session 11 and later (by server join time) get view-only mode with a "Room at editor capacity" banner and no avatar; they become editors when a slot frees. A reconnecting editor can lose its slot. <!-- TODO(orchestrator): client bug-fix batch -->
+- **Viewers.** They join the session list but never appear in the avatar bar.
 - **Undo.** Native Excalidraw undo; undo history is cleared when the connection drops or the board changes.
-- **Restore by someone else.** Every tab shows the blocking restoration modal, then reloads the restored version (J7).
+- **Restore by someone else.** Other tabs simply receive the new revision and merge it; only the person restoring sees the blocking modal (J7).
+- **Everyone leaves before the save.** The next editor to open the board recovers the newer live records and saves them.
 
 ## J6. Work offline, then reconnect
 
 ```mermaid
 flowchart LR
-  A[Offline] --> B[Edits saved to IndexedDB<br/>+ outbox; undo session ends]
+  A[Offline] --> B[Edits saved to IndexedDB, marked pending;<br/>undo session ends; status Synced locally]
   B --> C[Back online]
-  C --> D[Reconnect barrier: re-check committed head]
-  D --> E{Head generation changed<br/>or dirty edits conflict?}
-  E -->|no| F[Outbox drains: newest capture becomes head,<br/>older ones uploaded as history-only]
-  E -->|merge differs from local| G[Local tuple kept as<br/>offline-import branch in history]
-  E -->|board restored meanwhile| H[Conflict state:<br/>keep local / save as new / download]
+  C --> D["Refreshing board…": read-only while the head is re-read from the server]
+  D --> E[Pending edits merged with the newer head by LWW]
+  E --> F[One save; status Synced]
 ```
+
+There is no conflict prompt: edits made offline, edits made by others meanwhile, and even a restore made by someone else are merged element by element (the newer `version` wins). A board that was never downloaded on this device opens read-only offline.
 
 ## J7. Browse history and restore a version
 
@@ -146,23 +157,20 @@ flowchart LR
 sequenceDiagram
   actor U as User
   participant D as History dialog
-  participant F as Functions
+  participant F as Firestore + Storage
   participant T as Other tabs
   U->>D: clock icon (right rail)
-  D->>F: list versions (50 per page)
-  D->>F: load newest version (verified chunks, images, notes)
-  U->>D: pick a version → preview
+  D->>F: list sceneHeads/id/versions (newest first, paginated)
+  Note over D: first entry is "Current version"
+  U->>D: pick a version → preview (object, images, notes; writes nothing)
   U->>D: Restore this version
-  D-->>U: confirm if unsaved work would be lost
-  D->>F: restore
-  F->>F: lock Firestore + RTDB, drain live deltas,<br/>copy target into generation G+1
-  F-->>T: head shows restoreOperationId
-  Note over T: blocking "Restoring…" modal, editing gated
-  F-->>D: new version published
-  Note over U,T: every tab discards old pending work,<br/>hydrates the new head, clears undo
+  Note over U: blocking "Restoring…" modal for this user only
+  D->>F: normal save, reason restore:<br/>version elements win LWW, others tombstoned
+  F-->>T: new head revision → merged like any edit
+  Note over U: undo cleared; speaker notes restored; modal closes when durable
 ```
 
-Restoring keeps current sharing settings. Unsynced offline work from other collaborators is discarded by design (see [version-history.md §9.2](version-history.md#92-data-loss-paths-most-are-by-design)).
+Restoring keeps current sharing settings. Offline work of other collaborators is not discarded: it merges on top when they reconnect. Versions are kept server-side for 30 days (named versions longer), at most one per 5 minutes of activity plus every restore and import.
 
 ## J8. Build slides and present
 
@@ -211,7 +219,7 @@ Settings → MCP Server shows whether the bridge is reachable. Start/Stop only w
 
 - **Import.** Menu → Open file, Ctrl+O, or drop a `.excalidraw`/`.json` file. Imported elements replace the scene as one undoable step; old elements become tombstones so the change syncs correctly.
 - **Export one board.** Stock Excalidraw "Save to…" and "Export image…".
-- **Bulk download.** Project menu or Settings → Download your boards; choose Excalidraw, SVG and/or PNG; downloads numbered ZIP parts of at most 256 MB with a manifest; failed boards can be retried.
+- **Bulk download.** Project menu or Settings → Download your boards; choose Excalidraw, SVG and/or PNG; downloads numbered ZIP parts of at most 256 MB with a manifest; failed boards can be retried. Each board is the saved head plus this device's unsaved edits. Boards with no saved scene and boards whose cloud image is missing: <!-- TODO(orchestrator): client bug-fix batch -->
 
 ## J12. Manage projects
 

@@ -1,5 +1,7 @@
 # ADR 007: Safely maintain scene chunks, deletions and retained versions
 
+> **Superseded (2026-11-22)** by [ADR 008](008-simple-board-core.md). The code this ADR describes was deleted in Phase 3 of the core rework; only the migration path reads its data.
+
 - Status: Accepted — Phases 0–3 passed; Phase 4 automatic history lifecycle policy remains open; Phase 5 passed emulator and synthetic dev verification; Phase 6 explicit owner restore implementation and emulator/Puppeteer verification complete
 - Date: 2026-10-20
 - Related: [ADR 006](006-chunked-firestore-board-persistence.md), [ADR 003](003-image-access-and-soft-delete.md), [ADR 005](005-live-presentation-sharing.md)

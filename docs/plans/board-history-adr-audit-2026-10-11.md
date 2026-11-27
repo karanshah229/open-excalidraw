@@ -1,5 +1,7 @@
 # Audit of ADR 007: conflicts and ambiguities
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 - Date: 2026-10-11
 - Scope: every line of [ADR 007](../decisions/007-board-version-history-and-restore.md), including six diagrams, with the current save/notes/chunk-publication code checked where relevant.
 - Initial result: one clear behavioral conflict and nine material ambiguities.

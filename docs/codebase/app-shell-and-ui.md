@@ -1,6 +1,6 @@
 # App shell, routing, auth and shared UI chrome
 
-Scope: the whiteboard web app's entry point, router, global React contexts, Firebase wiring, the header and its dropdowns, shared dialogs (share, access denied, sign-in), the Settings page (theme, MCP status, account), the board sidebar rail, custom fonts, and build/hosting configuration for `apps/whiteboard`. Code was read at commit `fcddd8b`. Where code and docs disagree, the code is treated as correct and the disagreement is listed in [section 9](#9-observed-risks).
+Scope: the whiteboard web app's entry point, router, global React contexts, Firebase wiring, the header and its dropdowns, shared dialogs (share, access denied, sign-in), the Settings page (theme, MCP status, account), the board sidebar rail, custom fonts, and build/hosting configuration for `apps/whiteboard`. Code was read at commit `fcddd8b`; the sync-status, loading and dependency sections were updated after the core rework (Phase 3, 2026-11-22). References to `routes/board-editor.tsx:<line>` point at the pre-Phase-1 editor; that code now lives in `features/editor/*` and `features/mcp-bridge/*` (see [board-editor-and-scenes.md](board-editor-and-scenes.md)). Where code and docs disagree, the code is treated as correct and the disagreement is listed in [section 9](#9-observed-risks).
 
 ## 1. Purpose and summary
 
@@ -40,13 +40,12 @@ Authentication is Google sign-in through a Firebase popup. Anonymous Firebase us
 | `apps/whiteboard/src/lib/chunk-recovery.ts` | 18 | `vite:preloadError` handler: guarded auto-reload | `installChunkRecovery`, `CHUNK_RECOVERY_KEY` |
 | `apps/whiteboard/src/lib/utils.ts` | 4 | `cn()` = `twMerge(clsx(...))` | `cn` |
 | `apps/whiteboard/src/components/workspace-loading.tsx` | 57 | Single global loading overlay; components declare loading phases | `GlobalLoadingProvider`, `WorkspaceLoading` |
-| `apps/whiteboard/src/components/board-loading.tsx` | 26 | Board-route Suspense fallback; listens to `board-load:<id>` progress events | `BoardLoading` |
+| `apps/whiteboard/src/components/board-loading.tsx` | 26 | Board-route Suspense fallback; listens to `board-load:<id>` progress events (no producer since Phase 3) | `BoardLoading` |
 | `apps/whiteboard/src/components/sign-in-screen.tsx` | 36 | Full-page sign-in card (Google / continue locally) | `SignInScreen` |
 | `apps/whiteboard/src/components/user-dropdown.tsx` | 50 | Avatar menu: Preferences, Logout | `UserDropdown` |
 | `apps/whiteboard/src/components/access-denied.tsx` | 98 | "You need access" card for boards/projects | `AccessDenied` |
 | `apps/whiteboard/src/components/share-modal.tsx` | 808 | Share dialog for boards and projects (people, roles, general access, copy link) | `ShareModal`, `ShareModalProps` |
 | `apps/whiteboard/src/components/sync-status-dropdown.tsx` | 461 | Header popover: save/sync state, conflict actions, history-upload status, board details | `SyncStatusDropdown`, `EditorStatus`, `SyncStatusDropdownProps` |
-| `apps/whiteboard/src/components/use-history-sync-status.ts` | 97 | Counts pending/blocked board-history outbox entries for the current user and board | `useHistorySyncStatus` |
 | `apps/whiteboard/src/components/board-info-dropdown.tsx` | 238 | Read-only board-details popover (used for read-only boards) | `BoardInfoDropdown`, `BoardInfoDropdownProps` |
 | `apps/whiteboard/src/components/ui/button.tsx` | 22 | shadcn-style CVA button (`ui-button--default/outline/ghost`, `--icon`) | `Button`, `ButtonProps` |
 | `apps/whiteboard/src/components/ui/input.tsx` | 10 | `ui-input` wrapper | `Input`, `InputProps` |
@@ -126,7 +125,7 @@ Other browser-storage keys owned by this area:
 |---|---|---|
 | Pre-paint theme | Inline script applies `data-theme` and `.dark` before React loads, so there is no flash of the wrong theme | `apps/whiteboard/index.html:36-52` |
 | Global loading overlay | One spinner with a message and optional `NN%`; components register phases instead of drawing their own spinner | `apps/whiteboard/src/components/workspace-loading.tsx:7-56` |
-| Board load progress | Percentage from `board-load:<boardId>` CustomEvents (`{completed,total}`) | `apps/whiteboard/src/components/board-loading.tsx:10-24` |
+| Board load progress | `BoardLoading` listens for `board-load:<boardId>` CustomEvents (`{completed,total}`), but nothing dispatches them since Phase 3, so only the spinner shows | `apps/whiteboard/src/components/board-loading.tsx` |
 | Sign-in screen | "Continue with Google" (disabled when Firebase is not configured, with a hint) and "Continue without signing in"; shows auth error | `apps/whiteboard/src/components/sign-in-screen.tsx:15-32` |
 | Local-only mode | Sets the localStorage flag and skips the gate | `apps/whiteboard/src/app.tsx:69-72` |
 | Header | Brand logo/home link, nav slot, status slot, avatar menu or **Sign in** button (Google popup) | `apps/whiteboard/src/app.tsx:78-99` |
@@ -165,10 +164,9 @@ Other browser-storage keys owned by this area:
 
 | Feature | Behavior | Implementation |
 |---|---|---|
-| Sync status popover (editable boards) | Info button in the header. Colored state row with title and description for 8 `EditorStatus` values. Uses `data-sync-status`, `data-history-*` and `data-testid="board-info-open"` | `apps/whiteboard/src/components/sync-status-dropdown.tsx:24-32,59-125,259-299` |
-| Conflict resolution buttons | **Save local draft as new board**, **Download local draft**, **Keep Local Version** (callbacks from the board editor) | `sync-status-dropdown.tsx:301-335` |
-| Sync error banner | `lastSyncError` for "Sync failed" and "Local save failed" | `sync-status-dropdown.tsx:337-342` |
-| History upload status | "Board synced; history pending/failed/unavailable/checking"; pending-count text; history error banner | `sync-status-dropdown.tsx:190-221,344-354`; `apps/whiteboard/src/components/use-history-sync-status.ts` |
+| Sync status popover (editable boards) | Info button in the header. Colored state row with title and description for the 7 `EditorStatus` values. Uses `data-sync-status` and `data-testid="board-info-open"` | `apps/whiteboard/src/components/sync-status-dropdown.tsx:24-32,59-125,259-299` |
+| Conflict resolution button | **Keep Local Version**, shown only in the Conflict state (a cloud scene that failed validation); it re-reads the head and merges | `sync-status-dropdown.tsx` (`onResolveConflict`) |
+| Sync error banner | `lastSyncError` (from `syncErrorText`) for "Sync failed" and "Conflict" | `sync-status-dropdown.tsx:337-342` |
 | Board details | Filename `<name>.excalidraw` with copy button, version `v<revision>`, owner (signed-in users only), last updated (absolute and relative), created, file size and element count (computed only while open) | `sync-status-dropdown.tsx:223-257,360-456` |
 | Board details (read-only boards) | Same details without sync state | `apps/whiteboard/src/components/board-info-dropdown.tsx:59-238`; chosen at `apps/whiteboard/src/routes/board-editor.tsx:3475-3503` |
 | Panel rail | Vertical rail portaled into the editor container: **Library**, **Slides** (tooltip `Slides · N`), **Search** toggle the native default sidebar's tab (clicking the active tab closes it); **Help** opens Excalidraw's help dialog (Excalidraw's own `?` shortcut also works); footer actions slot | `apps/whiteboard/src/features/sidebar/board-sidebar.tsx:8-12,70-104` |
@@ -297,30 +295,24 @@ Board edits inside a project always write `inheritProjectAccess: false` plus the
 
 ```mermaid
 flowchart TD
-  BE["board-editor computes EditorStatus 'state'<br/>(routes/board-editor.tsx, other area)"] --> SSD["SyncStatusDropdown"]
-  SSD --> C1{"cloudSyncEnabled = cloudHistoryEnabled && isFirebaseConfigured"}
-  C1 --> H["useHistorySyncStatus(boardId, enabled, open)"]
-  H --> H1["identity = auth.currentUser.uid (incl. anonymous)"]
-  H1 --> H2["refresh(): boardHistoryStore.listOutbox(boardId)<br/>filter identity match && !receipt"]
-  H2 --> H3["pending = count; failed = retryState 'blocked'; error = first lastError"]
-  H3 -. "triggered by" .-> T["mount · 'board-history-local-save' · 'board-history-sync-status' · 'board-sync:&lt;id&gt;' · focus · visibilitychange · 2 s interval while popover open"]
-  SSD --> D{"state == 'Synced' and (pending or error or checking)?"}
-  D -- no --> BASE["getStatusConfig(state) (sync-status-dropdown.tsx:59-125)"]
-  D -- "failed > 0" --> F1["'Board synced; history upload failed' (error)"]
-  D -- "error" --> F2["'Board synced; history status unavailable' (error)"]
-  D -- "pending/checking" --> F3["'Board synced; history pending/checking' (local)"]
+  SES["BoardSession status$ (SyncStatus)<br/>features/board-core"] --> MAP["editorStatusFromSync<br/>persistence/v2/status-map.ts"]
+  MAP --> ST["EditorStatus 'state'"] --> SSD["SyncStatusDropdown"]
+  SES --> ERR["syncErrorText → lastSyncError"] --> SSD
+  SSD --> CFG["getStatusConfig(state, cloudSyncEnabled)"]
+  SSD -- "state == 'Conflict'" --> KEEP["Keep Local Version → onResolveConflict (re-read head and merge)"]
 ```
 
-| `EditorStatus` | Title shown | Color theme |
-|---|---|---|
-| Loading board | Loading board | saving |
-| Saving | Saving (spinning icon) | saving |
-| Synced locally | Synced locally ("Saved to this device only" or "Syncing to cloud") | local |
-| Synced | All changes saved (unless history is pending; see diagram) | synced |
-| Sync failed | Cloud sync paused | error |
-| Conflict | Sync conflict (plus action buttons) | conflict |
-| Local save failed | Local save failed | error |
-| Project deleted | Project deleted | error |
+| `SyncStatus.kind` | `EditorStatus` | Title shown | Color theme |
+|---|---|---|---|
+| `loading` | Loading board | Loading board | saving |
+| `saved-locally`, `saving` | Saving | Saving (spinning icon) | saving |
+| `local-only`; `offline`/`reconnecting` with pending edits | Synced locally | Synced locally ("Saved to this device only" or "Syncing to cloud") | local |
+| `synced`; `offline`/`reconnecting` without pending edits | Synced | All changes saved | synced |
+| `error`, `blocked` | Sync failed | Cloud sync paused | error |
+| `conflict` (unreadable cloud scene only) | Conflict | Sync conflict (plus Keep Local Version) | conflict |
+| — (project deleted) | Project deleted | Project deleted | error |
+
+The v1 history-outbox indicator ("Board synced; history pending/failed") and its hook `use-history-sync-status.ts` were deleted in Phase 3, as was the "Local save failed" state.
 
 ### 6.6 MCP status probe
 
@@ -348,7 +340,7 @@ flowchart LR
 | `VITE_FIREBASE_AUTH_EMULATOR_PORT` (9099), `_FIRESTORE_EMULATOR_PORT` (8080), `_DATABASE_EMULATOR_PORT` (9000), `_STORAGE_EMULATOR_PORT` (9199) | `firebase.ts:103-117` | **no** | Emulator ports; host is `window.location.hostname` (`firebase.ts:100`). Defaults match `firebase.json` `emulators` |
 | `VITE_RECAPTCHA_SITE_KEY` (alias `VITE_FIREBASE_APPCHECK_KEY`) | `firebase.ts:54` | yes | App Check site key for `ReCaptchaEnterpriseProvider` (`firebase.ts:78-81`). Without it App Check is inactive (warning in production off localhost) |
 | `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` | `firebase.ts:63-68` | yes | In DEV **or on localhost/127.0.0.1/[::1]**, sets `self.FIREBASE_APPCHECK_DEBUG_TOKEN` (a value of `true` or unset means auto-generate) |
-| `VITE_FIREBASE_SYNC_ACCESS_FUNCTION_REGION` | `firebase.ts:169-171` (consumed by `features/sharing/project-service.ts` and `features/collaboration/connection-epoch-service.ts`) | **no** | Region of the sync-access callable functions; no fallback by design (`.env.example`) |
+| `VITE_FIREBASE_SYNC_ACCESS_FUNCTION_REGION` | `firebase.ts:169-171` (consumed by `features/sharing/project-service.ts`) | **no** | Region of the sync-access callable functions; no fallback by design (`.env.example`) |
 | `VITE_MCP_BRIDGE_URL` | `features/settings/use-mcp-status.ts:45` | **no** | Bridge WebSocket URL for the settings probe; default `ws://127.0.0.1:8787` |
 | `BASE_URL` (Vite built-in) | `whiteboard-fonts.ts:268` | built-in | Font URL prefix `…/fonts/<file>.woff2` |
 | `DEV` / `PROD` (Vite built-in) | `auth-context.tsx:34`, `firebase.ts:63,71` | built-in | DEV-only e2e user override; App Check behavior |
@@ -384,7 +376,7 @@ Other config notes:
 | `features/workspace/download-boards-modal.tsx` | `settings-page.tsx:2,42` | "Download your boards" |
 | `features/sharing/sharing-service.ts` (`getShareConfig`, `saveShareConfig`, `cachedShareConfig`, types) | `share-modal.tsx:6,60,76,95,185,193` | Load and save board share policy |
 | `features/sharing/project-service.ts` `list(id, true)` | `share-modal.tsx:195` | Refresh the project policy after an `functions/aborted` conflict |
-| `@agentic-whiteboard/storage` `boardHistoryStore.listOutbox` (dynamic import) and `BoardScene` type | `use-history-sync-status.ts:38`; `share-modal.tsx:10` | History outbox counts; scene type |
+| `@agentic-whiteboard/storage` `BoardScene` type | `share-modal.tsx` | Scene type (the outbox counter `use-history-sync-status.ts` was deleted in Phase 3) |
 | `@excalidraw/excalidraw` **patched** `registerCustomFonts`, `loadCustomFonts`, `DefaultSidebar.onDock`; CSS | `whiteboard-fonts.ts:1`, `font-loading.ts:1`, `board-sidebar.tsx:56-57`, `main.tsx:9` | Implemented in `patches/@excalidraw__excalidraw@0.18.1.patch` |
 | Vite dev-server middleware → `pnpm --filter @agentic-whiteboard/mcp dev` (packages/mcp) | `use-mcp-status.ts:241,295`; `vite.config.ts:48` | Start and stop the MCP process locally |
 | MCP browser bridge WebSocket (packages/mcp) | `use-mcp-status.ts:106,253` | Liveness probe only; no protocol messages are sent |
@@ -393,7 +385,7 @@ Other config notes:
 
 | Export | Callers |
 |---|---|
-| `lib/firebase.ts` getters | `features/sharing/*`, `features/collaboration/*`, `features/scenes/scene-service.ts`, `features/assets/scene-assets.ts`, `features/workspace/{workspace-api,history-sync,export-boards}.ts`, `features/mcp-bridge/slide-data-operations.ts`, `routes/board-editor.tsx` |
+| `lib/firebase.ts` getters | `features/board-core/services.ts`, `features/sharing/{sharing-service,project-service}.ts`, `features/scenes/scene-reader-v2.ts`, `features/workspace/{workspace-api,export-boards}.ts`, `features/editor/persistence/{use-board-persistence.ts,v2/board-access.ts}`, `features/editor/components/board-canvas.tsx`, `features/mcp-bridge/{slide-data-operations,use-mcp-bridge}.ts`, `routes/presentation.tsx` |
 | `useAuth` | `routes/board-editor.tsx`, `routes/presentation.tsx`, `features/workspace/{workspace-home,board-preview}.tsx` |
 | `useTheme` | `routes/board-editor.tsx`, `routes/presentation.tsx`, `features/history/history-dialog.tsx`, `features/workspace/board-preview.tsx` |
 | `useAppChrome` | `routes/presentation.tsx:42` |
@@ -409,10 +401,7 @@ Other config notes:
 
 | Event | Producers |
 |---|---|
-| `board-load:<boardId>` | `features/scenes/scene-service.ts`, `features/history/history-service.ts` |
-| `board-sync:<boardId>` | `features/workspace/workspace-api.ts`, `routes/board-editor.tsx` |
-| `board-history-local-save` | `features/workspace/workspace-api.ts`, `features/slides/*`, `routes/board-editor.tsx` |
-| `board-history-sync-status` | `features/workspace/history-sync.ts` |
+| `board-load:<boardId>` | None since Phase 3 (the chunked loader and `history-service.ts` were deleted); `BoardLoading` still listens, so no percentage is shown |
 | `vite:preloadError` | Vite runtime |
 
 ## 9. Observed risks

@@ -1,5 +1,7 @@
 # Chunked board implementation log
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 - Started: 2026-10-10 (IST)
 - Guide: [ADR 006](../decisions/006-chunked-firestore-board-persistence.md)
 - Owner: main orchestrator `/root`; only the orchestrator updates this file.

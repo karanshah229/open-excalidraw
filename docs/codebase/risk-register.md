@@ -1,85 +1,112 @@
 # Risk register
 
-A ranked list of the likely bugs, security holes, data-loss paths and cost risks found while documenting the codebase at commit `fcddd8b`. Each row links to the area doc that has the full reasoning; the IDs in the **Source** column are that doc's own risk numbers.
+A ranked list of the likely bugs, security holes, data-loss paths and cost risks found while documenting the codebase at commit `fcddd8b`, with their status after the core rework (branch `rework/simple-core`, Phase 3, 2026-11-22). Each row links to the area doc that has the full reasoning.
 
-**How these were found.** By reading code, not by running it. Only rows marked **verified** were re-checked against the code by a second reader. **Observed** means the behaviour was reproduced in the running app on `localhost:5173`. Everything else is a strong lead to confirm (a failing test or a reproduction) before fixing.
+**How these were found.** By reading code, not by running it, unless marked **observed** (reproduced in the running app) or **verified** (re-checked by a second reader). Later rows were found by the ported test suites and the security probes.
 
 **Severity.** *Critical*: security hole reachable today, or silent loss of user data. *High*: wrong data, a stuck board, or a security weakness that needs an unusual setup. *Medium*: visible bug, cost leak or reliability issue. *Low*: cosmetic, stale docs or dead code.
 
+**Status values.** *Fixed (commit)*: fixed on `rework/simple-core`, not deployed. *Subject removed*: the code the risk lived in was deleted with the v1 core (client `69bfa2c`, server `eb8c8c1`). *Open*: still applies.
+
 ## Summary
 
-| Severity | Count | Main themes |
+| Severity | Open | Main open themes |
 |---|---|---|
-| Critical | 5 | Local MCP bridge open to the network; share data readable by link holders; link editors can manage whole projects; epoch hijack; lobby rule hole |
-| High | 13 | Stale saves after collab ends, cross-board save, stuck restores, history listing cap, cleanup sweep stalls, latent chunk deletion |
-| Medium | 15 | Undo folding in remote changes, MCP op stalls, image load fragility, Firestore cost, local-mode bugs |
+| Critical | 0 | — (C1–C5 fixed; #11 and #13 fixed; all undeployed) |
+| High | see note | The client bug-fix batch items (see [Open after Phase 3](#open-after-phase-3)) are unverified |
+| Medium | 7 | MCP revision check and `share_board` defaults, stuck pending policy, silent workspace errors, local-mode bugs, polling cost |
 | Low | many | Stale docs, dead code, cosmetic labels; see the area docs |
 
 ## Critical
 
-All five were fixed on branch `rework/simple-core` in commit `2a59f2b` (not yet deployed); see [../rework/security-fixes.md](../rework/security-fixes.md) for the deploy order.
+| ID | Area | Risk | Status | Source |
+|---|---|---|---|---|
+| C1 | MCP bridge | The bridge WebSocket bound every interface with no Origin check or pairing token | Fixed (`2a59f2b`) | [security-fixes.md](../rework/security-fixes.md#c1-mcp-bridge) |
+| C2 | Sharing | Link holders could read every invitee's and the owner's email from `boardShares`/`projectShares` | Fixed (`2a59f2b`): owner-only policies, email-free views | [security-fixes.md](../rework/security-fixes.md#c2-share-documents-leak-emails) |
+| C3 | Sharing | Link and invited editors could rename, re-share or delete a project | Fixed (`2a59f2b`) | [workspace-projects-sharing R1](workspace-projects-sharing.md#9-observed-risks) |
+| C4 | Collaboration | Any editor could rotate another tab's connection epoch | Fixed (`2a59f2b`), then subject removed (no epochs in v2) | [security-fixes.md](../rework/security-fixes.md) |
+| C5 | Collaboration | Readers could write permanent fake `activeSessions` lobby records | Fixed (`2a59f2b`), then subject removed (no lobby in v2) | [security-fixes.md](../rework/security-fixes.md) |
 
-| ID | Area | Risk | Where | Status | Source |
-|---|---|---|---|---|---|
-| C1 | MCP bridge | The bridge WebSocket server binds every network interface (no `host`) and has no Origin check or pairing token. Any device on the same network, or any local process, can become the "browser adapter" (receive the agent's operations and forge results), or send `share_board` / `share_project` / `clear_canvas` to a signed-in tab, including the production site, which always tries `ws://127.0.0.1:8787` | `packages/mcp/src/index.ts:712`; `apps/whiteboard/src/routes/board-editor.tsx:2046-2555` | **fixed on `rework/simple-core` (2a59f2b)** | [slides-presentation-mcp §9.1](slides-presentation-mcp.md#91-security-local-bridge) |
-| C2 | Sharing | Anyone who can read a board or project share, including signed-out link visitors, can `get` the whole `boardShares` / `projectShares` document, which contains every invitee's email and the owner's email. This bypasses the redaction the callables do | `firestore.rules:52-58` | **fixed on `rework/simple-core` (2a59f2b)** | [workspace-projects-sharing R2](workspace-projects-sharing.md#9-observed-risks) |
-| C3 | Sharing | Any signed-in user who holds a project **link-editor** URL passes the `canManage` check, so they can rename, re-share or soft-delete the owner's project. There is no restore path, although the UI message promises one | `functions/src/project-access.ts:184-188`; `apps/whiteboard/src/features/workspace/workspace-api.ts:48` | **fixed on `rework/simple-core` (2a59f2b)** | [workspace-projects-sharing R1](workspace-projects-sharing.md#9-observed-risks) |
-| C4 | Collaboration | `mintSceneConnectionEpoch` rotates the epoch for any `sessionId` without checking the record's `userId`. Session IDs are visible in presence, so any editor can knock another person's tab offline; that tab's writes are then silently denied | `functions/src/scene-connection-epoch.ts:58-62` | **fixed on `rework/simple-core` (2a59f2b)** | [realtime-collaboration R1](realtime-collaboration.md#rule-and-server-holes) |
-| C5 | Collaboration | Any reader, including anonymous public-link visitors, can write permanent fake `activeSessions` records. This forces collaboration on for everyone, blocks compaction forever and defers generation reset | `database.rules.json:80-81` | **fixed on `rework/simple-core` (2a59f2b)** | [realtime-collaboration R3](realtime-collaboration.md#rule-and-server-holes) |
+## Found after Phase 3
+
+| ID | Area | Risk | Status | Source |
+|---|---|---|---|---|
+| S11 | Storage | Download-token URLs kept working after a reader lost access | Fixed (`cbee537`). Tokens leaked before deploy stay valid until the board's next access narrowing; a one-off revocation run is advisable | [security-fixes.md #11](../rework/security-fixes.md#11-storage-token-urls-outlive-revocation) |
+| S13 | Collaboration | A link viewer could back-date room sessions to take live-editor slots | Fixed in rules (`cbee537`); client ranking by `canEdit`: <!-- TODO(orchestrator): client bug-fix batch --> | [security-fixes.md #13](../rework/security-fixes.md#13-forged-room-joinedat) |
+| V1 | Collaboration | A hidden tab that received one peer update swallowed every later edit while showing "Synced" | Fixed (`ca0c937`) | [realtime-collaboration.md](realtime-collaboration.md#5-user-visible-features) |
+| V2 | Scenes | A CAS race reported as permission-denied blocked a collaborator until reload | Fixed (`fe2e2b0`) | [board-editor-and-scenes §6.2](board-editor-and-scenes.md#62-edit-and-save) |
+| V3 | Scenes | The store replayed its own commit as a remote head, which could swallow the next edit | Fixed (`d70c5b5`) | [board-editor-and-scenes §6.2](board-editor-and-scenes.md#62-edit-and-save) |
+| V4 | Scenes | The final frame of a slow gesture was never saved or broadcast (session state aliased Excalidraw's element objects) | Fixed (`a68dfa1`) | [v2-integration.md](../rework/v2-integration.md) |
+
+### Open after Phase 3
+
+These are the product issues the ported suites found that the client bug-fix batch is working on. <!-- TODO(orchestrator): client bug-fix batch -->
+
+| Area | Issue | Ledger |
+|---|---|---|
+| Local mode | Local-only boards cannot open without a Firebase configuration | contract item 47 |
+| Access | Access changes are not applied live in an open tab | B72, B73 |
+| Access | An owner gets "Could not load board" when the share-policy read times out | B70 |
+| Export | A board with no head and no local record cannot be exported | — |
+| Export | A missing cloud image is exported silently | B80 |
+| Sharing | `saveShareConfig` copies a local scene into the policy payload | — |
+| Collaboration | Live-room ranking counts viewer sessions toward the 10-editor cap | — |
 
 ## High
 
-| ID | Area | Risk | Where | Status | Source |
-|---|---|---|---|---|---|
-| H1 | Editor | When collaboration drops back to solo, the save uses `appStateRef`, which only tracks the selection, so it writes the load-time background and grid and drops the deletion ledger. "Make a copy" and Share use the same stale value | `board-editor.tsx:2803-2815`, `2953` | from area doc | [board-editor-and-scenes §9](board-editor-and-scenes.md#likely-bugs-and-races) |
-| H2 | Editor | `pendingSceneRef` is not reset on board or account change and the component is not remounted on route change. After a failed flush plus "Leave anyway", board A's scene can be saved into board B | `board-editor.tsx:1432-1460`, `2892` | from area doc | [board-editor-and-scenes §9](board-editor-and-scenes.md#likely-bugs-and-races) |
-| H3 | Collaboration | A client never re-mints after a permission-denied write. A peer admitted while the fence bumps `admissionEpoch` stops syncing with no visible error | `functions/src/scene-collaboration-fence.ts`; `collaboration-service.ts` | from area doc | [realtime-collaboration R2](realtime-collaboration.md#rule-and-server-holes) |
-| H4 | History | After an ambiguous restore reply, any restore of a different version throws until the tab closes | `apps/whiteboard/src/features/history/history-service.ts:209-211` | from area doc | [version-history §9.1](version-history.md#91-bugs-races-and-stuck-states) |
-| H5 | History | Listing is capped at 512 branches and branches are never cleaned, so a busy board loses history browsing | `functions/src/board-history.ts:104-113` | from area doc | [version-history §9.1](version-history.md#91-bugs-races-and-stuck-states) |
-| H6 | History | One failing board aborts the hourly cleanup sweep before its cursor is saved, stalling cleanup for every board | `functions/src/board-history-cleanup.ts:83-84` | from area doc | [version-history §9.1](version-history.md#91-bugs-races-and-stuck-states) |
-| H7 | History | Restore and recovery both time out at 120 s, so a board too large to restore in time stays locked for up to 30 minutes | `functions/src/board-history.ts:790` | from area doc | [version-history §9.1](version-history.md#91-bugs-races-and-stuck-states) |
-| H8 | History | A successful restore silently discards offline collaborators' unsynced work (intended by the ADR, but the largest silent-loss path) | — | by design | [version-history §9.2](version-history.md#92-data-loss-paths-most-are-by-design) |
-| H9 | Backend | Generation-reset publish writes no `chunkReferences`; the hourly history sweep deletes unreferenced chunks after 24 h. Named and pre-restore versions are likewise unprotected. **Latent**: these paths have no caller in the app today, but any future "restore named version" UI or MCP tool would lose data the next day | `functions/src/scene-generation-reset.ts:341-372`; `board-history-cleanup.ts:201,239-249` | verified, latent | [backend-functions R1, R2](backend-functions.md#9-observed-risks) |
-| H10 | Backend | Generation-reset safety checks only look at legacy `boards/{id}/elements`, not `generations/{G}/elements`, so live edits can be lost | `functions/src/scene-generation-reset.ts` | from area doc, latent (same caller gap as H9) | [backend-functions R8](backend-functions.md#9-observed-risks) |
-| H11 | Backend | Crashed repack or compaction jobs cannot be recovered, GC recovery is not deployed, and reset failures leave admission closed, so a board can stay stuck | `functions/src/board-scenes.ts`, `scene-maintenance-gc.ts` | from area doc | [backend-functions R9, R10](backend-functions.md#9-observed-risks) |
-| H12 | Backend | Firestore rules let an editor create unlimited 512 KiB chunks with any ID against one upload; duplicate slots also block GC | `firestore.rules:157-169` | from area doc | [backend-functions R6](backend-functions.md#9-observed-risks) |
-| H13 | Slides / MCP | MCP `set_slide_notes` sends no `generation`, so it fails with `BOARD_GENERATION_CONFLICT` on any board that has been restored | `apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts:227-235` | from area doc | [slides-presentation-mcp §9.2](slides-presentation-mcp.md#92-bugs-and-races) |
+| ID | Area | Risk | Status |
+|---|---|---|---|
+| H1 | Editor | Collab → solo save used a stale `appStateRef` and dropped the deletion ledger | Fixed in Phase 1 (`fc3513b`, regression test); code since replaced |
+| H2 | Editor | `pendingSceneRef` survived board/account changes, so board A's scene could be saved into board B | Fixed in Phase 1 (`fc3513b`, regression test); code since replaced |
+| H3 | Collaboration | No re-mint after a permission-denied write | Subject removed |
+| H4 | History | After an ambiguous restore reply, other restores threw until the tab closed | Subject removed (restore is a normal save) |
+| H5 | History | Listing capped at 512 branches | Subject removed (no branches) |
+| H6 | History | One failing board aborted the hourly cleanup sweep | Subject removed; `cleanupV2Scenes` isolates per-board errors |
+| H7 | History | Restore timeouts left large boards locked | Subject removed (no restore lock) |
+| H8 | History | A restore discarded offline collaborators' unsynced work | Resolved by design: restores merge with offline edits by LWW |
+| H9 | Backend | Generation-reset publish wrote no chunk references (latent loss) | Subject removed |
+| H10 | Backend | Generation-reset checks missed generation rooms | Subject removed |
+| H11 | Backend | Crashed repack/compaction jobs left boards stuck | Subject removed |
+| H12 | Backend | Editors could create unlimited 512 KiB chunks | Subject removed; scene objects are ≤ 32 MiB, create-once |
+| H13 | Slides / MCP | `set_slide_notes` failed with `BOARD_GENERATION_CONFLICT` on restored boards | Subject removed (notes carry no generation) |
 
 ## Medium
 
-| ID | Area | Risk | Where | Status | Source |
-|---|---|---|---|---|---|
-| M1 | Editor | Two remote applies call `updateScene` without `captureUpdate`, so remote changes can fold into the local user's undo stack | `board-editor.tsx:1861`, `1969` | from area doc | [board-editor-and-scenes §9](board-editor-and-scenes.md#likely-bugs-and-races) |
-| M2 | Editor / MCP | An operation handler that throws, or an unknown slide command, leaves `operationRef` set, which stops scene publishing to the bridge for the rest of the session | `board-editor.tsx:3042` | from area doc | [slides-presentation-mcp §9.2](slides-presentation-mcp.md#92-bugs-and-races) |
-| M3 | Editor | One unreadable image fails the whole board load (`Promise.all`, no concurrency limit) | `apps/whiteboard/src/features/assets/scene-assets.ts:117` | from area doc | [board-editor-and-scenes §9](board-editor-and-scenes.md#likely-bugs-and-races) |
-| M4 | Editor | Every change runs three full `JSON.stringify` signatures, two ledger reconciles and a full-scene fingerprint; large boards will lag | `board-editor.tsx:185-225`, `2912-3054` | from area doc | [board-editor-and-scenes §9](board-editor-and-scenes.md#performance-and-memory) |
-| M5 | MCP | `expectedRevision` is only checked on the MCP server against its cached revision; timed-out operations can still apply later | `packages/mcp/src/index.ts:37-46`, `732` | from area doc | [slides-presentation-mcp §9.2](slides-presentation-mcp.md#92-bugs-and-races) |
-| M6 | MCP | `share_board` has no client-side owner check (unlike `share_project`) and `inviteRole` defaults to `editor` | `slide-data-operations.ts:44-70` | from area doc | [slides-presentation-mcp §9.2](slides-presentation-mcp.md#92-bugs-and-races) |
-| M7 | Collaboration | Presence display fields are not type-checked: an editor can crash every peer's avatar bar, and an arbitrary `avatarUrl` leaks peers' IP addresses | `database.rules.json` presence rules | from area doc | [realtime-collaboration R4](realtime-collaboration.md#rule-and-server-holes) |
-| M8 | Collaboration | Rooms are rarely compacted and `system/sceneConnectionEpochs` gains a record per page load that is never removed | `functions/src/index.ts`; `collaboration-service.ts:205` | from area doc | [realtime-collaboration R5, R6](realtime-collaboration.md#leaks-and-lingering-state) |
-| M9 | Collaboration | Viewers count in the lobby and can be picked as the persist leader; on legacy boards nobody then saves remote changes | `sharing-service.ts` | from area doc | [realtime-collaboration](realtime-collaboration.md#9-observed-risks) |
-| M10 | History / cost | Every load, preview and sync step writes a `readContexts` doc, but cleanup deletes only 100 per hour across all boards; the outbox worker does about 2N full board downloads for N captures | `board-history-cleanup.ts:56-68`; `history-sync.ts:135,372,396` | from area doc | [version-history §9.3](version-history.md#93-cost-risks) |
-| M11 | Backend / cost | Every commit writes one `chunkReferences` doc per referenced chunk (reused ones included) and reads the full base scene; the 10k-document GC census limit is hit after about 2,500 saves | `functions/src/board-scenes.ts`; `scene-maintenance-planner.ts` | from area doc | [backend-functions R5, R7](backend-functions.md#9-observed-risks) |
-| M12 | Workspace / cost | Home page polls every 10 s, and each visible thumbnail loads a full scene; `listSharedProjects` queries projects one by one | `workspace-home.tsx:82-96`; `workspace-api.ts:660-759` | from area doc | [workspace-projects-sharing R12](workspace-projects-sharing.md#9-observed-risks) |
-| M13 | Sharing | If the access function dies mid-change, `pending: true` is never cleared and non-owners stay locked out | `functions/src/project-access.ts:130-143` | from area doc | [workspace-projects-sharing R4](workspace-projects-sharing.md#9-observed-risks) |
-| M14 | Workspace | Create and delete failures are only logged to the console; boards shared directly (not via a project) never appear on the home page | `workspace-api.ts:671` | from area doc | [workspace-projects-sharing R6, R9](workspace-projects-sharing.md#9-observed-risks) |
-| M15 | Local mode | Local guest projects show a "Shared" badge and can't be managed; board delete calls a callable that rejects guests; a fixed placeholder identity is shown in Share and Account | `workspace-home.tsx:313-324`; `lib/user-context.tsx:20-24` | observed | [workspace-projects-sharing R7, R8](workspace-projects-sharing.md#9-observed-risks), [app-shell-and-ui §9](app-shell-and-ui.md#9-observed-risks) |
+| ID | Area | Risk | Status | Source |
+|---|---|---|---|---|
+| M1 | Editor | Remote applies without `captureUpdate` folded into undo | Fixed in Phase 1 (`fc3513b`); v2 applies always use `NEVER` | [board-editor-and-scenes §5.5](board-editor-and-scenes.md#55-undo-and-redo) |
+| M2 | Editor / MCP | A throwing operation left `operationRef` set and stopped scene publishing | Fixed in Phase 1 (`fc3513b`) | [slides-presentation-mcp](slides-presentation-mcp.md) |
+| M3 | Editor | One unreadable image failed the whole board load | Subject removed (`scene-assets.ts`); image loss on export: <!-- TODO(orchestrator): client bug-fix batch --> | — |
+| M4 | Editor | Three full signatures and two ledger reconciles per change | Subject removed; v2 caches per-element signatures (`dirty.ts`) | — |
+| M5 | MCP | `expectedRevision` is checked only on the MCP server against its cached revision; timed-out operations can still apply | Open | [slides-presentation-mcp](slides-presentation-mcp.md) |
+| M6 | MCP | `share_board` has no client-side owner check and `inviteRole` defaults to `editor` | Open | [slides-presentation-mcp](slides-presentation-mcp.md) |
+| M7 | Collaboration | Untyped presence fields could crash peers' avatar bars | Fixed: v2 presence rules type and limit every field, `https` avatars only | [realtime-collaboration §3](realtime-collaboration.md#3-rtdb-data-tree) |
+| M8 | Collaboration | Rooms rarely compacted; epoch records leaked | Subject removed; daily room cleanup | — |
+| M9 | Collaboration | Viewers counted in the lobby and could become the persist leader | Lobby removed; viewers never persist. Viewers still count toward the editor cap (see Open after Phase 3) | [realtime-collaboration C2](realtime-collaboration.md#9-observed-risks) |
+| M10 | History / cost | `readContexts` writes and 2N downloads per N captures | Subject removed | — |
+| M11 | Backend / cost | One `chunkReferences` doc per chunk per commit | Subject removed; one object + one head write per save | — |
+| M12 | Workspace / cost | Home polls every 10 s; `listSharedProjects` queries projects one by one | Open (thumbnails now cost one object download each) | [workspace-projects-sharing R12](workspace-projects-sharing.md#9-observed-risks) |
+| M13 | Sharing | `pending: true` can stay stuck if the access function dies mid-change | Open | [workspace-projects-sharing R4](workspace-projects-sharing.md#9-observed-risks) |
+| M14 | Workspace | Create and delete failures only logged; directly shared boards missing from home | Open | [workspace-projects-sharing R6, R9](workspace-projects-sharing.md#9-observed-risks) |
+| M15 | Local mode | Guest projects show "Shared" and can't be managed; board delete calls a callable that rejects guests | Open (observed) | [workspace-projects-sharing R7, R8](workspace-projects-sharing.md#9-observed-risks) |
+| M16 | Collaboration | A reconnecting editor can lose its live-editor slot to a spectator (new server `joinedAt` on rejoin) | Open | [realtime-collaboration C1](realtime-collaboration.md#9-observed-risks) |
+| M17 | History | The history dialog text says every version is kept 30 days and a restore hides later versions; neither is true in v2 | Open | [version-history H1](version-history.md#9-observed-risks) |
 
 ## Engineering and process risks
 
-| ID | Risk | Where | Source |
+| ID | Risk | Status | Source |
 |---|---|---|---|
-| P1 | No CI, and `pnpm test` cannot run on Windows (no shell for `pnpm`/`firebase`, directory symlinks, raw `D:\` paths to `import()`, 29 tests with a hard-coded macOS Chrome path) | `tests/run-*.mjs` | [testing-and-tooling](testing-and-tooling.md) |
-| P2 | `image-persistence.test.mjs --live=production` uploads to production; `image-token-migration.py --apply` changes live Storage metadata | `tests/image-persistence.test.mjs:11-21` | [testing-and-tooling](testing-and-tooling.md) |
-| P3 | `.worktreeinclude` copies production env files into every new worktree | `.worktreeinclude:4-5` | [testing-and-tooling](testing-and-tooling.md) |
-| P4 | Vite loads the committed `vite.config.js`, not `vite.config.ts`; edits to the `.ts` file only apply after `tsc -b` | `apps/whiteboard/vite.config.*` | [app-shell-and-ui §7](app-shell-and-ui.md#viteconfigts-vs-viteconfigjs) |
-| P5 | `functions/lib` is committed and there is no predeploy build, so a deploy can ship stale compiled code | `firebase.json` | [backend-functions §1](backend-functions.md#build-and-packaging) |
-| P6 | Unauthenticated dev endpoints `/api/mcp/start` and `/stop` accept cross-site POSTs (dev server only) | `apps/whiteboard/vite.config.ts:32-95` | [app-shell-and-ui §9](app-shell-and-ui.md#9-observed-risks) |
-| P7 | Several core design docs describe superseded designs (collaboration architecture, sharing, ADR 004, ADR 007 status line) | `docs/` | [existing-docs-index](existing-docs-index.md) |
+| P1 | No CI, and `pnpm test` could not run on Windows | Fixed: Windows-safe runners (`f810f5d`) and `.github/workflows/ci.yml` (v2 suites added in `d698374`); CI has not run on GitHub yet | [testing-and-tooling](testing-and-tooling.md), [ci-and-test-baseline](../rework/ci-and-test-baseline.md) |
+| P2 | `image-persistence.test.mjs --live=production` uploads to production | Guarded: needs `ALLOW_PRODUCTION_WRITES=I_UNDERSTAND`. `tests/image-token-migration.py --apply` (v1 asset paths) still exists and is not guarded | [testing-and-tooling](testing-and-tooling.md) |
+| P3 | `.worktreeinclude` copies production env files into every new worktree | Open | `.worktreeinclude` |
+| P4 | Vite loads the committed `vite.config.js`, not `vite.config.ts` | Open | [app-shell-and-ui §7](app-shell-and-ui.md) |
+| P5 | `functions/lib` is committed and there is no predeploy build | Open | [backend-functions §1](backend-functions.md#build-and-packaging) |
+| P6 | Unauthenticated dev endpoints `/api/mcp/start` and `/stop` accept cross-site POSTs (dev server only) | Open | [app-shell-and-ui §9](app-shell-and-ui.md) |
+| P7 | Older design docs describe superseded designs | Marked historical in Phase 3 | [existing-docs-index](existing-docs-index.md) |
+| P8 | Migration code and `v2NoLegacyContent` must stay until every environment has run `migrate-all --apply` and purged legacy data | Open (deploy) | [phase3-plan.md](../rework/phase3-plan.md) |
 
 ## Suggested order to tackle
 
-1. **Close the reachable security holes:** C1 (bind the bridge to `127.0.0.1` and add a pairing token or Origin check), C2 (split invitee emails out of the readable share docs), C3 (owner-only project management), C4 (check `userId` before rotating an epoch), C5 (tighten the `activeSessions` write rule).
-2. **Fix silent data problems:** H1, H2, H3, then H9 and H10 before any named-version restore UI ships.
-3. **Unstick boards:** H4–H7, H11, M13.
-4. **Make the suite runnable on Windows and add CI** (P1), so the fixes above get regression tests.
+1. **Finish and verify the client bug-fix batch** (Open after Phase 3), then run the full suite list in [PROGRESS.md](../rework/PROGRESS.md).
+2. **Deploy in the order** in [phase3-plan.md](../rework/phase3-plan.md#deploy-order-for-the-user-nothing-is-deployed-from-this-branch), including the revocation triggers, the RTDB rules and a one-off token revocation (S11).
+3. **Medium leftovers:** M5, M6 (MCP), M13 (stuck pending policy), M14–M17.

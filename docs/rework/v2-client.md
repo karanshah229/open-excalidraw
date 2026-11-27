@@ -1,6 +1,6 @@
 # v2 board core: client half
 
-Phase 2 client for [ADR 008](../decisions/008-simple-board-core.md). Everything lives in `apps/whiteboard/src/features/board-core/` (TypeScript strict, framework-free core, one thin React adapter). Nothing imports `functions/src` or the v1 core; the editor uses it when built with `VITE_BOARD_CORE=v2` (see [v2-integration.md](v2-integration.md)).
+Client half of [ADR 008](../decisions/008-simple-board-core.md), written in Phase 2. Everything lives in `apps/whiteboard/src/features/board-core/` (TypeScript strict, framework-free core, one thin React adapter). Nothing imports `functions/src`. Since Phase 3 (`69bfa2c`) it is the only client core: the editor uses it through `features/editor/persistence/use-board-persistence.ts` (see [v2-integration.md](v2-integration.md)); there is no `VITE_BOARD_CORE` flag any more.
 
 ## Module map
 
@@ -36,7 +36,7 @@ flowchart LR
 
 ### Why its own local store instead of `packages/storage`
 
-`packages/storage`'s RxDB `WorkspaceStore` carries v1 concepts that Phase 3 deletes (string revision ids, history outbox projection, deletion ledger, `cloudScenePending`, per-board sync status), and its save path writes through the v1 history store. v2 needs only "latest scene + pending flag + base revision", so `local-scene-store.ts` is ~250 lines over an atomic `get/update` port. Workspace metadata (board list, names, projects) stays in `packages/storage`; `V2BoardSessionOptions.legacyLocalScene` imports a v1 local scene once.
+`packages/storage`'s RxDB `WorkspaceStore` carries v1 concepts that Phase 3b will trim (string revision ids, history outbox projection, deletion ledger, `cloudScenePending`, per-board sync status), and its save path writes through the v1 history store. v2 needs only "latest scene + pending flag + base revision", so `local-scene-store.ts` is ~250 lines over an atomic `get/update` port. Workspace metadata (board list, names, projects) stays in `packages/storage`; `V2BoardSessionOptions.legacyLocalScene` imports a v1 local scene once.
 
 ## Behaviour contract coverage
 
@@ -97,6 +97,8 @@ Unit tests: `tests/v2-client/merge.test.ts` (M), `cloud-scene-store.test.ts` (C)
 
 ## Tests and results (2026-11-22)
 
+*Phase 2 results. Since then `tests/v2-client/parity.test.ts` was added, all four unit files run in `pnpm test:unit` and `pnpm test:v2-client`, and the emulator tests run in CI (`emulator-backend` job). Phase 3 fixed `cloud-scene-store.ts` twice (`fe2e2b0`: a CAS race reported as permission-denied is a conflict; `d70c5b5`: our own commit is never replayed as a remote head), each with a unit test or covered by the existing ones.*
+
 | Suite                                                       | Command                                                                                | Result                            |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
 | Unit: merge, format, wire, dirty                            | `node packages/mcp/node_modules/tsx/dist/cli.mjs --test tests/v2-client/merge.test.ts` | 10/10                             |
@@ -105,7 +107,7 @@ Unit tests: `tests/v2-client/merge.test.ts` (M), `cloud-scene-store.test.ts` (C)
 | Format contract (backend's test)                            | `node --test tests/v2-backend/format-contract.test.mjs`                                | 2/2                               |
 | Emulator: sync + room, two clients, Firebase JS SDK in Node | `node tests/v2-client/run-emulator-tests.mjs`                                          | 8/8, three consecutive green runs |
 
-The emulator runner assembles the **v2 rules** (repository rules plus `docs/rework/v2-rules/`, via `tests/v2-backend/rules-files.mjs`, which replaced `assemble-rules.mjs`; the v2 rules are now merged into the real rules files) into `.system_generated/v2-client/rules/`. It starts auth, Firestore, RTDB and Storage on ports 9600–9640 (`v2-client.firebase.json`, project `demo-v2-client`, UI off) and seeds the workspace docs and RTDB access mirror that the rules check, using the emulator admin token.
+The emulator runner copies the **real repository rules** (via `tests/v2-backend/rules-files.mjs`; the Phase 2 fragments in `docs/rework/v2-rules/` were deleted in Phase 3) into `.system_generated/v2-client/rules/`. It starts auth, Firestore, RTDB and Storage on ports 9600–9640 (`v2-client.firebase.json`, project `demo-v2-client`, UI off) and seeds the workspace docs and RTDB access mirror that the rules check, using the emulator admin token.
 
 - On Windows it uses Android Studio's JBR (Java 21+) and a short `TMP`/`TEMP` under `.system_generated/tmp`.
 - It does not set `JAVA_TOOL_OPTIONS`: Java echoes it on stderr and firebase-tools then treats the Storage rules runtime as failed.
@@ -117,7 +119,7 @@ The emulator runner assembles the **v2 rules** (repository rules plus `docs/rewo
 
 **Phase 1** (seam around v1): implement `BoardSession` over the existing core using these types; keep the editor calling only `load / saveLocal / flush / reconcile / status$ / remote$ / undoReset$ / room / history / setRole / dispose`.
 
-**Phase 2** (switch to v2 behind `VITE_BOARD_CORE=v2`):
+**Phase 2** (switch to v2 behind `VITE_BOARD_CORE=v2`, the flag Phase 3 removed; these steps are what `use-board-persistence.ts` and `v2/scene-adapter.ts` now do):
 
 1. `useBoardSession(boardId, { mode, role, identity, ownerUid, boardOwnerId, projectId, collaboration, getRenderedElements, onRemote, onUndoReset })`. `mode: 'local-only'` for signed-out/guest-local boards.
 2. Initial data: `loaded.scene` through `restoreElements` (B04). `loaded.readOnly` → view mode.
@@ -143,8 +145,8 @@ The emulator runner assembles the **v2 rules** (repository rules plus `docs/rewo
 
 ## Requests (files outside this ownership)
 
-- Root `package.json` (CI agent): add `test:v2-client` = the three unit files above under tsx `--test`, and `test:v2-client:emulators` = `node tests/v2-client/run-emulator-tests.mjs`; add the unit command to `tests/run-unit-tests.mjs`.
-- `docs/rework/PROGRESS.md` port table: `v2-client.firebase.json` uses 9600–9640.
+- Done: root `package.json` (CI agent): add `test:v2-client` = the three unit files above under tsx `--test`, and `test:v2-client:emulators` = `node tests/v2-client/run-emulator-tests.mjs`; add the unit command to `tests/run-unit-tests.mjs`.
+- Done: `docs/rework/PROGRESS.md` port table: `v2-client.firebase.json` uses 9600–9640.
 - An empty directory `D:\v2cj` was left from an earlier runner variant (the safety check blocked removing it); it can be deleted.
 
 ## Open questions
@@ -153,3 +155,5 @@ The emulator runner assembles the **v2 rules** (repository rules plus `docs/rewo
 2. Private (unshared) boards have no RTDB access mirror, so they must run without a room (`collaboration: false`, the hook default); two tabs of the same owner then sync through the head listener only. Passing a room for a private board would retry the denied session write forever (bounded backoff, 5 s cap).
 3. ~~Storage rules deny `getMetadata` on a missing object.~~ Resolved: the merged storage rules allow an existence check of a missing file (`allow get: if resource == null ...`).
 4. `firebase/storage` uploads retry up to 10 min by default; the store relies on `Connectivity` to avoid starting uploads offline. Consider lowering `maxUploadRetryTime` for v2.
+5. Local-only boards in a build without a Firebase configuration: `defaultBoardCoreServices()` returned `null` at `d698374`, so `useBoardSession` had no local store and the board failed to load. <!-- TODO(orchestrator): client bug-fix batch -->
+6. Live-room ranking: sessions may now carry `canEdit` (rules since `cbee537`); how `LiveRoomController` ranks editors for the 10-editor cap: <!-- TODO(orchestrator): client bug-fix batch -->

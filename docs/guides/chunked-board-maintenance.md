@@ -1,5 +1,7 @@
 # Chunked board maintenance
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## Why deleting a shape does not immediately shrink a board
 
 Boards are persisted as immutable scene revisions that reference bounded Firestore chunks. Ordinary saves preserve chunk membership when possible and reuse unchanged chunks. A deleted shape remains as a full tombstone (`isDeleted: true`) so undo, stale-client reconciliation, and collaboration can still distinguish deletion from absence. Therefore deleting shapes does not necessarily reduce the current chunk count or stored bytes.

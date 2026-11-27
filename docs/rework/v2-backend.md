@@ -1,6 +1,8 @@
 # v2 backend (ADR 008): checkpoints, cleanup, migration, rules
 
-Backend half of the simple board core from [ADR 008](../decisions/008-simple-board-core.md). The functions are exported from `functions/src/index.ts`, the rules are merged into the real rules files, and legacy writers are gated (see [Integration](#integration)). Nothing is deployed; everything is verified on local emulators.
+Backend half of the simple board core from [ADR 008](../decisions/008-simple-board-core.md). The functions are exported from `functions/src/index.ts` and the rules live in the real rules files. Nothing is deployed; everything is verified on local emulators.
+
+> **Status after Phase 3 (2026-11-22).** The v1 backend is deleted (`eb8c8c1`); see [Phase 3 server](#phase-3-server-v1-backend-deleted). The rollout gate, the RTDB `migratedToV2` flag, the migration fence and the `docs/rework/v2-rules/` fragments described in the Phase 2 sections below no longer exist; those sections are marked. `cbee537` added the download-token revocation triggers ([below](#download-token-revocation-cbee537)) and the room `joinedAt`/`canEdit` rules.
 
 ## Modules (`functions/src/v2/`)
 
@@ -14,12 +16,17 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `cleanup-board.ts` | Per-board retention: expired versions, orphan scene objects, orphan image files (B30), abandoned room records. Fails closed. |
 | `room-cleanup.ts` | Conditional RTDB removal with the B22 cold-cache pattern; abandoned-room cleanup. |
 | `cleanup-scheduled.ts` | `cleanupV2Scenes`: daily schedule, cursor over `sceneHeads`, time and board budget, per-board error isolation. Core `runSceneCleanup()`. |
-| `legacy-reader.ts` | Read-only legacy access. Reuses `loadSceneRevision` (board-scenes.ts) and `reconcileElementsAndDeletionLedger`. |
+| `legacy-reader.ts` | Read-only legacy access through the Admin SDK (`readLegacyBoard`, `listLegacyVersionCandidates`, `loadLegacyRevision`). Since Phase 3 it reads chunked revisions through `legacy-scene-read.ts` instead of `board-scenes.ts`. |
+| `legacy-scene-read.ts` | Phase 3: the trimmed legacy chunk reader (`loadLegacySceneRevision`, digest-checked), extracted from the deleted `board-scenes.ts`. |
+| `legacy-notes.ts` | Phase 3: `flattenLegacyNotes` (legacy snapshot → `slideNotes/{id}/notes/*`) and `copyLegacyVersionNotes` (snapshot text → version notes). |
+| `notes.ts` | Version notes: `snapshotVersionNotes`, `storeVersionNotes`, `loadVersionNotes`, `loadCurrentNotes`. |
 | `migrate-files.ts` | Copies legacy image bytes to `boards/{id}/files/{fileId}`, only from this board's own asset roots or embedded data URLs. |
 | `migrate.ts` | `migrateBoardToV2` callable and the shared `migrateBoard()` core. |
 | `migrate-all-admin.ts` | `migrateAllBoardsToV2()` for the operator script `scripts/v2/migrate-all.mjs` (not deployed). |
-| `rollout-gate.ts` | `assertBoardNotMigrated()` / `isBoardMigrated()` used by legacy writers, the `board-migrated` error, and the RTDB fence `boards/{id}/migratedToV2`. |
-| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`; re-exported by `functions/src/index.ts`. |
+| `rename.ts` | `renameBoardV2` callable: owner or editor rename of the owner's metadata document and `boardShares.boardName`. |
+| `revoke-download-tokens.ts` | `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange` (security finding #11). |
+| ~~`rollout-gate.ts`~~ | Deleted in Phase 3. It held `assertBoardNotMigrated()` / `isBoardMigrated()` for legacy writers and the RTDB fence `boards/{id}/migratedToV2`. |
+| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`, `renameBoardV2`, `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`; re-exported by `functions/src/index.ts`. |
 
 ## Data model
 
@@ -78,7 +85,7 @@ flowchart LR
 
 ## Rules (`firestore.rules`, `storage.rules`, `database.rules.json`)
 
-The v2 rules live in the real rules files, after the legacy rules, which stay unchanged except for the rollout gate. `docs/rework/v2-rules/` holds the original fragments for history only; the files in the repository root are authoritative. Each file has a single v2 access helper:
+The v2 rules live in the real rules files. Since Phase 3 the legacy rules are gone (only `v2NoLegacyContent` remains until the legacy data is purged) and the `docs/rework/v2-rules/` fragments were deleted. Each file has a single v2 access helper:
 
 - Firestore and Storage use `v2Access()`. It reuses the base files' `readBoard` / `editBoard`, so the C2 member-email model is inherited. The private board metadata must be live; a `boardShares` binding must match; with no share, only the owner has access.
 - RTDB uses `access.read` / `access.edit`, verbatim copies of the current `boardAccess` / `projectAccess` mirror expressions.
@@ -92,14 +99,14 @@ The v2 rules live in the real rules files, after the legacy rules, which stay un
 | Storage scene objects | Read by readers. Create once by editors: `application/gzip`, ≤ 32 MiB, name pattern; optional `uploaderUid` metadata must equal the caller. Never updated. The uploader may delete its own object within 10 minutes, unless it is the head's object. |
 | Storage files | Read by readers. Create once by editors: `image/*`, ≤ 10 MiB, id pattern. Never updated or deleted by clients. `getMetadata` of a **missing** file answers "not found" (instead of denied) to board readers, and to any signed-in caller while the board has no head. |
 | Binding before the first head | The uploader declares `ownerId` / `projectId` in custom metadata, and `v2Access` checks the declaration against the real board documents. |
-| RTDB sessions | Readers may join. `uid == auth.uid`; only your own session can be changed or removed. Removing a **missing** record is allowed, so a client can arm `onDisconnect().remove()` before its first write (B49). |
+| RTDB sessions | Readers may join. `uid == auth.uid`; only your own session can be changed or removed. Removing a **missing** record is allowed, so a client can arm `onDisconnect().remove()` before its first write (B49). Since `cbee537`: `joinedAt` must equal the server `now` on create or stay unchanged (finding #13), and an optional boolean `canEdit` is accepted as `true` only from writers. |
 | RTDB presence | Only for a session you own. Typed fields, size limits, `https` avatar URLs only. Removing a missing record is allowed (same reason). |
 | RTDB elements | Editors only. A write must win LWW against the stored record (higher version, or lower nonce on a tie). Integer version; `data` is a string ≤ 262,144 chars. Deletes allowed (the saver's version-checked cleanup). |
 
 ## Migration (`migrateBoardToV2({ boardId, projectId? })`)
 
-1. Only owners and editors may migrate; the check reuses `authorizeScene` (read-only import). If `sceneHeads/{id}` already exists, the call returns it.
-2. It reads the legacy content: the chunked `boardScenes` head revision, or for never-chunked boards the merged embedded scene from the board documents. It refuses while a legacy restore is in progress.
+1. Owners, editors and (since the parity work) any reader may migrate; the check reuses `authorizeScene` (read-only import). If `sceneHeads/{id}` already exists, the call returns it.
+2. It reads the legacy content: the chunked `boardScenes` head revision, or for never-chunked boards the merged embedded scene from the board documents. (Phase 2 also refused while a legacy restore was in progress; Phase 3 removed that check with the legacy writers.)
 3. It converts the content to a v2 object: persisted appState subset, file metadata only, numeric `version`/`versionNonce` on every element. It also copies image bytes.
 4. It converts legacy history newer than 30 days, thinned to v2 granularity: every named version, the last state of each editing burst, and otherwise at most one state per 5 minutes. Newest first, capped at 50, with a 150-second budget. These become versions `1..K`; the head gets `K + 1`, so a board without history gets revision 1 as in the ADR.
 5. One transaction creates the head and all version documents only if the head is still absent. A concurrent loser deletes its uploads and returns the winner's head.
@@ -123,7 +130,7 @@ node --test tests/v2-backend/format-contract.test.mjs   # no emulators
 
 - `run.mjs` builds `functions/src` with `tsc --outDir <temp>` and never touches `functions/lib`. It links `functions/node_modules` into the temp runtime with a junction and copies the **real repository rules** there (`rules-files.mjs`). It then runs `firebase emulators:exec` with `v2-backend.firebase.json`: project `demo-v2-backend`, ports 9500–9599, UI off.
 - **Java and TMP.** It uses Android Studio's JBR if present (firebase-tools 15 needs Java 21+). On Windows it sets `TMP`/`TEMP` to a short runner-own directory, `.system_generated/tmp-v2-backend` (override with `OE_EMULATOR_TMP`): the Java emulators fail on long AF_UNIX paths, and the Storage emulator keeps blobs under TMP, so concurrent emulators must not share it. It does **not** set `JAVA_TOOL_OPTIONS` (that breaks the Storage rules runtime); `V2_JAVA_SOCKET_DIR` still opts into the old workaround. Override Java with `V2_JAVA_HOME`.
-- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract, integration (rollout gate, migration fence, merged-rules changes) and the operator script. Client requests use REST with unsigned emulator ID tokens.
+- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract, integration (merged-rules changes, legacy fixtures), notes parity, security findings #11/#13 and the operator script. Client requests use REST with unsigned emulator ID tokens.
 - **Phase B** starts the functions emulator with an entry that exports only the v2 functions. It runs `trigger.e2e.mjs`: the real trigger reacts to head writes, and the callable answers over HTTP.
 
 ## Integration
@@ -133,11 +140,13 @@ node --test tests/v2-backend/format-contract.test.mjs   # no emulators
 | Piece | Where |
 |---|---|
 | Functions | `functions/src/index.ts`: `export * from './v2/index.js'` after `initializeApp()`. `functions/lib` is rebuilt and committed (`lib/v2` matches `src/v2`). |
-| Rules | v2 rules merged into `firestore.rules`, `storage.rules`, `database.rules.json` (one access helper per file, C2 model via `readBoard` / `editBoard`). Legacy rules intact apart from the gate below. |
+| Rules | v2 rules merged into `firestore.rules`, `storage.rules`, `database.rules.json` (one access helper per file, C2 model via `readBoard` / `editBoard`). (Phase 2: legacy rules intact apart from the gate below; Phase 3: legacy rules deleted.) |
 | Operator script | `scripts/v2/migrate-all.mjs` wraps `migrateAllBoardsToV2`. |
 | Client transport | `firebase-room-transport.ts` now arms `onDisconnect().remove()` before every session/presence write, with no write-then-arm fallback. |
 
-### Rollout gate
+### Rollout gate (Phase 2 only; deleted in Phase 3)
+
+*Kept as a record. Phase 3 deleted the legacy writers, so nothing needs gating: `rollout-gate.ts`, the RTDB `boards/{id}/migratedToV2` flag, `markLegacyRoomMigrated` and the migration fence below are gone.*
 
 Once `sceneHeads/{boardId}` exists, the board belongs to v2. Old bundles can no longer write the legacy store, so they cannot fork a migrated board. Callables refuse with `failed-precondition`, details `{ reason: 'board-migrated', boardId }`, and the message "Reload the app to continue".
 
@@ -180,7 +189,7 @@ node scripts/v2/migrate-all.mjs --project <id> --apply --start-after <nextCursor
 - Exit code 1 means some boards failed. A re-run retries only those, because migrated boards are skipped.
 - The script has been run only against the `demo-v2-backend` emulators (`migrate-all-script.test.mjs`).
 
-### Deploy order (v2)
+### Deploy order (v2, Phase 2; superseded by [phase3-plan.md](phase3-plan.md#deploy-order-for-the-user-nothing-is-deployed-from-this-branch))
 
 ```mermaid
 flowchart LR
@@ -194,7 +203,7 @@ flowchart LR
 4. **Batch migration**: dry run first, then `--apply`. From this point v1 clients get "reload" errors on migrated boards, so keep the gap between steps 4 and 5 short, ideally one maintenance window.
 5. **Flag on** (hosting rebuild with `VITE_BOARD_CORE=v2`). Boards created or missed after step 4 are migrated lazily by `migrateBoardToV2` (client Request below), or by re-running the script with `--apply`.
 
-### Integration test results (2026-11-22, Windows, real merged rules)
+### Integration test results (Phase 2, 2026-11-22, Windows, real merged rules)
 
 | Suite | Result |
 |---|---|
@@ -222,14 +231,14 @@ Rollback before step 4 is a plain redeploy. After step 4, migrated boards can be
 
 ## Open questions
 
-1. **Head creation by editors.** `firebase-cloud-backend.ts` currently sets `ownerId: uid` on create, so an editor creating the first head of a shared board is rejected. Rules require the board owner's id (B20). The client should pass the board's `ownerId` / `projectId`.
-2. **Upload metadata.** Before the first head exists, uploads must declare `ownerId` / `projectId` in custom metadata. `uploaderUid` is needed for the client's best-effort delete. `putObject` currently sends only `contentType`.
+1. ~~Head creation by editors.~~ Resolved: the client passes the board's `boardOwnerId` / `projectId` (`HeadWrite.ownerId`), and new heads come from `migrateBoardToV2` anyway.
+2. ~~Upload metadata.~~ Resolved: uploads carry `uploaderUid`, `ownerId` and `projectId` custom metadata.
 3. **Private boards and RTDB.** Boards without a `boardShares` doc have no `boardAccess` mirror, so they cannot use rooms (same as today). Is that acceptable for solo boards (lazy collaboration only)?
-4. ~~Legacy writers after migration.~~ Resolved by the rollout gate (see [Integration](#rollout-gate)).
-5. **Images uploaded and then offline for more than 1 day.** If a client uploads a file, goes offline and saves the scene more than a day later, the sweep may already have removed the file. The client should re-upload missing files on save, since it has the bytes locally.
-6. **Indexes.** Queries use single-field indexes only: `versions` by `revision`, `expiresAt` and `objectPath`; `boardScenes/*/versions` by `serverCreatedAt` and `kind`. No composite index is needed.
+4. ~~Legacy writers after migration.~~ Resolved by the rollout gate in Phase 2, then by deleting the legacy writers in Phase 3.
+5. **Images uploaded and then offline for more than 1 day** (mitigated: the client re-checks files the head does not reference and re-uploads them from local bytes when its last confirmation is older than half the grace period). If a client uploads a file, goes offline and saves the scene more than a day later, the sweep may already have removed the file. The client should re-upload missing files on save, since it has the bytes locally.
+6. **Indexes.** Queries use single-field indexes only: `versions` by `revision`, `expiresAt` and `objectPath`. No composite index is needed (the v1 `boardScenes` indexes were dropped in Phase 3).
 7. **Deleted heads.** Objects of a board whose head document is deleted are never visited, because the sweep walks `sceneHeads`. Board deletion is soft today, so this does not happen yet.
-8. **New boards while legacy code runs.** `createProjectBoard` still calls the legacy `ensureScene`, so a board created after the functions deploy gets a `boardScenes` document. The v2 rules then refuse a client-created first head (`v2NoLegacyContent`). The v2 client must call `migrateBoardToV2` when `sceneHeads/{id}` is missing (it creates the head from whatever legacy content exists, or an empty one). It does not do this yet.
+8. ~~New boards while legacy code runs.~~ Resolved: `createProjectBoard` no longer creates `boardScenes`, and the client calls `migrateBoardToV2` (`ensureV2Head`) whenever `sceneHeads/{id}` is missing.
 9. **onDisconnect arming residual.** Allowing removal of a missing record lets a reader arm removal of a session id that does not exist yet. If a victim later writes under that exact id, the arming client's disconnect removes the victim's record. Session ids are random per instance, so this needs a guessed or reused id, and the effect is only that a session or presence entry disappears until the victim's next write.
 
 ## Phase 3 server (v1 backend deleted)
@@ -238,7 +247,7 @@ The v1 scene, history, collaboration-fence and maintenance backend is gone from 
 
 | Kept | Notes |
 |---|---|
-| Exports | `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`, `renameBoardV2`, `slideNotes`, `mirrorBoardAccessToRtdb`, and the project-access functions (`manageProject`, `manageBoardAccess`, `listSharedProjects`, `createProjectBoard`, `mirrorProjectAccess`, `publishProjectBoard`, `syncBoardShareView`, `syncProjectShareView`) |
+| Exports | `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`, `renameBoardV2`, `slideNotes`, (since `cbee537`) `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`, `mirrorBoardAccessToRtdb`, and the project-access functions (`manageProject`, `manageBoardAccess`, `listSharedProjects`, `createProjectBoard`, `mirrorProjectAccess`, `publishProjectBoard`, `syncBoardShareView`, `syncProjectShareView`) |
 | Migration | `v2/migrate.ts`, `v2/migrate-all-admin.ts`, `v2/legacy-reader.ts`, `v2/migrate-files.ts`, plus `v2/legacy-scene-read.ts` (chunked revisions) and `v2/legacy-notes.ts` (note snapshots). Admin SDK reads only; delete them once every environment has run `scripts/v2/migrate-all.mjs --apply` and the legacy data is purged |
 | Rules | `v2NoLegacyContent` in `firestore.rules`, until the legacy data is purged |
 
@@ -247,3 +256,21 @@ The v1 scene, history, collaboration-fence and maintenance backend is gone from 
 - **Rules.** `boardShares` is written by functions only (editors rename through `renameBoardV2`); private board metadata never carries `scene`/`sceneId`; the `boardScenes/**`, lobby, history, snapshot and legacy asset rules are gone; `database.rules.json` keeps only `boardAccess`, `projectAccess` and `rooms`.
 - **Params removed:** `RTDB_FUNCTION_REGION`, `SCENE_TOMBSTONE_COMPACTION_ENABLED`, `SCENE_COMPACTION_TEST_HOLD_MS`.
 - **Tests.** Legacy content is seeded with raw Admin writes (`tests/v2-wire/legacy-fixture.mjs`: embedded scenes, chunked revisions with history, named versions and note snapshots).
+
+## Download-token revocation (`cbee537`)
+
+Security finding #11 ([security-fixes.md](security-fixes.md#11-storage-token-urls-outlive-revocation)): Storage token URLs bypass the rules, and any reader can obtain one, so a removed reader could keep downloading a board's images and scene objects.
+
+| Function | Trigger | Effect |
+|---|---|---|
+| `revokeBoardTokensOnAccessChange` | `onDocumentWritten boardShares/{boardId}` | If `readAccessNarrowed(before, after)`, strips every download token of every object under `boards/{boardId}/` (`revokeBoardDownloadTokens`) |
+| `revokeProjectTokensOnAccessChange` | `onDocumentWritten projectShares/{projectId}` | Same for every board whose `boardShares` names the project (`revokeProjectDownloadTokens`) |
+
+- Both run in `FIRESTORE_FUNCTION_REGION` with retry on and a 300 s timeout.
+- `readAccessNarrowed` is true when the policy is deleted or soft-deleted, link sharing is turned off, an invitee is removed, project inheritance is turned off, or the owner or project changes. Role downgrades keep read access and revoke nothing.
+- Production removes the `firebaseStorageDownloadTokens` metadata key; the Storage emulator ignores that, so under the emulator the function calls its `delete_token` endpoint.
+- The client never uses token URLs; it reads with the rule-checked `getBytes`.
+
+Tests: `tests/v2-backend/security-findings.test.mjs` (#11 and #13), `trigger.e2e.mjs` (phase B), `tests/security-e2e.mjs` findings 11 and 13.
+
+**Deploy.** Deploy both functions with the final commit, and the RTDB rules for #13. Tokens issued before the deploy stay valid until the board's next access narrowing; run a one-off revocation over existing boards (for example `revokeBoardDownloadTokens` for each `boardShares` document through the Admin SDK) after deploying. No operator script exists for that yet.

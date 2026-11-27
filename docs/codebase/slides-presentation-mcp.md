@@ -1,6 +1,6 @@
 # Slides, presentations and the MCP agent bridge
 
-Scope: `apps/whiteboard/src/features/slides/*`, `apps/whiteboard/src/routes/presentation.tsx`, `apps/whiteboard/src/features/mcp-bridge/*`, `packages/mcp/src/index.ts`, `packages/mcp/package.json`, `functions/src/slide-notes.ts`, and the wiring in `apps/whiteboard/src/routes/board-editor.tsx`. Code was read on 2026-11-21 at `fcddd8b`. Where the code and the docs disagree, this file follows the code and lists the difference in section 9.
+Scope: `apps/whiteboard/src/features/slides/*`, `apps/whiteboard/src/routes/presentation.tsx`, `apps/whiteboard/src/features/mcp-bridge/*`, `packages/mcp/src/index.ts`, `packages/mcp/package.json`, `functions/src/slide-notes.ts`, and the wiring in `apps/whiteboard/src/routes/board-editor.tsx`. Code was read on 2026-11-21 at `fcddd8b`; the speaker-notes, presentation and touchpoint parts were updated after the core rework (Phase 3, 2026-11-22). Where the code and the docs disagree, this file follows the code and lists the difference in section 9.
 
 ## 1. Purpose and summary
 
@@ -86,21 +86,22 @@ flowchart LR
 
 ### 3.3 Speaker notes: storage and access control
 
-- **Local draft:** IndexedDB database `agentic-whiteboard:slide-notes`, store `notes`, key `${identity}:${boardId}:${slideId}` (`notes-store.ts:9-22`). The record is `NoteDraft { text, revision, dirty, mutationId, generation? }` (`notes-store.ts:6`).
-- **Board history copy:** the editor UI also writes `boardHistoryStore.saveNotes(...)` before it syncs to the cloud (`slide-notes.tsx:79-90`, `notes-store.ts:115-118`). See the Board history area's documentation.
-- **Cloud:** the client calls `projectCall('slideNotes', {...})` (`notes-store.ts:69-89`). The server keeps `slideNotes/{boardId}/notes/{slideId}` and, when the board has a history head, a note snapshot published as a content version (`functions/src/slide-notes.ts:63`, `89-139`). An idempotency receipt lives at `boardScenes/{boardId}/noteReceipts/{mutationId}` for 30 days (`functions/src/slide-notes.ts:90`, `140-147`).
-- **Server authorization** (`functions/src/slide-notes.ts:40-88`):
+*Updated after the core rework (Phase 3, 2026-11-22): notes no longer go through the v1 board history store or the history editing gate, and carry no generation or fence.*
+
+- **Local draft:** IndexedDB database `agentic-whiteboard:slide-notes`, store `notes`, key `${identity}:${boardId}:${slideId}` (`notes-store.ts` `noteKey`). The record is `NoteDraft { key, text, revision, dirty, mutationId }`.
+- **Local-only boards:** a per-slide note log (`appendNoteLog`, `readLoggedNotesAt`) gives history previews and restores their notes without any cloud call.
+- **Cloud:** the client calls `projectCall('slideNotes', {...})` (`notes-store.ts` `callNote`). The callable has four operations: `read` and `write` (one slide), `list` (all current notes of a board) and `version` (notes of a history version). The server keeps `slideNotes/{boardId}/notes/{slideId}` (authoritative) and an idempotency receipt at `slideNotes/{boardId}/receipts/{mutationId}` with a TTL on `expiresAt`. The checkpoint trigger copies the notes of each kept version to `slideNotes/{boardId}/versions/{revision}/pages/*` (`functions/src/v2/notes.ts`); `migrateBoardToV2` flattens legacy note snapshots into the documents (`functions/src/v2/legacy-notes.ts`).
+- **Server authorization** (`functions/src/slide-notes.ts`):
   - Requires `request.auth`, and App Check unless `ASSET_ENFORCE_APP_CHECK=false`.
   - Checks IDs against `/^[\w-]{1,160}$/` and text length ≤ 20000.
   - Inside a transaction, a read needs `canReadSpeakerNotes`, which allows editors or owners plus Present grants (`functions/src/asset-policy.ts:23-38`). A write needs edit access through `canAccessAsset(..., true, ...)`. Both require an active project and board.
   - Unshared boards are allowed only for the owner's UID.
-  - A write needs `revision === current.revision`; otherwise it returns `{ ...current, conflict: true }` (`:125`).
-  - When a history head exists, a write also needs `generation` and `expectedFence` (`:111-122`).
+  - A write needs `revision === current.revision`; otherwise it returns `{ ...current, conflict: true }`. A reused `mutationId` with different content is refused.
 - **Client gates:**
   - `SlideNotes` treats `permission-denied` and `unauthenticated` as "requires editor access" (`slide-notes.tsx:54-61`).
   - In the MCP data handler, plain viewers are denied and Present is read-only (`slide-data-operations.ts:201-204`).
   - Notes are shown only when `canEdit`. Speaker view is read-only (`slides-panel.tsx:304`, `343`; `speaker-view.tsx:224-233`).
-- **Conflicts:** the user picks "Use my draft" (`rebaseNoteIntent`) or "Use cloud version" (`acceptRemoteNote`) (`slide-notes.tsx:208-232`).
+- **Conflicts:** the user picks "Use my draft" or "Use cloud version" (`slide-notes.tsx`). Notes edited by someone else reach an open notes editor through its 15 s poll or a reload; they are not live-streamed.
 - **Duplication** copies notes as a separate step (`notes-store.ts:91-127`).
 - **Removal:** removing a slide boundary keeps its notes, by design (`docs/slideshow.md:19`).
 
@@ -135,7 +136,7 @@ flowchart LR
 | 4.7 | **Speaker notes**: editor below the panel's slide actions, autosave (IndexedDB on every keystroke, cloud after 600 ms debounce plus a 15 s retry), status line, **Retry cloud sync**, conflict resolution | `slides-panel.tsx:339-352`; `slide-notes.tsx:186-232`, `176`, `205` |
 | 4.8 | **Slideshow (present mode, editor window)**: a fullscreen `role=dialog` overlay inside the Excalidraw container showing the PNG of the active slide; leaving fullscreen closes it; if fullscreen is refused it stays windowed with a message | `slides-panel.tsx:131-164`, `380-427` |
 | 4.9 | **Presenter view (editor)**: available from the Slideshow dropdown for `canEdit` only; opens a 900×700 `about:blank` popup, copies stylesheets into it, and portals `SpeakerView` (1600 px preview, 240 px filmstrip, timer with pause/reset, read-only notes with 14–36 px text size) into it; the audience stays windowed, not fullscreen; a blocked popup shows "Allow popups…" | `slides-panel.tsx:224-227`, `141-146`, `366-379`; `speaker-view.tsx:10-65`, `67-256` |
-| 4.10 | **Present-role sharing (live board, not a snapshot)**: a board link opened by someone with `effectiveRole === 'presentation'` renders `PresentationView` instead of the editor; it subscribes to the shared board and renders from the live scene. There is no separate presentation-only artifact (ADR 004 was superseded by ADR 005) | `board-editor.tsx:1527`, `1766`, `3290`; `presentation.tsx:82-99` |
+| 4.10 | **Present-role sharing (live board, not a snapshot)**: a board link opened by someone with `effectiveRole === 'presentation'` renders `PresentationView` instead of the editor; it subscribes to the shared board and renders from the live scene. There is no separate presentation-only artifact (ADR 004 was superseded by ADR 005) | `persistence/v2/board-access.ts` (role `presentation`), `use-board-persistence.ts` (`presentationConfig`), `routes/board-editor.tsx`; `presentation.tsx`. `subscribeToSharedBoard` re-reads the policy views and the v2 head on every head change |
 | 4.11 | **`/presentations/$boardId` route**: the same `PresentationView`, lazily loaded | `router.tsx:9-10`, `41-50`; `presentation.tsx:35-38` |
 | 4.12 | **Shared Presenter View**: the landing page has Slideshow plus a dropdown with Presenter View; presenter mode opens the popup **and** requests fullscreen; notes are read through `callNote('read')` per slide, read-only; a failed read shows an empty note | `presentation.tsx:297-311`, `315-404`, `205-232`, `449-487` |
 | 4.13 | **Follow presenter / live audience sync**: **not implemented.** Each window keeps its own `index`. "Live" in ADR 005 means live board content. Audience following is listed as later work (`docs/plans/slideshow-implementation-plan.md:30`) | n/a |
@@ -153,6 +154,8 @@ flowchart LR
 | Notes textarea | `stopPropagation`, so typing never triggers canvas shortcuts | `slide-notes.tsx:247` |
 
 ## 5. MCP
+
+> **Line references.** The `board-editor.tsx:<line>` references in this section and in §9 point at the pre-Phase-1 editor (`fcddd8b`). Phase 1 (`fc3513b`) moved the bridge socket and the operation switch to `features/mcp-bridge/use-mcp-bridge.ts`, `operation-dispatch.ts` and `operation-handlers.ts` (and fixed B2: a throwing handler no longer leaves `operationRef` set); Phase 3 did not change the tools. Match the handlers by operation name.
 
 ### 5.1 Tool catalogue
 
@@ -379,7 +382,7 @@ sequenceDiagram
 6. Plain viewers cannot read notes. The Present role reads them without editing. Owners and editors read and write. The server is authoritative (`functions/src/slide-notes.ts:81-88`); the client mirrors it (`slide-data-operations.ts:201-204`).
 7. Note writes are compare-and-swap on the note revision. A conflict keeps the local draft (`slide-notes.tsx:113-117`; `functions/src/slide-notes.ts:125`). The same `mutationId` from the same actor is idempotent (`:101-110`).
 8. An acknowledgement must not overwrite text typed while the request was pending. `acknowledgeNote` only replaces text when the `mutationId` matches (`notes-store.ts:46-68`).
-9. Note writes respect the board-history fence: epoch, generation and restore fence (`notes-store.ts:31-44`, `76-80`; `functions/src/slide-notes.ts:111-122`).
+9. Note writes carry no board generation or fence (removed with the v1 history protocol in Phase 3); concurrency is handled by the per-note revision (item 7).
 10. Preview images are cached only under a content fingerprint. A stale render is never shown in place of a newer key (`slide-preview.tsx:72`).
 11. The MCP server sends each operation to exactly one adapter. Only that adapter's socket can acknowledge it (`index.ts:55-58`, `732`).
 12. A presentation-role adapter never performs drawing mutations (`presentation-data-bridge.ts:43-44`).
@@ -391,15 +394,17 @@ sequenceDiagram
 | Board editor / scene session | `createSceneSession` feeds `SlidesPanel` through `useSyncExternalStore` (`board-editor.tsx:251`, `slides-panel.tsx:66`). `onChange` publishes before the permission gates (`board-editor.tsx:2927-2928`). `canEdit` is computed from `isReadOnly`, spectator mode, collab transitions, `accessDenied` and the restoration gate (`board-editor.tsx:3746-3753`) |
 | Excalidraw patch | `frameTool`, `frameVariant:'slide'`, `getFrameLabel`, `onDuplicate` come from `patches/@excalidraw__excalidraw@0.18.1.patch` |
 | Sidebar | `BoardSidebar` hosts the Slides tab (`features/sidebar/board-sidebar.tsx`, `slides-panel.tsx:185-245`) |
-| Board history | `boardHistoryStore.saveNotes`, `acceptRemoteNote`, `rebaseNoteIntent`, `getCommittedContent`; `historyEditingState` / `assertHistoryMutationAllowed` (`features/history/history-editing-gate.ts`); `hasDirtyBoardNotes` / `replaceBoardNoteDrafts` are used by restore (`board-editor.tsx:69`). Server side: `publishContentVersion` and `writeNoteSnapshot` (`functions/src/slide-notes.ts:27-28`) |
-| Sharing / permissions | `sharingService.getShareConfig`, `saveShareConfig`, `subscribeToSharedBoard`, `updateSharedScene`; `projectService.manage`; `policyRole` / `strongestRole`; `canReadSpeakerNotes` / `canAccessAsset` in `functions/src/asset-policy.ts` |
+| Board history | `readCurrentBoardNotes`, `readVersionBoardNotes`, `restoreBoardNotes` feed the history preview and restore (`persistence/v2/history-source.ts`); the checkpoint trigger stores version notes (`functions/src/v2/notes.ts`). The v1 history store and editing gate are no longer used |
+| Sharing / permissions | `sharingService.getShareConfig`, `saveShareConfig`, `subscribeToSharedBoard` (reads the policy views and the v2 head: `loadV2Scene` plus an `onSnapshot` on `sceneHeads/{id}`); `projectService.manage`; `policyRole` / `strongestRole`; `canReadSpeakerNotes` / `canAccessAsset` in `functions/src/asset-policy.ts` |
 | Auth | `ensureAuthenticatedUser` (anonymous sign-in) before note calls (`presentation.tsx:210`, `slide-data-operations.ts:206`) |
 | Workspace | `workspaceApi.listWorkspace`, `createBoard`, `createProject` and `renameBoard` for the board MCP tools |
 | Settings | `use-mcp-status.ts` probes the same bridge URL and opens throwaway sockets that briefly register as adapters. `vite.config.ts` has `/api/mcp/start` and `/api/mcp/stop` |
 | App chrome / theme | `useAppChrome().setPresentationActive` hides the header (`presentation.tsx:42-46`); `useTheme` |
-| Window events | `slide-notes-updated` (MCP note writes → `SlideNotes` reload and presentation notes refetch), `board-history-local-save`, `board-history-editing-state` |
+| Window events | `slide-notes-updated` (MCP note writes → `SlideNotes` reload and presentation notes refetch). The v1 `board-history-local-save` and `board-history-editing-state` events are gone |
 
 ## 9. Observed risks
+
+Risks S1–S6 and B1–B17 were found at `fcddd8b`; see the line-reference note in §5. C1 (S1/S2 bridge exposure) was fixed in `2a59f2b`, B2 in Phase 1, and B1 no longer applies (Phase 3); the others were not re-checked.
 
 ### 9.1 Security (local bridge)
 
@@ -416,7 +421,7 @@ sequenceDiagram
 
 | # | Risk | Location | Why |
 |---|---|---|---|
-| B1 | `set_slide_notes` over MCP fails after any history restore | `slide-data-operations.ts:227-235` → `notes-store.ts:78-79` | The `NoteDraft` passed to `callNote('write')` has no `generation`, so `(draft?.generation ?? 1) !== generation` throws `BOARD_GENERATION_CONFLICT` once the board's generation is above 1 |
+| B1 | `set_slide_notes` over MCP failed after any history restore (`BOARD_GENERATION_CONFLICT`) | — | Subject removed in Phase 3: notes carry no generation |
 | B2 | A handler exception leaves `operationRef` set | `board-editor.tsx:2158`, `2162-2179`, `2233-2235` | Synchronous handlers have no try/catch. Examples: a bad skeleton passed to `convertToExcalidrawElements`, or a missing `patches` field. The agent then times out and `operationRef.current` stays non-null, which turns off `onChange` scene publishing (`:3042`) until the next successful operation. The "Unsupported slide command" path also returns without resetting it |
 | B3 | Asynchronous operations block scene publishing while they wait | `board-editor.tsx:2158`, `2348-2510` | `operationRef` stays set across `await`s (`export_image`, `list_*`, `create_board`). User edits made during that time are not sent to the server, so `revision` and `scene` go stale |
 | B4 | A timed-out operation can still be applied | `index.ts:63-66` | The browser is not told to cancel. A late `scene` message with that `operationId` is dropped entirely (`:732`), so the server's scene stays stale. A retried `add_elements` then creates duplicates |

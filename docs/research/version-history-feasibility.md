@@ -1,5 +1,7 @@
 # Board version history: feasibility and recommended design
 
+> **Historical (2026-11-22).** Superseded first by ADR 007 and then by [ADR 008](../decisions/008-simple-board-core.md), whose server-side checkpoints of immutable scene objects are close to the checkpoint design here.
+
 > Historical research: this document predates canonical chunk persistence. Its checkpoint frequency, manual versions, retention limits, and restore-through-merge recommendations are superseded by [ADR 007: Automatic board history and coordinated restore](../decisions/007-board-version-history-and-restore.md), which records the user's current requirements and a proposed implementation against the current code.
 
 ## Recommendation

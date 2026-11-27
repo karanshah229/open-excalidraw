@@ -310,7 +310,46 @@ These test mechanisms ADR 008 deletes. Retire them with the old core in Phase 3,
 | `tests/board-history-outbox-ui.test.mjs`, `board-history-chaos-ui.test.mjs`, `board-history-legacy-ui.test.mjs`, `board-history-rollout-ui.test.mjs` | Capture outbox, restore fences, protocol 0 → 1 rollout |
 | `tests/collab-load-simulation.test.ts` | Re-check: simulates the epoch-era service |
 
+### Status after Phase 3 (2026-11-22)
+
+The tables above are the plan written in Phase 0a. This is where each acceptance test and each B-number stands after the v1 core was deleted (`69bfa2c`, `eb8c8c1`) and the test estate ported (`d698374`). "Regression" means `tests/run-regression-tests.mjs`; "local stages" means the Firebase-free stages of `tests/run-all-tests.mjs`.
+
+**Acceptance tests.**
+
+| Planned test | Status | Now covered by |
+|---|---|---|
+| `delete-all-reload-flash`, `collab-undo-resurrect`, `collab-undo-further-ops`, `solo-delete-collab-undo`, `incognito-undo-beforeunload`, `inactive-tab-presence-cursor`, `board-auto-zoom-center`, `solo-no-collab-banner`, `unauthenticated-owner-hidden`, `create-board-modal-dropdown-scroll`, `network-lifecycle`, `repro-user-str`, `undo-session-lifecycle`, `collab-chaos-live`, `e2e-collab-suite` | Kept, ported to v2 observables (`tests/helpers/collab-state.mjs`) | Regression |
+| `board-behavior-contract` | Kept, ported; B72 part: <!-- TODO(orchestrator): client bug-fix batch --> | Regression |
+| `deleted-project-sync` (B73) | Kept, ported <!-- TODO(orchestrator): client bug-fix batch --> | `images-cloud` stage |
+| `export-retry` (B80) | Kept, ported <!-- TODO(orchestrator): client bug-fix batch --> | Regression |
+| `remote-scene-autosave.test.ts` | Deleted (`69bfa2c`) | `tests/v2-wire/scene-adapter.test.ts`, `tests/v2-client/v2-board-session.test.ts` (B34, B35, B41, B59) |
+| `collab-edge-cases.test.ts` | Deleted (`69bfa2c`) | `tests/v2-client/merge.test.ts` (B33, B42, B53, B54), `emulator-room.test.mjs`, `v2-board-session.test.ts` (presence, B46/B47) |
+| `import-scene.test.ts` | Deleted | `merge.test.ts` (`replaceSceneTransform`, B05); import step of `tests/editor/browser-smoke.mjs` |
+| `scene-signature.test.ts` | Deleted | `merge.test.ts`, `v2-board-session.test.ts` (B35) |
+| `board-history-divergence-ui` | Deleted (`d698374`) | `cloud-scene-store.test.ts` (lost reply, CAS conflict: B17, B19), `emulator-sync.test.mjs` (concurrent saves), v2-wire E2E `offline` and `history` |
+| `chunked-scenes` | Deleted (`69bfa2c`) | `cloud-scene-store.test.ts` (B06, B07, B09, B10, B16, B17), `v2-board-session.test.ts` (B10, B13), `scene-adapter.test.ts` (B11), `emulator-room.test.mjs` and `v2-board-session.test.ts` (B21) |
+| `board-history-ui`, `-timeline-ui`, `-cloud-ui`, `-sync-status-ui` | Deleted (`d698374`) | `v2-board-session.test.ts`, `emulator-sync.test.mjs` (B26, B28), `boundary.test.ts`, v2-wire E2E `history` |
+| `board-history-image-ui` | Deleted | `tests/v2-backend/cleanup.test.mjs` (B30), v2-wire E2E `image` |
+| `image-persistence`, `image-formats`, `image-access-policy` | Kept, ported to direct Storage reads | Local stages and `images-cloud`; `image-access-policy` in `test:unit`; byte handling also in `cloud-scene-store.test.ts`, `emulator-sync.test.mjs` (B82, B83, B85). Local stages: <!-- TODO(orchestrator): client bug-fix batch --> |
+| `scene-rtdb-cleanup` | Deleted (`eb8c8c1`) | `v2-backend/cleanup.test.mjs`, `emulator-room.test.mjs` (B22 cold-cache `null`) |
+| `board-loading.test.ts` (B70) | Deleted (`69bfa2c`) | `slides-shared.test.mjs` <!-- TODO(orchestrator): client bug-fix batch --> |
+| `projects.e2e`, `sharing-flow-audit` | Kept, ported | `test:e2e:projects`, regression (B77–B79, B81; B72 in `projects.e2e`) |
+| `slides-shared`, `slides-production`, `slides.e2e`, `slides-model`, `presentation-access`, `slide-notes-access` | Kept | Regression, `test:slides`, `test:slides:prod`, `images-cloud` stage. `slides.e2e`/`slides-production` local runs: <!-- TODO(orchestrator): client bug-fix batch --> |
+| `mcp-slides-e2e`, `mcp-live-e2e`, `mcp-tools-suite` | Kept | Regression, `test:unit`. No B94 assertion was added |
+| `fonts`, `metadata-assets` | Kept | `fonts.test.mjs` is not in any runner; `test:e2e:metadata` |
+| Rules: same-ID ownership race (B20) | New | `tests/v2-backend/rules.test.mjs`, `emulator-sync.test.mjs`, v2-wire E2E `create` |
+
+**Obsolete tests.** All deleted in Phase 3 except `storage-scene-merge.test.ts`, `board-history-model.test.ts` and `board-history-local.test.mjs` (they test `packages/storage`, which stays until Phase 3b) and `collab-load-simulation.test.ts` (still in `test:unit`, a known failure).
+
+**B-numbers whose subject no longer exists** (verdict Obsolete, code deleted in Phase 3): B03 (chunk staging), B14 (chunk codec), B23 (pins, leases, maintenance epochs), B24 (compact deletion ledger), B25 (history outbox), B31 (generation-based restore), B32 (client-captured versions), B63 (epochs, fences, generations), B84 (`boardAsset` gateway and per-root assets).
+
+**Re-check items, as implemented.** B30: the daily sweep keeps every file referenced by a retained version (`cleanup.test.mjs`). B54: oversized elements are skipped live and reach peers through the next head (`merge.test.ts`). B56: a solo tab watches only `rooms/{id}/sessions` (`emulator-room.test.mjs`, `v2-board-session.test.ts`, `solo-no-collab-banner`). B59: the author saves; a peer saves unpersisted room versions after 5 s plus jitter (`v2-board-session.test.ts`, `emulator-sync.test.mjs`).
+
+**Items with work in progress** (client bug-fix batch): B69 and contract item 47 (local-only boards without Firebase), B70, B72, B73, B80. <!-- TODO(orchestrator): client bug-fix batch -->
+
 ## Open questions raised by this ledger
+
+Answered by the v2 implementation (see the re-check items above and [ADR 008](../decisions/008-simple-board-core.md)): 1 (plain LWW, `board-core/merge.ts`; `reconcile.ts` deleted), 2 (session list only), 3 (merge by LWW, read-only only while the head is re-read), 4 (versions keep their files), 5 (restore clears undo, so Ctrl+Z cannot undo it), 6 (skipped live). The original questions:
 
 1. **B39 vs ADR 008 §2.1.** The ADR says conflicts merge "with `reconcileElements`". Excalidraw's `reconcileElements` was removed from live applies in `1915d0d` because it kept intermediate gesture frames. Use plain LWW (`features/collaboration/reconcile.ts:5-41`).
 2. **B56 vs user contract 2.** Solo boards must not have live scene or presence subscriptions, but ADR 008 counts sessions through presence.

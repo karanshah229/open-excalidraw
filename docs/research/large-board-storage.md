@@ -1,5 +1,7 @@
 # Large-board storage: approaches and public evidence
 
+> **Historical (2026-11-22).** ADR 006 chose Firestore chunks over this recommendation; ADR 008 later adopted whole-scene objects in Cloud Storage with a Firestore head, close to what this note recommends. Current design: [ADR 008](../decisions/008-simple-board-core.md).
+
 Research date: 2026-10-10. Architecture proposals below are judgments; vendor implementations are attributed only where primary sources disclose them.
 
 ## Recommendation

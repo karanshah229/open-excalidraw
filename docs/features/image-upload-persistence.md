@@ -1,5 +1,7 @@
 # Image upload persistence
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 The editor previously saved image elements without Excalidraw's separate binary-file map. Reloading restored an element's `fileId` but none of its bytes. Firebase Storage was initialized and had a standalone upload helper, but the editor's persistence path did not use it.
 
 The editor now captures the third `onChange` argument (`files`), saves it in the local IndexedDB scene, and supplies it to `initialData.files`. Board copies, previews, SVG exports, scene reconciliation, and transitions from collaboration retain the files. Optional `scene.files` preserves compatibility with older documents. Deleted elements retain their files for undo.

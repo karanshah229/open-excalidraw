@@ -1,5 +1,7 @@
 # ADR 006: Persist boards as versioned Firestore chunks
 
+> **Superseded (2026-11-22)** by [ADR 008](008-simple-board-core.md). The code this ADR describes was deleted in Phase 3 of the core rework; only the migration path reads its data.
+
 - Status: Accepted — storage approach, canonical scene location and secure commit protocol; tuning items remain open below
 - Date: 2026-10-10
 - Related: [ADR 002](002-storage-seam-and-local-indexeddb.md), [ADR 003](003-image-access-and-soft-delete.md), [ADR 005](005-live-presentation-sharing.md)

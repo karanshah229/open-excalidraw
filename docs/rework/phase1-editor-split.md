@@ -4,6 +4,8 @@ Part of the [core rework](PROGRESS.md). `BoardEditor` was a single 3,770-line co
 
 The split is meant to preserve behaviour. Four known editor bugs (H1, H2, M1, M2 from the [risk register](../codebase/risk-register.md)) were then fixed as separate, tested changes.
 
+> **Superseded in part by Phase 3 (2026-11-22, `69bfa2c`).** The boundary and the editor-level split survive. The v1 persistence sub-hooks behind the boundary were deleted when v2 became the only core: `use-board-loader`, `use-save-pipeline`, `use-remote-subscriptions`, `use-live-collaboration`, `use-history-gate`, `use-board-rename`, `use-conflict-recovery`, `scene-change-handler`, `remote-apply`, `scene-snapshot`, plus `pending-scene.ts`, `features/editor/scene-signature.ts` and `board-upgrade.ts`. `use-board-persistence.ts` is now the former v2 hook (about 710 lines) with an explicit `BoardPersistence` interface, built on `persistence/v2/*` and `features/board-core`; `editor-refs.ts`, `editor-types.ts`, `editor-status.ts` and `filename.ts` were pruned. The H1, H2 and M1 regression tests (`tests/editor/h1-*`, `h2-*`, `m1-*`) were deleted with the code they tested; the same guarantees are covered by the v2 suites (`tests/v2-wire/scene-adapter.test.ts`, `tests/v2-client/*`). M2 (`tests/editor/m2-mcp-dispatch.test.ts`) and the browser smoke still run. Rows and sections below that describe the deleted modules are marked *(deleted in Phase 3)*. Current structure: [board-editor-and-scenes.md](../codebase/board-editor-and-scenes.md).
+
 ## 1. Before and after
 
 | | Before | After |
@@ -41,8 +43,8 @@ flowchart TD
 | `editor-refs.ts` | 137 | `useEditorRefs()`: the refs shared by more than one concern (scene mirror, save pipeline, fencing, access mirrors) |
 | `editor-types.ts` | 52 | `BoardMeta`, `EditorInitialData`, `BoardSessionSetters` |
 | `editor-status.ts` | 23 | `EditorStatus`, `statusLabel`, `BoardContextChangedError` |
-| `scene-signature.ts` | 55 | Production dirty-check signatures (with deletion ledger), `persistedAppState` |
-| `pending-scene.ts` | 73 | Pending save keyed by board and account (H2) |
+| `scene-signature.ts` *(deleted in Phase 3)* | 55 | Production dirty-check signatures (with deletion ledger), `persistedAppState` |
+| `pending-scene.ts` *(deleted in Phase 3)* | 73 | Pending save keyed by board and account (H2) |
 | `capture-update.ts` | 8 | `CaptureUpdateAction.NEVER` without a runtime Excalidraw import (testable) |
 | `canvas-viewport.ts` | 38 | `getCanvasOffsets`, `zoomToContentWithPadding` |
 | `library.ts` | 37 | Library load/save (localStorage, starter libraries) |
@@ -62,17 +64,17 @@ flowchart TD
 | `editor-banners.tsx` | 59 | Spectator, collab transition, refreshing banners |
 | `board-main-menu.tsx` | 18 | Customised main menu |
 | **features/editor/persistence (the boundary)** | | |
-| `use-board-persistence.ts` | 433 | Boundary hook: owns the state, composes the sub-hooks in the original effect order, returns `BoardPersistence` |
-| `use-history-gate.ts` | 523 | History source, restore gate, single-flight restore hydrate, `boardScenes` head listener, dialog callbacks |
-| `use-save-pipeline.ts` | 448 | Enqueue/flush/schedule, failure handling, guest draft replay, remote mirror, solo/collab transitions |
-| `use-live-collaboration.ts` | 440 | Session lobby, `useCollaboration`, reconnect barrier, `board-sync:` recovery |
-| `use-board-loader.ts` | 426 | Main load (cases 1–3), reauthorization |
-| `use-remote-subscriptions.ts` | 296 | Share policy/snapshot, owned cloud scene, sync status |
-| `scene-change-handler.ts` | 277 | `createSceneChangeHandlers`: `onChange` + `onRemoteSceneApply` (no React or Excalidraw imports) |
-| `use-board-rename.ts` | 151 | Rename across the three v1 storage paths; MCP rename |
-| `use-conflict-recovery.ts` | 106 | Keep local, save as new board, download draft |
-| `remote-apply.ts` | 82 | Snapshot applies with LWW (M1 fix lives here) |
-| `scene-snapshot.ts` | 28 | `sceneFromRefs`, `collabDowngradeScene` (H1) |
+| `use-board-persistence.ts` | 433 (≈710 after Phase 3, as the v2 hook) | Boundary hook: owns the state, composes the sub-hooks in the original effect order, returns `BoardPersistence` |
+| `use-history-gate.ts` *(deleted in Phase 3)* | 523 | History source, restore gate, single-flight restore hydrate, `boardScenes` head listener, dialog callbacks |
+| `use-save-pipeline.ts` *(deleted in Phase 3)* | 448 | Enqueue/flush/schedule, failure handling, guest draft replay, remote mirror, solo/collab transitions |
+| `use-live-collaboration.ts` *(deleted in Phase 3)* | 440 | Session lobby, `useCollaboration`, reconnect barrier, `board-sync:` recovery |
+| `use-board-loader.ts` *(deleted in Phase 3)* | 426 | Main load (cases 1–3), reauthorization |
+| `use-remote-subscriptions.ts` *(deleted in Phase 3)* | 296 | Share policy/snapshot, owned cloud scene, sync status |
+| `scene-change-handler.ts` *(deleted in Phase 3)* | 277 | `createSceneChangeHandlers`: `onChange` + `onRemoteSceneApply` (no React or Excalidraw imports) |
+| `use-board-rename.ts` *(deleted in Phase 3)* | 151 | Rename across the three v1 storage paths; MCP rename |
+| `use-conflict-recovery.ts` *(deleted in Phase 3)* | 106 | Keep local, save as new board, download draft |
+| `remote-apply.ts` *(deleted in Phase 3)* | 82 | Snapshot applies with LWW (M1 fix lives here) |
+| `scene-snapshot.ts` *(deleted in Phase 3)* | 28 | `sceneFromRefs`, `collabDowngradeScene` (H1) |
 | **features/mcp-bridge** | | |
 | `operation-handlers.ts` | 459 | One handler per operation, `editorOperationHandlers` map, `editorBridgeOperationTypes` |
 | `use-mcp-bridge.ts` | 227 | `useMcpBridgeSender` (socket ref, scene/result messages) and `useMcpBridge` (socket lifecycle, context) |
@@ -124,7 +126,7 @@ interface BoardPersistence {
 | `setRole` | live share-policy subscription inside the boundary |
 | `dispose()` | hook unmount / `boardId` change |
 
-### How v2 plugs in (Phase 2)
+### How v2 plugs in (Phase 2; since Phase 3 v2 is the only implementation)
 
 1. Add `persistence/use-board-persistence-v2.ts` returning the same `BoardPersistence` shape, built on `features/board-core/use-board-session.ts`:
    - `load.*` comes from `LoadedBoard`;
@@ -141,6 +143,8 @@ interface BoardPersistence {
 The editor, components, import, leave guard and MCP bridge need no change.
 
 ## 3. Bug fixes (each with a regression test)
+
+*After Phase 3 the H1, H2 and M1 code paths and their tests no longer exist; the v2 adapter tracks the full appState from `api.getAppState()`, binds saves to one board session, and always applies remote state with `NEVER`. The M2 dispatcher and its test remain.*
 
 Every test below fails when its fix is reverted and passes with it (checked by temporarily reverting each fix).
 

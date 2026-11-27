@@ -1,5 +1,7 @@
 # Development deployment — 2026-10-12
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 User explicitly authorized deployment to development. Target project: `open-excalidraw-dev-2`. Production `open-excalidraw-b2ab4` was not touched.
 
 ## Completed

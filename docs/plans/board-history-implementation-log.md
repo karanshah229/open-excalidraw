@@ -1,5 +1,7 @@
 # Board history implementation log
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## Objective and controlling decisions
 
 Implement ADR 007, including automatic complete-content history, offline outbox, 30-day retention, editor-only reads, and coordinated destructive restore into a new universe. The ADR and audit resolutions control behavior. Runtime feature is not complete until integrated integrity/authorization tests pass. No deployment is authorized by this implementation request.

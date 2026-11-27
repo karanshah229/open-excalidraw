@@ -1,5 +1,7 @@
 # Handoff Document: Real-Time Collaboration, Lazy Upgrades & Sync Optimizations
 
+> **Historical (2026-11-22).** This describes the v1 board core (chunked scenes, history protocol, collaboration epochs and fences), which Phase 3 of the core rework deleted. Current design: [ADR 008](../decisions/008-simple-board-core.md); current code: [docs/codebase](../codebase/README.md).
+
 ## 1. Context & Purpose
 
 This handoff document is prepared for the incoming AI agent or engineer taking over the collaboration and real-time synchronization subsystem in **Open Excalidraw**.

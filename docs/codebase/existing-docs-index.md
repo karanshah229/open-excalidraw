@@ -1,16 +1,16 @@
 # Existing docs index
 
-This is a classified index of every file under `docs/` that existed before `docs/codebase/`; the `docs/codebase/` folder is newly generated reference material and is not listed. Dates are the document's own date, or the date git first added it when the document has none. Status was judged on 2026-11-21 against the code at `fcddd8b`.
+This is a classified index of every file under `docs/` that existed before `docs/codebase/`; the `docs/codebase/` folder is newly generated reference material and is not listed. Dates are the document's own date, or the date git first added it when the document has none. Status was judged on 2026-11-21 against the code at `fcddd8b`, then updated on 2026-11-22 after Phase 3 of the core rework deleted the v1 scene, history and collaboration core. Docs that describe that core now carry a one-line "Historical" or "Superseded" banner at the top (22 files).
 
-**Bottom line:** 57 files: 7 ADR files (two numbered 007, none numbered 001), 19 feature docs and their data files, 1 guide, 9 handoff files, 10 plans, 9 research notes, 1 security audit and the slideshow doc. Most are point-in-time records written by agents during implementation. The current docs a newcomer should start with are:
+**Bottom line:** 57 pre-rework files: 7 ADR files (two numbered 007, none numbered 001), 19 feature docs and their data files, 1 guide, 9 handoff files, 10 plans, 9 research notes, 1 security audit and the slideshow doc, plus the rework docs and ADR 008 added on branch `rework/simple-core` ([§ Rework](#docsrework-and-adr-008-added-2026-11-22)). Most are point-in-time records written by agents during implementation. The current docs a newcomer should start with are:
 
+- `docs/codebase/README.md` and [ADR 008](../decisions/008-simple-board-core.md)
+- `docs/rework/PROGRESS.md`
 - `docs/slideshow.md`
-- ADRs 003, 005, 006 and the scene-maintenance ADR 007
-- `docs/guides/chunked-board-maintenance.md`
-- `docs/handoffs/scene-maintenance-implementation-log.md`
+- ADR 005 (live presentation role)
 - `docs/features/board-behavior-contract-2026-10-04.md`
 
-Two ADRs carry status lines that are now wrong (rows marked "possibly stale").
+ADRs 003, 006 and both 007s are superseded by ADR 008; the chunked-board guide, the scene-maintenance and history handoffs and plans are historical.
 
 Status key:
 
@@ -30,12 +30,12 @@ Status key:
 | Path | Type | Date | Summary | Status |
 | --- | --- | --- | --- | --- |
 | `002-storage-seam-and-local-indexeddb.md` | ADR | 2026-09-22 | `WorkspaceStore` interface with IndexedDB as the first adapter; future Tauri, React Native and cloud adapters | Current as a principle (`packages/storage`). It predates Firebase sync, so read it alongside ADR 006. No ADR 001 exists. |
-| `003-image-access-and-soft-delete.md` | ADR | 2026-10-03 | Image bytes go through the `boardAsset` callable gateway; Storage rules deny direct reads; tokens revoked; soft-deleted assets retained | Current |
+| `003-image-access-and-soft-delete.md` | ADR | 2026-10-03 | Image bytes go through the `boardAsset` callable gateway; Storage rules deny direct reads; tokens revoked; soft-deleted assets retained | Superseded by ADR 008 for v2 boards (banner added); the `boardAsset` gateway was deleted in Phase 3. |
 | `004-presentation-only-sharing.md` | ADR | 2026-10-09 | Publish audience slides as a separate snapshot | Historical. Marked superseded by ADR 005. |
 | `005-live-presentation-sharing.md` | ADR | 2026-10-09 | `presentation` is a role over the live board, resolved alongside owner, editor and viewer | Current |
-| `006-chunked-firestore-board-persistence.md` | ADR | 2026-10-10 | Boards stored as immutable Firestore chunks plus an atomically published revision manifest, to get past the 1 MiB document limit | Current, with one possibly stale line: the header says maintenance features "are not implemented", but they shipped in PR #13 (2026-10-22). |
-| `007-board-version-history-and-restore.md` | ADR | 2026-10-11 | Automatic complete-content history, offline outbox, 30-day retention, coordinated restore into a new "universe" (841 lines, includes a test plan) | **Possibly stale.** The status still reads "Proposed… No runtime changes implemented" (`:3`), but PR #10 shipped it on 2026-10-19. It also shares the number 007 with the next ADR. |
-| `007-scene-maintenance-and-safe-garbage-collection.md` | ADR | 2026-10-20 | Phased repacking, tombstone compaction, orphan GC and retained versions, with fences and pins | Current. Phase 4 (automatic history lifecycle) is still open. |
+| `006-chunked-firestore-board-persistence.md` | ADR | 2026-10-10 | Boards stored as immutable Firestore chunks plus an atomically published revision manifest, to get past the 1 MiB document limit | Superseded by ADR 008 (banner added); code deleted in Phase 3. |
+| `007-board-version-history-and-restore.md` | ADR | 2026-10-11 | Automatic complete-content history, offline outbox, 30-day retention, coordinated restore into a new "universe" (841 lines, includes a test plan) | Superseded by ADR 008 (banner added); code deleted in Phase 3. |
+| `007-scene-maintenance-and-safe-garbage-collection.md` | ADR | 2026-10-20 | Phased repacking, tombstone compaction, orphan GC and retained versions, with fences and pins | Superseded by ADR 008 (banner added); code deleted in Phase 3. |
 
 ## `docs/features`
 
@@ -54,10 +54,10 @@ Status key:
 | `image-format-e2e-report.md` | report | 2026-10-04 | All nine image formats pass locally, on emulators and with the production bundle; "not deployed" at the time | Historical |
 | `image-format-test-results.json` | data | 2026-10-04 | Per-format check results for 3 modes | Historical |
 | `image-test-results.json` | data | 2026-10-03 | Local, emulator, dev-live and prod signed-in image checks | Historical |
-| `image-upload-persistence.md` | feature | 2026-10-02 (updated 2026-10-04) | Captures Excalidraw `files`; uploads before committing references; private and shared Storage paths; deduplication | Mostly current. Read with ADR 003 (gateway) and ADR 006 (chunked scenes); it predates both. |
+| `image-upload-persistence.md` | feature | 2026-10-02 (updated 2026-10-04) | Captures Excalidraw `files`; uploads before committing references; private and shared Storage paths; deduplication | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. Images now live at `boards/{id}/files/*`. |
 | `projects-and-bulk-download.md` | feature (requirements) | 2026-10-03 | Project menu (Share, Rename, Download, Archive, Delete), inheritance and ZIP download requirements | Possibly stale. Status says "production deployment pending", but the feature shipped in PR #1. |
 | `projects-architecture.md` | feature (architecture) | 2026-10-03 (updated 2026-10-04) | Implemented architecture with a Mermaid diagram; `boardShares` as the shared scene path | Possibly stale. Describes branch `codex/first-class-projects` and the scene storage that came before chunked scenes. |
-| `realtime-collaboration-architecture.md` | feature (architecture) | 2026-09-25 | RTDB delta and presence design, anonymous profiles, lazy collaboration, testing | Possibly stale. Predates the resilient lifecycle and compaction work (2026-10-02), chunked scenes and maintenance fences. |
+| `realtime-collaboration-architecture.md` | feature (architecture) | 2026-09-25 | RTDB delta and presence design, anonymous profiles, lazy collaboration, testing | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. See [realtime-collaboration.md](realtime-collaboration.md). |
 | `sharing-boards-and-projects.md` | feature (spec) | 2026-09-22 (updated 2026-09-25) | Original sharing contract for a cloud `WorkspaceStore` adapter | Historical. It says "the current browser adapter is local-only". |
 | `structured-diagrams-on-excalidraw.md` | feature (proposal) | 2026-09-22 (updated 2026-09-25) | Swim-lane, ER, sequence and object-model tools on top of Excalidraw | Never implemented. No matching code in `apps/whiteboard/src` or `packages`. Treat as a backlog idea. |
 
@@ -65,17 +65,17 @@ Status key:
 
 | Path | Type | Date | Summary | Status |
 | --- | --- | --- | --- | --- |
-| `chunked-board-maintenance.md` | guide / runbook | 2026-10-22 | Why deletes don't shrink a board; layout repack vs tombstone compaction; how to run them | Current |
+| `chunked-board-maintenance.md` | guide / runbook | 2026-10-22 | Why deletes don't shrink a board; layout repack vs tombstone compaction; how to run them | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
 
 ## `docs/handoffs`
 
 | Path | Type | Date | Summary | Status |
 | --- | --- | --- | --- | --- |
-| `chunked-board-implementation-log.md` | handoff (log) | 2026-10-10 to 2026-10-11 | Multi-agent implementation log for ADR 006: ownership table and checkpoints | Historical |
-| `realtime-collaboration-and-lazy-collab.md` | handoff | 2026-09-26 (updated 2026-09-29) | What was built for lazy collaboration and sync optimisation, and the agreements with the user | Historical |
-| `resilient-collab-lifecycle-and-compaction.md` | handoff (spec) | 2026-10-02 | Spec for server-side room compaction, monotonic version guards and zero-loss teardown | Historical (implemented around `134fba5`, then extended by ADR 007 maintenance) |
-| `scene-maintenance-implementation-log.md` | handoff (log) | 2026-10-20 to 2026-10-23 | Phase checklist, reviews, production release on 2026-10-22, follow-up deploy on 2026-10-23 | Current. This is the latest operational record. |
-| `scene-maintenance-reader-writer-matrix.md` | handoff (inventory) | 2026-10-22 | Every reader and writer of `boardScenes/{boardId}`, with pin and fence status (Phase 0) | Current as of PR #13. Re-verify after any scene-protocol change. |
+| `chunked-board-implementation-log.md` | handoff (log) | 2026-10-10 to 2026-10-11 | Multi-agent implementation log for ADR 006: ownership table and checkpoints | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `realtime-collaboration-and-lazy-collab.md` | handoff | 2026-09-26 (updated 2026-09-29) | What was built for lazy collaboration and sync optimisation, and the agreements with the user | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `resilient-collab-lifecycle-and-compaction.md` | handoff (spec) | 2026-10-02 | Spec for server-side room compaction, monotonic version guards and zero-loss teardown | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `scene-maintenance-implementation-log.md` | handoff (log) | 2026-10-20 to 2026-10-23 | Phase checklist, reviews, production release on 2026-10-22, follow-up deploy on 2026-10-23 | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `scene-maintenance-reader-writer-matrix.md` | handoff (inventory) | 2026-10-22 | Every reader and writer of `boardScenes/{boardId}`, with pin and fence status (Phase 0) | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
 | `scene-maintenance-dev-canary-…07a590cd….json` | data | 2026-10-22 | Synthetic dev canary: orphan collected and verified (epoch 3) | Historical evidence |
 | `scene-maintenance-dev-canary-…2504c7e8….json` | data | 2026-10-22 | Same, epoch 2 | Historical evidence |
 | `scene-maintenance-dev-canary-…655d4874….json` | data | 2026-10-22 | Same, epoch 2 | Historical evidence |
@@ -85,15 +85,15 @@ Status key:
 
 | Path | Type | Date | Summary | Status |
 | --- | --- | --- | --- | --- |
-| `board-history-adr-audit-2026-10-11.md` | plan (audit) | 2026-10-11 | One conflict and nine ambiguities in the history ADR, all resolved the same day | Historical (it says so itself) |
-| `board-history-dev-deployment-2026-10-12.md` | plan (deploy record) | 2026-10-12 | History deployed to `open-excalidraw-dev-2` only: 20 functions, 70 access mirrors refreshed | Historical |
-| `board-history-divergence-e2e.md` | plan (test design) | 2026-10-19 | Offline-divergence E2E scenario and its independent oracles; emulator vs explicit dev-live run | Current. Describes `tests/board-history-divergence-ui.test.mjs`. |
-| `board-history-e2e-coverage-2026-10-12.md` | report | 2026-10-12 | Audit of the ADR's 64 named cases, with execution evidence | Historical |
-| `board-history-e2e-report-2026-10-12.md` | report | 2026-10-12 | Puppeteer evidence; the dev `boardHistory` endpoint returned 404 then | Historical |
-| `board-history-implementation-log.md` | handoff (log) | 2026-10-11 to 2026-10-19 | Implementation log for history; macOS Codex worktree paths | Historical |
+| `board-history-adr-audit-2026-10-11.md` | plan (audit) | 2026-10-11 | One conflict and nine ambiguities in the history ADR, all resolved the same day | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `board-history-dev-deployment-2026-10-12.md` | plan (deploy record) | 2026-10-12 | History deployed to `open-excalidraw-dev-2` only: 20 functions, 70 access mirrors refreshed | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `board-history-divergence-e2e.md` | plan (test design) | 2026-10-19 | Offline-divergence E2E scenario and its independent oracles; emulator vs explicit dev-live run | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. Its suite `tests/board-history-divergence-ui.test.mjs` was deleted in `d698374`. |
+| `board-history-e2e-coverage-2026-10-12.md` | report | 2026-10-12 | Audit of the ADR's 64 named cases, with execution evidence | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `board-history-e2e-report-2026-10-12.md` | report | 2026-10-12 | Puppeteer evidence; the dev `boardHistory` endpoint returned 404 then | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `board-history-implementation-log.md` | handoff (log) | 2026-10-11 to 2026-10-19 | Implementation log for history; macOS Codex worktree paths | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
 | `dev-cost-guardrails.md` | plan (policy) | 2026-10-02 | Dev billing budget facts; no Firestore liveness; RTDB-only presence | Current as policy. Re-check the billing state before relying on it. |
-| `resilient-collab-deployment-order.md` | runbook | 2026-10-02 | Deploy functions, run `backfill:access`, then rules, then the client | Possibly stale. Later rollouts used explicit function allowlists (see the maintenance log). |
-| `resilient-collab-implementation-plan.md` | plan | 2026-10-02 | Fresh-load comparison, compaction, user-scoped undo plan | Historical |
+| `resilient-collab-deployment-order.md` | runbook | 2026-10-02 | Deploy functions, run `backfill:access`, then rules, then the client | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
+| `resilient-collab-implementation-plan.md` | plan | 2026-10-02 | Fresh-load comparison, compaction, user-scoped undo plan | **Historical** (banner added 2026-11-22): describes the v1 core deleted in Phase 3. |
 | `slideshow-implementation-plan.md` | plan | 2026-10-07 | Slide product contract; "proposed; implementation has not started" | Historical (implemented in PRs #6, #5 and #12) |
 
 ## `docs/research`
@@ -107,12 +107,28 @@ Status key:
 | `slideshow-architecture-2026-10-06.md` | research | 2026-10-06 | Proposed frame-based slides design | Historical (its banner says the 2026-10-07 plan supersedes it) |
 | `excalidraw-sidebar-customization-2026-10-08.md` | research | 2026-10-08 | Public sidebar APIs in Excalidraw 0.18.1; recommends a Slides tab in the default sidebar | Historical (implemented in PR #5; the probe is `tests/sidebar-customization-probe.mjs`) |
 | `sharing-flow-audit-2026-10-09.md` | research (audit) | 2026-10-09 | Diagnosed the slow, flickering share flow | Historical (its banner says ADR 005 fixed it) |
-| `large-board-storage.md` | research | 2026-10-10 | Recommended Cloud Storage snapshots plus deltas | Historical. ADR 006 chose Firestore chunks instead. |
-| `version-history-feasibility.md` | research | 2026-10-02 (banner added 2026-10-19) | Checkpoint-based history design | Historical (its banner says ADR 007 supersedes it) |
+| `large-board-storage.md` | research | 2026-10-10 | Recommended Cloud Storage snapshots plus deltas | Historical (banner added). ADR 006 chose Firestore chunks; ADR 008 later moved to whole-scene Storage objects, close to this recommendation. |
+| `version-history-feasibility.md` | research | 2026-10-02 (banner added 2026-10-19) | Checkpoint-based history design | Historical (banner updated). Superseded by ADR 007, then ADR 008. |
+
+## `docs/rework` and ADR 008 (added 2026-11-22)
+
+| Path | Type | Summary | Status |
+| --- | --- | --- | --- |
+| `decisions/008-simple-board-core.md` | ADR | The simple core: scene head + immutable objects, server checkpoints, lazy LWW room, `BoardSession` seam; implementation status and behaviour changes in §5 | Current |
+| `rework/PROGRESS.md` | log | Phases, commits, working rules, paused state and resume steps | Current (owned by the orchestrator) |
+| `rework/phase3-plan.md` | plan | Deletion steps and the deploy order | Current for the deploy order |
+| `rework/v2-backend.md` | design + results | Functions, rules, migration, revocation triggers; Phase 2 sections marked | Current |
+| `rework/v2-client.md` | design + results | Board-core modules, behaviour contract coverage, deviations | Current |
+| `rework/v2-integration.md` | design + results | Editor wiring, scene readers, E2E scenarios, metrics, known gaps; Phase 3 client changes in §9 | Current |
+| `rework/phase1-editor-split.md` | record | The editor split behind `useBoardPersistence`; v1 sub-hooks marked deleted | Historical in part |
+| `rework/bug-ledger.md` | ledger | 94 fixed bugs, the 52-item contract, and where each is tested after Phase 3 | Current |
+| `rework/security-fixes.md` | record | C1–C5, #11, #13 with deploy notes | Current |
+| `rework/ci-and-test-baseline.md` | record | Current suites and CI (§0); the Phase 0d baseline (§1–4) | Current §0, historical §1–4 |
+| `rework/baseline-metrics.md`, `rework/metrics/*` | data | v1 baseline and later measurements | Historical evidence |
 
 ## Project timeline
 
-Built from `git log` (49 commits, 2026-09-22 to 2026-10-23) and document dates. There have been no commits since 2026-10-23.
+Built from `git log` (49 commits, 2026-09-22 to 2026-10-23) and document dates. `main` has had no commits since 2026-10-23; the rework branch adds the 2026-11-22 work.
 
 | Date | Milestone |
 | --- | --- |
@@ -133,3 +149,5 @@ Built from `git log` (49 commits, 2026-09-22 to 2026-10-23) and document dates. 
 | 2026-10-21 | Scene-maintenance Phase 5 dev canaries (GC and tombstone compaction) |
 | 2026-10-22 | Safe maintenance and repacking of large scenes (PR #13); production rollout recorded (PR #14) |
 | 2026-10-23 | Board history and collaboration regression fixes (PR #15); follow-up production rollout (PR #16), the last commit |
+| 2026-11-21 | Codebase docs written (`docs/codebase`, at `fcddd8b`) |
+| 2026-11-22 | Core rework on branch `rework/simple-core` (not deployed): security fixes C1–C5, editor split (Phase 1), simple core v2 (Phase 2), v1 core deleted (Phase 3: `69bfa2c`, `eb8c8c1`, `d698374`), fixes `ca0c937`, `cbee537`; v1-era docs marked historical |

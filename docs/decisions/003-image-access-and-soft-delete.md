@@ -1,5 +1,7 @@
 # ADR 003: Authorize image bytes through a gateway and retain soft-deleted assets
 
+> **Superseded (2026-11-22)** for v2 boards by [ADR 008](008-simple-board-core.md): images live at `boards/{id}/files/*` and are read with rule-checked `getBytes`; the `boardAsset` gateway was deleted in Phase 3, and download tokens are revoked when read access narrows.
+
 - Status: Accepted
 - Date: 2026-10-03
 
