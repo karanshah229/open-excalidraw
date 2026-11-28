@@ -863,8 +863,10 @@ export async function publishBoardPolicy(ownerId: string, projectId: string, boa
       invitedEmails: [],
       inheritProjectAccess: true,
       sceneId: boardId,
-      createdAt: data.createdAt,
-      updatedAt: data.updatedAt,
+      // Metadata written without timestamps (older clients, server-created boards) must not make the
+      // policy create fail: Firestore rejects undefined fields.
+      createdAt: data.createdAt ?? timestamp(),
+      updatedAt: data.updatedAt ?? timestamp(),
       accessRevision: 1,
       pending: false,
     })

@@ -173,6 +173,7 @@ export async function cleanupDevTestData({ log = console.log, olderThanMs = 0 } 
       projects.slice(index, index + 10).map(async (projectId) => {
         await db.recursiveDelete(db.doc(`projectShares/${projectId}`)).catch(() => {})
         await db.recursiveDelete(db.doc(`projectShareViews/${projectId}`)).catch(() => {})
+        await db.doc(`projectClaims/${projectId}`).delete().catch(() => {})
         await rtdb.ref(`projectAccess/${projectId}`).remove().catch(() => {})
       }),
     )
