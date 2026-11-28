@@ -270,21 +270,25 @@ export function validateSceneObject(value: unknown): SceneObject {
   if (!Array.isArray(scene.elements)) throw new SceneFormatError('elements must be an array')
   const seen = new Set<string>()
   for (const element of scene.elements) {
-    if (!element || typeof element !== 'object' || typeof element.id !== 'string' || !element.id)
-      throw new SceneFormatError('element without id')
-    if (
-      (element.version !== undefined && typeof element.version !== 'number') ||
-      (element.versionNonce !== undefined && typeof element.versionNonce !== 'number')
-    )
-      throw new SceneFormatError(`element ${element.id} has a non-numeric version/versionNonce`)
+    validateElement(element)
     if (seen.has(element.id)) throw new SceneFormatError(`duplicate element id ${element.id}`)
     seen.add(element.id)
   }
-  if (!scene.appState || typeof scene.appState !== 'object') throw new SceneFormatError('appState must be an object')
-  if (!scene.files || typeof scene.files !== 'object') throw new SceneFormatError('files must be an object')
+  if (!isObject(scene.appState)) throw new SceneFormatError('appState must be an object')
+  if (!isObject(scene.files)) throw new SceneFormatError('files must be an object')
   if (!Array.isArray(scene.fileIds) || !scene.fileIds.every(isFileId))
     throw new SceneFormatError('fileIds must be an array of file ids')
   return scene as SceneObject
+}
+
+const isObject = (value: unknown): boolean => Boolean(value) && typeof value === 'object'
+const isOptionalNumber = (value: unknown): boolean => value === undefined || typeof value === 'number'
+
+function validateElement(element: SceneElement): void {
+  if (!isObject(element) || typeof element.id !== 'string' || !element.id)
+    throw new SceneFormatError('element without id')
+  if (!isOptionalNumber(element.version) || !isOptionalNumber(element.versionNonce))
+    throw new SceneFormatError(`element ${element.id} has a non-numeric version/versionNonce`)
 }
 
 // ---- Bytes helpers (CompressionStream exists in browsers and Node >= 18) ----

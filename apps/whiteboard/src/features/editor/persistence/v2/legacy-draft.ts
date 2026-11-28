@@ -34,12 +34,12 @@ function readSharedSceneDraft(boardId: string, uid: string): Promise<{ scene: St
       missing = true
       open.transaction!.abort()
     }
-    open.onerror = () => (missing ? resolve(undefined) : reject(open.error))
+    open.onerror = () => (missing ? resolve(undefined) : reject(open.error ?? new Error('IndexedDB open failed')))
     open.onsuccess = () => {
       const db = open.result
       const request = db.transaction('drafts').objectStore('drafts').get(`${uid}:${boardId}`)
       request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB read failed'))
       request.transaction!.oncomplete = () => db.close()
     }
   })
@@ -62,25 +62,37 @@ function inlineFiles(files: StorageBoardScene['files'] | undefined): Record<stri
   return result
 }
 
+async function sharedDraft(
+  boardId: string,
+  uid: string | null,
+  sources: V1DraftSources,
+): Promise<StorageBoardScene | undefined> {
+  if (!uid) return undefined
+  return (await sources.readSharedDraft(boardId, uid).catch(() => undefined))?.scene
+}
+
+/** The v1 history store's committed scene, when an edit to it was never acknowledged by the cloud. */
+async function unsyncedCommittedScene(
+  boardId: string,
+  sources: V1DraftSources,
+): Promise<StorageBoardScene | undefined> {
+  try {
+    const outbox = await sources.listOutbox(boardId)
+    if (!outbox.some((entry) => entry.changedFields?.scene && !entry.headAcknowledged)) return undefined
+    return (await sources.readCommittedScene(boardId)) ?? undefined
+  } catch {
+    return undefined // No local history for this account/board.
+  }
+}
+
 export async function readV1CloudDraft(
   boardId: string,
   uid: string | null,
   sources: V1DraftSources = defaultSources,
 ): Promise<BoardScene | null> {
-  const scenes: StorageBoardScene[] = []
-  if (uid) {
-    const shared = await sources.readSharedDraft(boardId, uid).catch(() => undefined)
-    if (shared?.scene?.elements?.length) scenes.push(shared.scene)
-  }
-  try {
-    const outbox = await sources.listOutbox(boardId)
-    if (outbox.some((entry) => entry.changedFields?.scene && !entry.headAcknowledged)) {
-      const committed = await sources.readCommittedScene(boardId)
-      if (committed?.elements?.length) scenes.push(committed)
-    }
-  } catch {
-    /* No local history for this account/board. */
-  }
+  const scenes = [await sharedDraft(boardId, uid, sources), await unsyncedCommittedScene(boardId, sources)].filter(
+    (scene): scene is StorageBoardScene => Boolean(scene?.elements?.length),
+  )
   if (!scenes.length) return null
   let elements: SceneElement[] = []
   let files: Record<string, SceneFile> = {}

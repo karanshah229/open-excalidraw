@@ -87,7 +87,7 @@ export function connectEmulatorServices(config: EmulatorConfig): EmulatorService
       storageBucket: `${config.projectId}.appspot.com`,
       databaseURL: `https://${config.projectId}-default-rtdb.firebaseio.com`,
     },
-    config.appName ?? `board-core-${Math.random().toString(36).slice(2)}`,
+    config.appName ?? `board-core-${crypto.randomUUID()}`,
   )
   const auth = getAuth(app)
   connectAuthEmulator(auth, `http://${host}:${config.ports.auth}`, { disableWarnings: true })

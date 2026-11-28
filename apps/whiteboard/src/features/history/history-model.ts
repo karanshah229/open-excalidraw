@@ -51,3 +51,34 @@ export function mergeHistoryPages(previous: HistoryEntry[], incoming: HistoryEnt
   const seen = new Set(previous.map((entry) => entry.id))
   return [...previous, ...incoming.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id))]
 }
+
+const entryTime = (entry: HistoryEntry) => Date.parse(entry.capturedAt ?? entry.createdAt) || 0
+
+/** The most recently captured entry (the first of equals), or undefined for none. */
+export function newestEntry(entries: readonly HistoryEntry[]): HistoryEntry | undefined {
+  let newest: HistoryEntry | undefined
+  for (const entry of entries) if (!newest || entryTime(entry) > entryTime(newest)) newest = entry
+  return newest
+}
+
+/** Why the selected version cannot be restored now ('' when it can, or while its preview loads). */
+export function restoreBlockReason(state: {
+  restoring: boolean
+  snapshot: HistorySnapshot | undefined
+  previewLoading: boolean
+  canRestore: boolean
+}): string {
+  const { snapshot } = state
+  if (state.restoring) return 'Restoration is in progress.'
+  if (!snapshot) return state.previewLoading ? '' : 'Select a version to restore.'
+  if (!state.canRestore) return 'Restoration is unavailable while this board is read-only or locked.'
+  if (snapshot.entry.current) return 'This is the current version.'
+  if (snapshot.entry.restorable === false)
+    return 'This version is saved on this device only. It must sync to the cloud before it can be restored.'
+  return ''
+}
+
+/** The error's message, else `fallback`. */
+export function errorText(reason: unknown, fallback: string): string {
+  return reason instanceof Error ? reason.message : fallback
+}

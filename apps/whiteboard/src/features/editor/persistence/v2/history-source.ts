@@ -132,7 +132,7 @@ export function createV2HistorySource(options: V2HistorySourceOptions): HistoryS
     async restore(id: string, operationId: string) {
       if (id === CURRENT_VERSION_ID) throw new Error('This is the current version.')
       const entry = entries.get(id)
-      const createdAt = entry ? Date.parse(entry.createdAt) : NaN
+      const createdAt = entry ? Date.parse(entry.createdAt) : Number.NaN
       // Read the version's notes before the restore creates a newer version.
       const notes = options.restoreNotes
         ? await options.getVersionNotes?.({ id, createdAt }).catch(() => undefined)

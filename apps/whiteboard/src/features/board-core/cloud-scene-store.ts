@@ -22,33 +22,38 @@
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend, CommitOutcome, HeadWrite } from './cloud-backend'
+import { CloudFiles } from './cloud-files'
 import {
-  MAX_FILE_BYTES,
-  ORPHAN_GRACE_MS,
-  SCENE_CONTENT_TYPE,
-  ALWAYS_KEEP_PREVIOUS_REASONS,
+  PendingSaves,
+  SAVE_MAX_WAIT_MS,
+  SAVE_MIN_INTERVAL_MS,
+  SaveCadence,
+  type PendingSave,
+  type SaveRequest,
+} from './cloud-save-queue'
+import {
+  composeSceneObject,
+  emptySceneObject,
+  fullJitter,
+  objectRevision,
+  readCurrentObject,
+  sameObjectContent,
+} from './cloud-object'
+import {
   SAVE_DEBOUNCE_MS,
-  SCENE_FORMAT_VERSION,
+  SCENE_CONTENT_TYPE,
   packSceneObject,
-  fileObjectPath,
-  pickPersistedAppState,
   sceneObjectPath,
   type PersistedAppState,
-  type SaveReason,
   type SceneElement,
-  type SceneFileMetadata,
   type SceneHead,
   type SceneObject,
 } from './format'
-import { canonicalStringify, mergeElements, pruneTombstones, referencedFileIds } from './merge'
-import { decodeSceneObjectOffThread } from './scene-decode'
 import {
   BoardContextChangedError,
   ValueStore,
   backoffDelay,
-  bytesToDataUrl,
   classifyError,
-  dataUrlToBytes,
   errorMessage,
   randomId,
   shallowEqual,
@@ -58,58 +63,12 @@ import {
   type TimerHandle,
 } from './runtime'
 
-/**
- * Save cadence while editing (dev stress 2026-11-27, finding 5). Drawing calls `enqueue` about every
- * frame, so a plain trailing debounce never fires during a continuous stroke, and chaining saves
- * back-to-back wrote one whole-scene object per round trip (38-46 per minute for one person).
- *
- * - Debounce 450 ms (SAVE_DEBOUNCE_MS): a single edit after a pause still saves almost at once.
- * - Maximum wait 3 s: an edit stream with no 450 ms pause still commits about every 3 s, so the
- *   cloud copy is never more than a few seconds behind (IndexedDB holds every edit sooner).
- * - Minimum interval 2 s between the starts of two debounced saves, and at least twice the
- *   previous save's duration (capped at 15 s): a save on dev takes about 1-2 s (upload + CAS), so
- *   the loop spends at most about half its time saving, and large boards whose saves take longer
- *   (packing and uploading 5-9 MB) back off on their own.
- * `flush()` (pagehide, collaboration, restore, named checkpoints) ignores both and saves now.
- */
-export const SAVE_MAX_WAIT_MS = 3_000
-export const SAVE_MIN_INTERVAL_MS = 2_000
-export const SAVE_MAX_INTERVAL_MS = 15_000
+export { readCurrentObject } from './cloud-object'
+
+export { SAVE_MAX_INTERVAL_MS, SAVE_MAX_WAIT_MS, SAVE_MIN_INTERVAL_MS } from './cloud-save-queue'
 
 /** Re-reads after a CAS denial while the head still shows our base (a server read can lag). */
 const DENIAL_RECHECK_DELAYS_MS = [250, 500]
-
-/**
- * Downloads the object a head points at. A superseded head's object may already be gone: the
- * checkpoint trigger deletes the previous object about a second after the next save unless it is
- * kept as a version. A reader that read head N just before head N+1 landed then gets "not found";
- * re-read the head and load the newer one instead. A "server" read can itself lag for a moment
- * (the Firestore SDK answers it from an active listener on the same document, measured stale for
- * 75+ ms after a commit on real Firebase), so an unchanged answer is retried after a short wait.
- * Fails only when the head stays on the missing object.
- */
-export async function readCurrentObject<E extends SceneElement>(
-  backend: CloudBackend,
-  boardId: string,
-  head: SceneHead,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-): Promise<{ head: SceneHead; object: SceneObject<E> }> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const bytes = await backend.getObject(head.objectPath)
-      return { head, object: (await decodeSceneObjectOffThread(bytes)) as SceneObject<E> }
-    } catch (error) {
-      if (classifyError(error) !== 'not-found' || attempt >= 5) throw error
-      // First a cheap read; if it still shows the missing object (it can be answered by a lagging
-      // listener), a strongly consistent one.
-      let fresh = await backend.readHead(boardId, 'server')
-      if (fresh && fresh.objectPath === head.objectPath) fresh = await backend.readHead(boardId, 'fresh')
-      if (!fresh) throw error
-      if (fresh.objectPath === head.objectPath) await wait(200 * (attempt + 1))
-      head = fresh
-    }
-  }
-}
 
 export type CloudPhase = 'idle' | 'saving' | 'offline' | 'error' | 'blocked' | 'conflict'
 
@@ -165,17 +124,8 @@ export interface CloudSceneStoreOptions<E extends SceneElement> {
   onCommitted?: (head: SceneHead | null, object: SceneObject<E>, fullyAcked: boolean) => void
 }
 
-interface PendingSave<E extends SceneElement> {
-  seq: number
-  scene: BoardScene<E>
-  reason: SaveReason
-  label: string | null
-  /** Write a revision even if content equals the head (named checkpoints). */
-  force: boolean
-  resolvers: Array<{ resolve: () => void; reject: (error: unknown) => void }>
-}
-
-const REASON_PRIORITY: Record<SaveReason, number> = { edit: 0, migrate: 1, import: 2, restore: 3, named: 4 }
+/** One save attempt on the current base: committed, a lost CAS, or a newer head known before the commit. */
+type AttemptOutcome = 'done' | 'conflict' | 'superseded'
 
 export class ConflictRetriesExhaustedError extends Error {
   constructor() {
@@ -187,32 +137,23 @@ export class ConflictRetriesExhaustedError extends Error {
 export class CloudSceneStore<E extends SceneElement = SceneElement> {
   readonly state$: ValueStore<CloudState>
   private readonly clock: Clock
-  private readonly debounceMs: number
-  private readonly maxWaitMs: number
-  private readonly minIntervalMs: number
+  private readonly maxConflictRetries: number
+  private readonly pending = new PendingSaves<E>()
+  private readonly cadence: SaveCadence
+  private readonly files: CloudFiles
   private head: SceneHead | null = null
   private baseObject: SceneObject<E> | null = null
   private baseFiles: Record<string, SceneFile> = {}
   private hasBase = false
-  private pending: PendingSave<E> | null = null
-  private seq = 0
   private inFlight: Promise<void> | null = null
   /** `flush()` was called while a save was in flight: save the newer pending edits right after. */
   private flushRequested = false
   /** A save acknowledged an older snapshot while newer edits are pending: schedule the next one. */
   private followUp = false
-  private lastEditAt = 0
-  /** When the oldest edit not yet taken by a save was enqueued (maximum wait). */
-  private pendingSince: number | null = null
-  private lastSaveStartedAt: number | null = null
-  private lastSaveMs = 0
   private debounceTimer: TimerHandle | null = null
   private retryTimer: TimerHandle | null = null
   private retryAttempt = 0
   private disposed = false
-  /** fileId → when we last confirmed it exists in Storage. */
-  private readonly uploadedFiles = new Map<string, number>()
-  private readonly fileUploads = new Map<string, Promise<void>>()
   private adoptChain: Promise<void> = Promise.resolve()
   /** Objects whose commit outcome is unknown (reply lost, B17); never deleted by us. */
   private readonly unconfirmed = new Map<string, SceneObject<E>>()
@@ -224,10 +165,20 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   constructor(private readonly options: CloudSceneStoreOptions<E>) {
     this.clock = options.clock ?? systemClock
-    this.debounceMs = options.debounceMs ?? SAVE_DEBOUNCE_MS
-    this.maxWaitMs = options.maxWaitMs ?? SAVE_MAX_WAIT_MS
-    this.minIntervalMs = options.minIntervalMs ?? SAVE_MIN_INTERVAL_MS
+    this.cadence = new SaveCadence(
+      options.debounceMs ?? SAVE_DEBOUNCE_MS,
+      options.maxWaitMs ?? SAVE_MAX_WAIT_MS,
+      options.minIntervalMs ?? SAVE_MIN_INTERVAL_MS,
+    )
+    this.maxConflictRetries = options.maxConflictRetries ?? 6
     this.uidAtStart = options.backend.uid()
+    this.files = new CloudFiles({
+      boardId: options.boardId,
+      backend: options.backend,
+      clock: this.clock,
+      knownFiles: options.knownFiles,
+      uploadMetadata: () => this.uploadMetadata(),
+    })
     this.state$ = new ValueStore<CloudState>(
       { phase: 'idle', pending: false, revision: null, hasBase: false },
       shallowEqual,
@@ -247,8 +198,13 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     return this.baseObject?.elements ?? []
   }
 
+  /** Persisted baseline appState. */
+  get baseAppState(): PersistedAppState {
+    return this.baseObject?.appState ?? {}
+  }
+
   get hasPending(): boolean {
-    return this.pending !== null
+    return this.pending.snapshot !== null
   }
 
   // ---- Load / refresh ----
@@ -279,16 +235,13 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   async refreshFromServer(): Promise<void> {
     const head = await this.options.backend.readHead(this.boardId, 'server')
     this.checkContext()
-    if (!head) {
-      if (!this.hasBase) {
-        // New board: an empty base is authoritative only because the server has no head.
-        this.hasBase = true
-        this.baseObject = emptyObject<E>()
-        this.publish({})
-      }
-      return
+    if (head) await this.adoptHead(head)
+    else if (!this.hasBase) {
+      // New board: an empty base is authoritative only because the server has no head.
+      this.hasBase = true
+      this.baseObject = emptySceneObject<E>()
+      this.publish({})
     }
-    await this.adoptHead(head)
   }
 
   /** Feed from a head listener (onSnapshot). Newer heads are adopted serially. */
@@ -303,13 +256,256 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
         if (classifyError(error) === 'invalid') this.publish({ phase: 'conflict', error: errorMessage(error) })
         else console.warn('[board-core] head refresh failed', error)
       })
-    // A save racing this head stops waiting for its upload (see saveOnce); adoption is chained above.
+    // A save racing this head stops waiting for its upload (see saveAttempt); adoption is chained above.
     if (newer) for (const waiter of [...this.headWaiters]) waiter()
   }
 
   /** A head newer than `baseRevision` is known: a commit on that base would lose the CAS. */
   private superseded(baseRevision: number | null): boolean {
     return this.seenRevision > (baseRevision ?? 0) || (this.head?.revision ?? null) !== baseRevision
+  }
+
+  /** Waits for the newer head to be adopted (listener chain, else a server read). */
+  private async catchUp(): Promise<void> {
+    await this.adoptChain
+    this.checkContext()
+    if ((this.head?.revision ?? 0) >= this.seenRevision) return
+    await this.refreshFromServer()
+    this.checkContext()
+    // The announced head could not be adopted (download failed, or a lagging read): stop treating
+    // it as known and let the CAS arbitrate, rather than looping on an announcement.
+    if ((this.head?.revision ?? 0) < this.seenRevision) this.seenRevision = this.head?.revision ?? 0
+  }
+
+  /** Our base already has this revision (or a newer one). */
+  private hasRevision(head: SceneHead): boolean {
+    return this.hasBase && this.head !== null && head.revision <= this.head.revision
+  }
+
+  private async adoptHead(candidate: SceneHead, known?: SceneObject<E>): Promise<void> {
+    if (this.hasRevision(candidate)) return
+    const cached = this.unconfirmed.get(candidate.objectPath)
+    const given = cached ?? known
+    const { head, object } = given ? { head: candidate, object: given } : await this.downloadObject(candidate)
+    this.checkContext()
+    if (this.hasRevision(head)) return
+    const files = await this.files.download(object, this.baseFiles)
+    this.checkContext()
+    // The commit reply may have adopted this head while files were hydrating.
+    if (this.hasRevision(head)) return
+    this.head = head
+    this.noteRevision(head)
+    this.baseObject = object
+    this.baseFiles = { ...this.baseFiles, ...files }
+    this.hasBase = true
+    // Our own commit, seen by the head listener before (or instead of) the commit reply: it becomes
+    // the base, but it is not a remote change. Its content came from this tab's view, so replaying
+    // it to the editor would only open a remote-apply window that swallows the next edit.
+    const own = cached !== undefined
+    this.dropLostAttempts(head)
+    if (own) this.unconfirmed.clear()
+    this.publish({})
+    if (!own) this.options.onRemoteHead?.({ head, scene: this.baseScene() })
+  }
+
+  /** Downloads the head's object (moving on to a newer head when that object is already gone). */
+  private async downloadObject(head: SceneHead): Promise<{ head: SceneHead; object: SceneObject<E> }> {
+    const loaded = await readCurrentObject<E>(this.options.backend, this.boardId, head)
+    this.checkContext()
+    return loaded
+  }
+
+  private baseScene(): BoardScene<E> {
+    const object = this.baseObject ?? emptySceneObject<E>()
+    return { elements: object.elements, appState: object.appState, files: this.baseFiles }
+  }
+
+  // ---- Save queue ----
+
+  /** Queues a save of `scene` (debounced). Returns a promise for when it is durable. */
+  enqueue(scene: BoardScene<E>, options: SaveRequest & { immediate?: boolean } = {}): Promise<void> {
+    if (this.disposed) return Promise.reject(new BoardContextChangedError())
+    this.cadence.edited(this.clock.now())
+    const promise = this.pending.add(scene, options)
+    this.publish({})
+    if (this.state$.get().phase === 'blocked') return promise
+    if (options.immediate) void this.flush()
+    else this.scheduleSave()
+    return promise
+  }
+
+  /**
+   * Drops a pending save whose content returned to the persisted state (undo
+   * back to the committed scene, B66). An in-flight save still completes.
+   */
+  discardPending(): void {
+    if (!this.pending.discard()) return
+    this.cadence.cleared()
+    this.clearTimer('debounce')
+    this.publish({})
+  }
+
+  /** Saves now (beforeunload, collab upgrade, restore). Resolves when the save loop is idle. */
+  flush(): Promise<void> {
+    this.clearTimer('debounce')
+    this.flushRequested = true
+    return this.runSaves()
+  }
+
+  /** Re-arm saving after a terminal state (role change, focus, reconnect). */
+  resume(): void {
+    if (this.disposed) return
+    const phase = this.state$.get().phase
+    if (phase === 'blocked' || phase === 'error' || phase === 'offline')
+      this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
+    this.retryAttempt = 0
+    if (this.pending.snapshot) void this.flush()
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.clearTimer('debounce')
+    this.clearTimer('retry')
+    this.pending.rejectAll(new BoardContextChangedError())
+  }
+
+  /**
+   * Trailing debounce with a maximum wait, gated by the minimum interval since the previous save
+   * started. While a save is in flight nothing is scheduled: the loop schedules when it ends.
+   */
+  private scheduleSave(): void {
+    if (this.disposed || !this.pending.snapshot || this.inFlight) return
+    const now = this.clock.now()
+    const at = this.cadence.nextSaveAt(now)
+    this.clearTimer('debounce')
+    this.debounceTimer = this.clock.setTimeout(
+      () => {
+        this.debounceTimer = null
+        void this.runSaves()
+      },
+      Math.max(0, at - now),
+    )
+  }
+
+  private clearTimer(kind: 'debounce' | 'retry'): void {
+    const handle = kind === 'debounce' ? this.debounceTimer : this.retryTimer
+    if (handle != null) this.clock.clearTimeout(handle)
+    if (kind === 'debounce') this.debounceTimer = null
+    else this.retryTimer = null
+  }
+
+  private runSaves(): Promise<void> {
+    // One async function with try/finally (not a promise chain): `inFlight` clears in the same
+    // microtask the last save ends, so an edit queued right after is scheduled, not stranded.
+    this.inFlight ??= (async () => {
+      try {
+        do {
+          this.flushRequested = false
+          this.followUp = false
+          await this.saveOnce()
+        } while (this.flushRequested && this.pending.snapshot && !this.disposed && this.state$.get().phase === 'idle')
+      } finally {
+        this.inFlight = null
+        // Edits that arrived during the save wait for the debounce, maximum wait and interval.
+        if (this.followUp && this.state$.get().phase === 'idle') this.scheduleSave()
+      }
+    })()
+    return this.inFlight
+  }
+
+  // ---- Save path ----
+
+  private async saveOnce(): Promise<void> {
+    const snapshot = this.pending.snapshot
+    if (!snapshot || !this.canStartSave()) return
+    this.clearTimer('retry')
+    this.publish({ phase: 'saving' })
+    const startedAt = this.clock.now()
+    this.cadence.saveStarted(startedAt)
+    try {
+      if (!this.hasBase) await this.refreshFromServer() // B10: never save without a downloaded base
+      await this.saveUntilDone(snapshot)
+    } catch (error) {
+      this.handleSaveError(error)
+    } finally {
+      this.cadence.saveEnded(this.clock.now() - startedAt)
+    }
+  }
+
+  /** False when no save may start now (offline also publishes it). */
+  private canStartSave(): boolean {
+    if (this.disposed || (this.options.canSave && !this.options.canSave())) return false
+    if (this.state$.get().phase === 'blocked') return false
+    if (this.options.connectivity?.online() === false) {
+      this.publish({ phase: 'offline' })
+      return false
+    }
+    return true
+  }
+
+  /** Attempts until committed; a lost CAS backs off, a newer head is merged first (bounded, B16). */
+  private async saveUntilDone(snapshot: PendingSave<E>): Promise<void> {
+    const tries = { conflicts: 0, superseded: 0 }
+    for (;;) {
+      this.checkContext()
+      const outcome = await this.saveAttempt(snapshot)
+      if (outcome === 'done') return
+      if (outcome === 'conflict') await this.backOffAfterConflict(++tries.conflicts)
+      else await this.mergeNewerHead(++tries.superseded)
+    }
+  }
+
+  /** Full jitter: writers that lost the same race do not all retry in step. */
+  private async backOffAfterConflict(conflicts: number): Promise<void> {
+    if (conflicts > this.maxConflictRetries) throw new ConflictRetriesExhaustedError()
+    await this.sleep(fullJitter(conflicts - 1, this.options.conflictBaseMs ?? 250, 4000, this.clock.random))
+  }
+
+  /** Superseded before or during the upload: merge onto the newer head and try again. */
+  private async mergeNewerHead(superseded: number): Promise<void> {
+    if (superseded > 2 * this.maxConflictRetries) throw new ConflictRetriesExhaustedError()
+    this.checkContext()
+    await this.catchUp()
+  }
+
+  private async saveAttempt(snapshot: PendingSave<E>): Promise<AttemptOutcome> {
+    const baseRevision = this.head?.revision ?? null
+    const object = composeSceneObject(snapshot.scene, this.baseObject ?? emptySceneObject<E>(), this.clock.now())
+    // Also after adopting a newer head: our edits may already be in it (a peer committed what
+    // it saw live), so nothing is uploaded at all.
+    if (!snapshot.force && this.baseObject && sameObjectContent(object, this.baseObject)) {
+      this.acknowledge(snapshot, null)
+      return 'done'
+    }
+    await this.files.upload(
+      snapshot.scene.files,
+      object.fileIds,
+      (id) => this.baseObject?.fileIds.includes(id) ?? false,
+      (id, file) => {
+        this.baseFiles[id] = file
+      },
+    )
+    const encoded = await packSceneObject(object)
+    if (this.superseded(baseRevision)) return 'superseded'
+    const path = sceneObjectPath(this.boardId, (baseRevision ?? 0) + 1, randomId())
+    if (!(await this.uploadObject(path, encoded.bytes, baseRevision))) return 'superseded'
+    this.unconfirmed.set(path, object)
+    return this.commitAttempt(snapshot, baseRevision, path, encoded)
+  }
+
+  /** Uploads a scene object. False (the upload is deleted) when it can no longer be committed. */
+  private async uploadObject(path: string, bytes: Uint8Array, baseRevision: number | null): Promise<boolean> {
+    const put = this.options.backend.putObject(path, bytes, SCENE_CONTENT_TYPE, this.uploadMetadata())
+    if (!(await this.uploadUnlessSuperseded(put, baseRevision))) {
+      // A newer head arrived during the upload: this object can never be committed.
+      put.then(() => this.deleteOwnUpload(path)).catch(() => {})
+      return false
+    }
+    if (this.disposed || this.options.backend.uid() !== this.uidAtStart || this.superseded(baseRevision)) {
+      this.deleteOwnUpload(path) // never committed (disposed, or the head moved meanwhile)
+      return false
+    }
+    return true
   }
 
   /**
@@ -338,16 +534,90 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     })
   }
 
-  /** Waits for the newer head to be adopted (listener chain, else a server read). */
-  private async catchUp(): Promise<void> {
-    await this.adoptChain
-    this.checkContext()
-    if ((this.head?.revision ?? 0) >= this.seenRevision) return
-    await this.refreshFromServer()
-    this.checkContext()
-    // The announced head could not be adopted (download failed, or a lagging read): stop treating
-    // it as known and let the CAS arbitrate, rather than looping on an announcement.
-    if ((this.head?.revision ?? 0) < this.seenRevision) this.seenRevision = this.head?.revision ?? 0
+  /**
+   * CAS of an uploaded object. 'done': committed (also a lost reply recognised by its path, B17).
+   * 'conflict': another writer won; our upload is deleted and the newer head adopted.
+   */
+  private async commitAttempt(
+    snapshot: PendingSave<E>,
+    baseRevision: number | null,
+    path: string,
+    encoded: { sha256: string; sizeBytes: number; elementCount: number },
+  ): Promise<'done' | 'conflict'> {
+    const object = this.unconfirmed.get(path)!
+    const { ownerId, projectId } = this.binding()
+    const outcome = await this.commitOrDetectRace(baseRevision, {
+      objectPath: path,
+      sha256: encoded.sha256,
+      sizeBytes: encoded.sizeBytes,
+      elementCount: encoded.elementCount,
+      reason: snapshot.reason,
+      label: snapshot.reason === 'named' ? snapshot.label : null,
+      ownerId,
+      projectId,
+    })
+    const committed = outcome.ok ? outcome.head : outcome.current
+    if (committed?.objectPath === path) {
+      this.adoptCommit(committed, object, snapshot)
+      return 'done'
+    }
+    // Conflict: this attempt's object is unreferenced, so delete it (best effort).
+    // Objects from attempts whose reply was lost stay: the head may reference them.
+    this.unconfirmed.delete(path)
+    this.deleteOwnUpload(path)
+    await this.adoptWinner(committed)
+    return 'conflict'
+  }
+
+  /** Our object is the head now: it becomes the base, and the pending save it covered is acknowledged. */
+  private adoptCommit(head: SceneHead, object: SceneObject<E>, snapshot: PendingSave<E>): void {
+    this.head = head
+    this.noteRevision(head)
+    this.baseObject = object
+    this.dropLostAttempts(head)
+    this.unconfirmed.clear()
+    this.acknowledge(snapshot, head)
+  }
+
+  /** Another writer won the CAS: adopt its head (re-read when the outcome did not carry it). */
+  private async adoptWinner(head: SceneHead | null): Promise<void> {
+    if (!head) return this.refreshFromServer()
+    this.noteRevision(head)
+    await this.adoptHead(head)
+  }
+
+  private noteRevision(head: SceneHead): void {
+    if (head.revision > this.seenRevision) this.seenRevision = head.revision
+  }
+
+  /**
+   * The rules re-check the CAS (`revision == resource.revision + 1`) against the live head, so a
+   * writer that commits between our transaction's read and its commit can surface as
+   * permission-denied instead of a transaction retry. A denial is only real if the head did not
+   * move: otherwise it is an ordinary conflict (merge and retry). A denied re-read stays a denial.
+   */
+  private async commitOrDetectRace(baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome> {
+    try {
+      return await this.options.backend.commitHead(this.boardId, baseRevision, write)
+    } catch (error) {
+      if (classifyError(error) !== 'denied') throw error
+      return this.recheckDenial(baseRevision, error)
+    }
+  }
+
+  /**
+   * A "server" read issued right after a peer's commit can still answer the previous head (the SDK
+   * may serve it from the active head listener), which once turned lost races into a permanent
+   * block. Re-read strongly consistently first; the timed re-reads remain as a guard.
+   */
+  private async recheckDenial(baseRevision: number | null, denial: unknown): Promise<CommitOutcome> {
+    for (let attempt = 0; ; attempt++) {
+      const current = await this.options.backend.readHead(this.boardId, attempt === 0 ? 'fresh' : 'server')
+      if ((current?.revision ?? null) !== baseRevision) return { ok: false, current }
+      if (attempt >= DENIAL_RECHECK_DELAYS_MS.length) throw denial
+      await this.sleep(DENIAL_RECHECK_DELAYS_MS[attempt])
+      this.checkContext()
+    }
   }
 
   /**
@@ -374,412 +644,6 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     }
   }
 
-  private async adoptHead(candidate: SceneHead, known?: SceneObject<E>): Promise<void> {
-    let head = candidate
-    if (this.head && head.revision <= this.head.revision && this.hasBase) return
-    let object: SceneObject<E>
-    const cached = this.unconfirmed.get(head.objectPath)
-    if (cached) {
-      object = cached
-    } else if (known) {
-      object = known
-    } else {
-      const loaded = await readCurrentObject<E>(this.options.backend, this.boardId, head)
-      this.checkContext()
-      head = loaded.head
-      object = loaded.object
-    }
-    this.checkContext()
-    if (this.head && head.revision <= this.head.revision && this.hasBase) return
-    const files = await this.hydrateFiles(object)
-    this.checkContext()
-    // The commit reply may have adopted this head while files were hydrating.
-    if (this.head && head.revision <= this.head.revision && this.hasBase) return
-    this.head = head
-    if (head.revision > this.seenRevision) this.seenRevision = head.revision
-    this.baseObject = object
-    this.baseFiles = { ...this.baseFiles, ...files }
-    this.hasBase = true
-    // Our own commit, seen by the head listener before (or instead of) the commit reply: it becomes
-    // the base, but it is not a remote change. Its content came from this tab's view, so replaying
-    // it to the editor would only open a remote-apply window that swallows the next edit.
-    const own = cached !== undefined
-    this.dropLostAttempts(head)
-    if (own) this.unconfirmed.clear()
-    this.publish({})
-    if (!own) this.options.onRemoteHead?.({ head, scene: this.baseScene() })
-  }
-
-  private baseScene(): BoardScene<E> {
-    const object = this.baseObject ?? emptyObject<E>()
-    return { elements: object.elements, appState: object.appState, files: this.baseFiles }
-  }
-
-  private async hydrateFiles(object: SceneObject<E>): Promise<Record<string, SceneFile>> {
-    const known = this.options.knownFiles?.() ?? {}
-    const result: Record<string, SceneFile> = {}
-    await Promise.all(
-      object.fileIds.map(async (id) => {
-        const meta = object.files[id]
-        const local = known[id] ?? this.baseFiles[id]
-        if (local?.dataURL) {
-          result[id] = local
-          return
-        }
-        try {
-          const bytes = await this.options.backend.getObject(fileObjectPath(this.boardId, id))
-          const mimeType = meta?.mimeType ?? 'application/octet-stream'
-          result[id] = { id, mimeType, dataURL: bytesToDataUrl(bytes, mimeType), created: meta?.created ?? 0 }
-        } catch (error) {
-          // A missing image must not block the scene; Excalidraw shows a placeholder.
-          console.warn(`[board-core] image ${id} could not be loaded`, error)
-        }
-      }),
-    )
-    return result
-  }
-
-  // ---- Save path ----
-
-  /** Queues a save of `scene` (debounced). Returns a promise for when it is durable. */
-  enqueue(
-    scene: BoardScene<E>,
-    options: { reason?: SaveReason; label?: string | null; force?: boolean; immediate?: boolean } = {},
-  ): Promise<void> {
-    if (this.disposed) return Promise.reject(new BoardContextChangedError())
-    const reason = options.reason ?? 'edit'
-    const now = this.clock.now()
-    this.lastEditAt = now
-    this.pendingSince ??= now
-    const previous = this.pending
-    const keepPrevReason = previous && REASON_PRIORITY[previous.reason] > REASON_PRIORITY[reason]
-    const promise = new Promise<void>((resolve, reject) => {
-      this.pending = {
-        seq: ++this.seq,
-        scene,
-        reason: keepPrevReason ? previous.reason : reason,
-        label: options.label ?? (keepPrevReason ? previous.label : null),
-        force: Boolean(options.force || previous?.force),
-        resolvers: [...(previous?.resolvers ?? []), { resolve, reject }],
-      }
-    })
-    promise.catch(() => {}) // callers may ignore the durability promise
-    this.publish({})
-    if (this.state$.get().phase === 'blocked') return promise
-    if (options.immediate) void this.flush()
-    else this.scheduleSave()
-    return promise
-  }
-
-  /** Persisted baseline appState. */
-  get baseAppState(): PersistedAppState {
-    return this.baseObject?.appState ?? {}
-  }
-
-  /**
-   * Drops a pending save whose content returned to the persisted state (undo
-   * back to the committed scene, B66). An in-flight save still completes.
-   */
-  discardPending(): void {
-    const pending = this.pending
-    if (!pending) return
-    this.pending = null
-    this.pendingSince = null
-    this.clearTimer('debounce')
-    for (const r of pending.resolvers) r.resolve()
-    this.publish({})
-  }
-
-  /** Saves now (beforeunload, collab upgrade, restore). Resolves when the save loop is idle. */
-  flush(): Promise<void> {
-    this.clearTimer('debounce')
-    this.flushRequested = true
-    return this.runSaves()
-  }
-
-  /** Re-arm saving after a terminal state (role change, focus, reconnect). */
-  resume(): void {
-    if (this.disposed) return
-    const phase = this.state$.get().phase
-    if (phase === 'blocked' || phase === 'error' || phase === 'offline')
-      this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
-    this.retryAttempt = 0
-    if (this.pending) void this.flush()
-  }
-
-  dispose(): void {
-    this.disposed = true
-    this.clearTimer('debounce')
-    this.clearTimer('retry')
-    const pending = this.pending
-    this.pending = null
-    for (const r of pending?.resolvers ?? []) r.reject(new BoardContextChangedError())
-  }
-
-  /**
-   * Trailing debounce with a maximum wait, gated by the minimum interval since the previous save
-   * started. While a save is in flight nothing is scheduled: the loop schedules when it ends.
-   */
-  private scheduleSave(): void {
-    if (this.disposed || !this.pending || this.inFlight) return
-    const now = this.clock.now()
-    let at = Math.min(this.lastEditAt + this.debounceMs, (this.pendingSince ?? now) + this.maxWaitMs)
-    if (this.lastSaveStartedAt !== null) at = Math.max(at, this.lastSaveStartedAt + this.saveInterval())
-    this.clearTimer('debounce')
-    this.debounceTimer = this.clock.setTimeout(
-      () => {
-        this.debounceTimer = null
-        void this.runSaves()
-      },
-      Math.max(0, at - now),
-    )
-  }
-
-  private saveInterval(): number {
-    return Math.min(SAVE_MAX_INTERVAL_MS, Math.max(this.minIntervalMs, 2 * this.lastSaveMs))
-  }
-
-  private clearTimer(kind: 'debounce' | 'retry'): void {
-    const handle = kind === 'debounce' ? this.debounceTimer : this.retryTimer
-    if (handle != null) this.clock.clearTimeout(handle)
-    if (kind === 'debounce') this.debounceTimer = null
-    else this.retryTimer = null
-  }
-
-  private runSaves(): Promise<void> {
-    if (this.inFlight) return this.inFlight
-    this.inFlight = (async () => {
-      try {
-        do {
-          this.flushRequested = false
-          this.followUp = false
-          await this.saveOnce()
-        } while (this.flushRequested && this.pending && !this.disposed && this.state$.get().phase === 'idle')
-      } finally {
-        this.inFlight = null
-        // Edits that arrived during the save wait for the debounce, maximum wait and interval.
-        if (this.followUp && this.state$.get().phase === 'idle') this.scheduleSave()
-      }
-    })()
-    return this.inFlight
-  }
-
-  private async saveOnce(): Promise<void> {
-    const snapshot = this.pending
-    if (!snapshot || this.disposed) return
-    if (this.options.canSave && !this.options.canSave()) return
-    if (this.state$.get().phase === 'blocked') return
-    if (this.options.connectivity && !this.options.connectivity.online()) {
-      this.publish({ phase: 'offline' })
-      return
-    }
-    this.clearTimer('retry')
-    this.publish({ phase: 'saving' })
-    const startedAt = this.clock.now()
-    this.lastSaveStartedAt = startedAt
-    this.pendingSince = null // edits from now on start a new maximum wait
-    try {
-      if (!this.hasBase) await this.refreshFromServer() // B10: never save without a downloaded base
-      const maxRetries = this.options.maxConflictRetries ?? 6
-      let conflicts = 0
-      let superseded = 0
-      for (;;) {
-        this.checkContext()
-        const baseRevision = this.head?.revision ?? null
-        const object = this.composeObject(snapshot)
-        // Also after adopting a newer head: our edits may already be in it (a peer committed what
-        // it saw live), so nothing is uploaded at all.
-        if (!snapshot.force && this.baseObject && sameObjectContent(object, this.baseObject)) {
-          this.acknowledge(snapshot, null)
-          return
-        }
-        await this.uploadFiles(snapshot.scene.files, object.fileIds)
-        const encoded = await packSceneObject(object)
-        if (!this.superseded(baseRevision)) {
-          const path = sceneObjectPath(this.boardId, (baseRevision ?? 0) + 1, randomId())
-          const put = this.options.backend.putObject(path, encoded.bytes, SCENE_CONTENT_TYPE, this.uploadMetadata())
-          const uploaded = await this.uploadUnlessSuperseded(put, baseRevision)
-          if (!uploaded) {
-            // A newer head arrived during the upload: this object can never be committed.
-            put.then(() => this.deleteOwnUpload(path)).catch(() => {})
-          } else if (this.disposed || this.options.backend.uid() !== this.uidAtStart || this.superseded(baseRevision)) {
-            this.deleteOwnUpload(path) // never committed (disposed, or the head moved meanwhile)
-          } else {
-            this.unconfirmed.set(path, object)
-            const result = await this.commitAttempt(snapshot, baseRevision, path, encoded)
-            if (result === 'done') return
-            if (++conflicts > maxRetries) throw new ConflictRetriesExhaustedError()
-            // Full jitter: writers that lost the same race do not all retry in step.
-            await this.sleep(fullJitter(conflicts - 1, this.options.conflictBaseMs ?? 250, 4000, this.clock.random))
-            continue
-          }
-        }
-        // Superseded before or during the upload: merge onto the newer head and try again.
-        if (++superseded > 2 * maxRetries) throw new ConflictRetriesExhaustedError()
-        this.checkContext()
-        await this.catchUp()
-      }
-    } catch (error) {
-      this.handleSaveError(error)
-    } finally {
-      this.lastSaveMs = this.clock.now() - startedAt
-    }
-  }
-
-  /**
-   * CAS of an uploaded object. 'done': committed (also a lost reply recognised by its path, B17).
-   * 'conflict': another writer won; our upload is deleted and the newer head adopted.
-   */
-  private async commitAttempt(
-    snapshot: PendingSave<E>,
-    baseRevision: number | null,
-    path: string,
-    encoded: { sha256: string; sizeBytes: number; elementCount: number },
-  ): Promise<'done' | 'conflict'> {
-    const object = this.unconfirmed.get(path)!
-    const outcome = await this.commitOrDetectRace(baseRevision, {
-      objectPath: path,
-      sha256: encoded.sha256,
-      sizeBytes: encoded.sizeBytes,
-      elementCount: encoded.elementCount,
-      reason: snapshot.reason,
-      label: snapshot.reason === 'named' ? snapshot.label : null,
-      ownerId: this.binding().ownerId,
-      projectId: this.binding().projectId,
-    })
-    if (outcome.ok || outcome.current?.objectPath === path) {
-      const head = outcome.ok ? outcome.head : outcome.current!
-      this.head = head
-      if (head.revision > this.seenRevision) this.seenRevision = head.revision
-      this.baseObject = object
-      this.dropLostAttempts(head)
-      this.unconfirmed.clear()
-      this.acknowledge(snapshot, head)
-      return 'done'
-    }
-    // Conflict: this attempt's object is unreferenced, so delete it (best effort).
-    // Objects from attempts whose reply was lost stay: the head may reference them.
-    this.unconfirmed.delete(path)
-    this.deleteOwnUpload(path)
-    if (outcome.current) {
-      if (outcome.current.revision > this.seenRevision) this.seenRevision = outcome.current.revision
-      await this.adoptHead(outcome.current)
-    } else await this.refreshFromServer()
-    return 'conflict'
-  }
-
-  /**
-   * The rules re-check the CAS (`revision == resource.revision + 1`) against the live head, so a
-   * writer that commits between our transaction's read and its commit can surface as
-   * permission-denied instead of a transaction retry. A denial is only real if the head did not
-   * move: otherwise it is an ordinary conflict (merge and retry). A denied re-read stays a denial.
-   */
-  private async commitOrDetectRace(baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome> {
-    try {
-      return await this.options.backend.commitHead(this.boardId, baseRevision, write)
-    } catch (error) {
-      if (classifyError(error) !== 'denied') throw error
-      // A "server" read issued right after a peer's commit can still answer the previous head (the
-      // SDK may serve it from the active head listener), which once turned lost races into a
-      // permanent block. Re-read strongly consistently first; the timed re-reads remain as a guard.
-      for (let attempt = 0; ; attempt++) {
-        const current = await this.options.backend.readHead(this.boardId, attempt === 0 ? 'fresh' : 'server')
-        if ((current?.revision ?? null) !== baseRevision) return { ok: false, current }
-        if (attempt >= DENIAL_RECHECK_DELAYS_MS.length) throw error
-        await this.sleep(DENIAL_RECHECK_DELAYS_MS[attempt])
-        this.checkContext()
-      }
-    }
-  }
-
-  /** Merge pending onto the persisted base, prune old tombstones, keep only referenced file metadata. */
-  private composeObject(snapshot: PendingSave<E>): SceneObject<E> {
-    const base = this.baseObject ?? emptyObject<E>()
-    const merged = mergeElements(snapshot.scene.elements, base.elements)
-    const elements = pruneTombstones(merged, this.clock.now())
-    const fileIds = referencedFileIds(elements)
-    const files: Record<string, SceneFileMetadata> = {}
-    for (const id of fileIds) {
-      const local = snapshot.scene.files[id]
-      const meta = local ? toMetadata(local) : base.files[id]
-      if (meta) files[id] = meta
-    }
-    const appState: PersistedAppState = {
-      ...base.appState,
-      ...pickPersistedAppState(snapshot.scene.appState as Record<string, unknown>),
-    }
-    return {
-      formatVersion: SCENE_FORMAT_VERSION,
-      elements,
-      appState,
-      files,
-      fileIds: fileIds.filter((id) => files[id]),
-    }
-  }
-
-  private async uploadFiles(files: Readonly<Record<string, SceneFile>>, fileIds: readonly string[]): Promise<void> {
-    await Promise.all(
-      fileIds.map((id) => {
-        const file = files[id]
-        if (!file?.dataURL || this.fileKnownPresent(id)) return undefined
-        let upload = this.fileUploads.get(id)
-        if (!upload) {
-          upload = (async () => {
-            const path = fileObjectPath(this.boardId, id)
-            const { bytes, mimeType } = dataUrlToBytes(file.dataURL)
-            if (bytes.byteLength > MAX_FILE_BYTES) {
-              console.warn(`[board-core] image ${id} exceeds ${MAX_FILE_BYTES} bytes; not uploaded`)
-              return
-            }
-            // File ids are content hashes: an existing object is the same bytes (B83).
-            await this.putFileOnce(path, bytes, file.mimeType || mimeType)
-            this.uploadedFiles.set(id, this.clock.now())
-            this.baseFiles[id] = file
-          })().finally(() => this.fileUploads.delete(id))
-          this.fileUploads.set(id, upload)
-        }
-        return upload
-      }),
-    )
-  }
-
-  /**
-   * A file referenced by the current head is retained by the daily sweep. Any
-   * other file is re-checked once our confirmation is older than half the
-   * orphan grace period: an image uploaded before a long offline stretch may
-   * have been swept before its scene was saved; it is then re-uploaded from
-   * the local bytes before the head is committed.
-   */
-  private fileKnownPresent(id: string): boolean {
-    if (this.baseObject?.fileIds.includes(id)) return true
-    const confirmedAt = this.uploadedFiles.get(id)
-    return confirmedAt !== undefined && this.clock.now() - confirmedAt < ORPHAN_GRACE_MS / 2
-  }
-
-  /**
-   * Upload unless present. Storage rules may deny the existence check for a
-   * missing object and deny overwriting an existing one, so a denied upload is
-   * double-checked with a read before it is treated as an error.
-   */
-  private async putFileOnce(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
-    const backend = this.options.backend
-    let exists = false
-    try {
-      exists = await backend.objectExists(path)
-    } catch (error) {
-      if (classifyError(error) !== 'denied') throw error
-    }
-    if (exists) return
-    try {
-      await backend.putObject(path, bytes, contentType, this.uploadMetadata())
-    } catch (error) {
-      if (classifyError(error) !== 'denied') throw error
-      await backend.getObject(path).catch(() => {
-        throw error
-      })
-    }
-  }
-
   /** Board binding for a new head and for upload metadata (rules verify it, B20). */
   private binding(): { ownerId: string; projectId: string | null } {
     return {
@@ -795,27 +659,21 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   private acknowledge(snapshot: PendingSave<E>, head: SceneHead | null): void {
     this.retryAttempt = 0
-    const fullyAcked = this.pending?.seq === snapshot.seq
-    if (fullyAcked) this.pending = null // B07: a newer pending edit stays pending
-    for (const r of snapshot.resolvers) r.resolve()
-    if (!fullyAcked && this.pending) {
-      // The resolvers were moved to the newer snapshot; drop the ones we resolved.
-      this.pending.resolvers = this.pending.resolvers.filter((r) => !snapshot.resolvers.includes(r))
-      this.followUp = true
-    }
+    const fullyAcked = this.pending.acknowledge(snapshot)
+    if (!fullyAcked && this.pending.snapshot) this.followUp = true
     this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
-    this.options.onCommitted?.(head ?? this.head, this.baseObject ?? emptyObject<E>(), fullyAcked)
+    this.options.onCommitted?.(head ?? this.head, this.baseObject ?? emptySceneObject<E>(), fullyAcked)
   }
 
   private handleSaveError(error: unknown): void {
     if (error instanceof BoardContextChangedError || this.disposed) return
     const kind = classifyError(error)
-    if (kind === 'denied') {
-      this.publish({ phase: 'blocked', error: errorMessage(error), retryAt: undefined })
-      return
-    }
-    if (kind === 'invalid') {
-      this.publish({ phase: 'conflict', error: errorMessage(error), retryAt: undefined })
+    if (kind === 'denied' || kind === 'invalid') {
+      this.publish({
+        phase: kind === 'denied' ? 'blocked' : 'conflict',
+        error: errorMessage(error),
+        retryAt: undefined,
+      })
       return
     }
     const delay = backoffDelay(
@@ -824,13 +682,16 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       this.options.retryMaxMs ?? 60_000,
       this.clock.random,
     )
-    const retryAt = this.clock.now() + delay
-    const offline = kind === 'offline' || (this.options.connectivity ? !this.options.connectivity.online() : false)
-    this.publish({ phase: offline ? 'offline' : 'error', error: errorMessage(error), retryAt })
+    const offline = kind === 'offline' || this.options.connectivity?.online() === false
+    this.publish({
+      phase: offline ? 'offline' : 'error',
+      error: errorMessage(error),
+      retryAt: this.clock.now() + delay,
+    })
     this.clearTimer('retry')
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = null
-      if (this.disposed || !this.pending) return
+      if (this.disposed || !this.pending.snapshot) return
       this.publish({ phase: 'idle' })
       void this.runSaves()
     }, delay)
@@ -846,50 +707,12 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private publish(patch: Partial<CloudState>): void {
-    const current = this.state$.get()
     this.state$.set({
-      ...current,
+      ...this.state$.get(),
       ...patch,
-      pending: this.pending !== null,
+      pending: this.pending.snapshot !== null,
       revision: this.head?.revision ?? null,
       hasBase: this.hasBase,
     })
   }
-}
-
-/** The revision a scene object was written for (`{revision}-{uuid}.json.gz`), or null. */
-function objectRevision(path: string): number | null {
-  const match = /\/scenes\/([1-9][0-9]{0,14})-[^/]+$/.exec(path)
-  return match ? Number(match[1]) : null
-}
-
-/** Full-jitter backoff: uniform in [0, min(max, base * 2^attempt)]. */
-function fullJitter(attempt: number, baseMs: number, maxMs: number, random: () => number): number {
-  return Math.round(random() * Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt)))
-}
-
-function emptyObject<E extends SceneElement>(): SceneObject<E> {
-  return { formatVersion: SCENE_FORMAT_VERSION, elements: [], appState: {}, files: {}, fileIds: [] }
-}
-
-function toMetadata(file: SceneFile): SceneFileMetadata {
-  const meta: SceneFileMetadata = { id: file.id, mimeType: file.mimeType, created: file.created }
-  if (typeof file.lastRetrieved === 'number') meta.lastRetrieved = file.lastRetrieved
-  return meta
-}
-
-/** Same persisted content: identical element stamps, appState and file ids. */
-export function sameObjectContent(a: SceneObject, b: SceneObject): boolean {
-  if (a.elements.length !== b.elements.length || a.fileIds.length !== b.fileIds.length) return false
-  const stamps = new Map(b.elements.map((element) => [element.id, element]))
-  for (const element of a.elements) {
-    const other = stamps.get(element.id)
-    if (!other || other.version !== element.version || other.versionNonce !== element.versionNonce) return false
-  }
-  if (a.fileIds.some((id, index) => b.fileIds[index] !== id)) return false
-  return canonicalStringify(a.appState) === canonicalStringify(b.appState)
-}
-
-export function keepsPreviousVersion(reason: SaveReason): boolean {
-  return (ALWAYS_KEEP_PREVIOUS_REASONS as readonly SaveReason[]).includes(reason)
 }

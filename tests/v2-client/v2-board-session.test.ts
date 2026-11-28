@@ -440,8 +440,11 @@ test('in-place element mutation (Excalidraw mutateElement mid-gesture) is still 
 
   // Copies handed to the editor never alias session state either.
   const update = [...b.remotes].reverse().find((u) => u.elements.some((e) => e.id === 'ellipse'))!
-  Object.assign(update.elements.find((e) => e.id === 'ellipse')!, { width: 1 })
-  const bView = (b.session as unknown as { view: BoardScene<El> }).view
+  Object.assign(
+    update.elements.find((e) => e.id === 'ellipse')!,
+    { width: 1 },
+  )
+  const bView = (b.session as unknown as { view: { scene: BoardScene<El> } }).view.scene
   assert.equal((bView.elements.find((e) => e.id === 'ellipse') as El & { width: number }).width, 179)
   a.session.dispose()
   b.session.dispose()
@@ -534,7 +537,10 @@ test('opened offline, then online with the download still failing: never synced;
 
   cloud.failObjectGets = false // the retry downloads the head: room, save, synced
   await waitFor(() => server.sessions.has(tb.sessionId) && idle(s.session), 6000, 'recovered')
-  assert.ok((await headElements(cloud, boardId)).some((e) => e.id === 'offline'), 'offline edit saved')
+  assert.ok(
+    (await headElements(cloud, boardId)).some((e) => e.id === 'offline'),
+    'offline edit saved',
+  )
   s.session.dispose()
 })
 

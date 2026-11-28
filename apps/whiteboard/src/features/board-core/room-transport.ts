@@ -45,11 +45,14 @@ export interface RoomTransport {
 }
 
 // Every UTF-16 code unit above 0x7f (built from code points so the source stays ASCII).
-const NON_ASCII = new RegExp(`[${String.fromCharCode(0x80)}-${String.fromCharCode(0xffff)}]`, 'g')
+const NON_ASCII = new RegExp(`[${String.fromCodePoint(0x80)}-${String.fromCodePoint(0xffff)}]`, 'g')
 
 /** ASCII-escaped JSON so RTDB frame slicing can't split surrogate pairs (B33). */
 export function serializeElement(element: SceneElement): string {
-  return JSON.stringify(element).replace(NON_ASCII, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  return JSON.stringify(element).replace(
+    NON_ASCII,
+    (unit) => `\\u${unit.codePointAt(0)!.toString(16).padStart(4, '0')}`,
+  )
 }
 
 /** Parses a record into a complete element, or null if it is not one (B44). */
@@ -58,16 +61,22 @@ export function parseElementRecord<E extends SceneElement>(
   record: RoomElementRecord | null | undefined,
 ): E | null {
   if (!record || typeof record.data !== 'string') return null
-  let element: unknown
+  const element = parseJson(record.data)
+  return isCompleteElement(element, id) ? (element as E) : null
+}
+
+function parseJson(text: string): unknown {
   try {
-    element = JSON.parse(record.data)
+    return JSON.parse(text)
   } catch {
     return null
   }
-  const candidate = element as Partial<SceneElement> & { type?: unknown }
-  if (!candidate || candidate.id !== id || typeof candidate.type !== 'string') return null
-  if (!Number.isFinite(candidate.version) || !Number.isFinite(candidate.versionNonce)) return null
-  return element as E
+}
+
+function isCompleteElement(value: unknown, id: string): boolean {
+  const candidate = value as (Partial<SceneElement> & { type?: unknown }) | null
+  if (candidate?.id !== id || typeof candidate.type !== 'string') return false
+  return Number.isFinite(candidate.version) && Number.isFinite(candidate.versionNonce)
 }
 
 /** Removes `undefined`, NaN and ±Infinity recursively (B53). Arrays are kept as-is minus bad numbers. */

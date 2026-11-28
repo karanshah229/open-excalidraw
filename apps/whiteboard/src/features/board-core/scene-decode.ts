@@ -29,40 +29,10 @@ export function setSceneDecodeWorkerFactory(factory: WorkerFactory | null): void
 }
 
 export async function decodeSceneObjectOffThread(bytes: Uint8Array): Promise<SceneObject> {
-  if (!createWorker || bytes.byteLength < OFF_THREAD_DECODE_MIN_BYTES) return decodeSceneObject(bytes)
-  let worker: Worker
+  const worker = createWorker && bytes.byteLength >= OFF_THREAD_DECODE_MIN_BYTES ? startWorker(createWorker) : null
+  if (!worker) return decodeSceneObject(bytes)
   try {
-    worker = createWorker()
-  } catch (error) {
-    console.warn('[board-core] scene decode worker unavailable; decoding on the main thread', error)
-    return decodeSceneObject(bytes)
-  }
-  try {
-    return await new Promise<SceneObject>((resolve, reject) => {
-      let meta: Record<string, unknown> | null = null
-      let expected = 0
-      const elements: SceneObject['elements'] = []
-      worker.onmessage = (event: MessageEvent<DecodeMessage>) => {
-        const message = event.data
-        if (message.kind === 'meta') {
-          meta = message.object
-          expected = message.elementCount
-        } else if (message.kind === 'chunk') {
-          const chunk = JSON.parse(message.json) as SceneObject['elements']
-          for (const element of chunk) elements.push(element)
-        } else if (message.kind === 'done') {
-          if (!meta || elements.length !== expected) reject(new SceneFormatError('Scene object decode was incomplete'))
-          else resolve({ ...(meta as Omit<SceneObject, 'elements'>), elements })
-        } else {
-          reject(message.name === 'SceneFormatError' ? new SceneFormatError(message.message) : new WorkerFailed(message.message))
-        }
-      }
-      worker.onerror = (event) => {
-        event.preventDefault()
-        reject(new WorkerFailed(event.message || 'worker error'))
-      }
-      worker.postMessage({ bytes, chunkSize: DECODE_CHUNK_ELEMENTS } satisfies DecodeRequest)
-    })
+    return await decodeInWorker(worker, bytes)
   } catch (error) {
     if (error instanceof SceneFormatError) throw error
     // The worker itself failed (not the scene): the main thread decides with the same decoder.
@@ -70,6 +40,62 @@ export async function decodeSceneObjectOffThread(bytes: Uint8Array): Promise<Sce
     return decodeSceneObject(bytes)
   } finally {
     worker.terminate()
+  }
+}
+
+function startWorker(factory: WorkerFactory): Worker | null {
+  try {
+    return factory()
+  } catch (error) {
+    console.warn('[board-core] scene decode worker unavailable; decoding on the main thread', error)
+    return null
+  }
+}
+
+function decodeInWorker(worker: Worker, bytes: Uint8Array): Promise<SceneObject> {
+  return new Promise<SceneObject>((resolve, reject) => {
+    const assembly = new ChunkAssembly()
+    worker.onmessage = (event: MessageEvent<DecodeMessage>) => {
+      try {
+        const object = assembly.receive(event.data)
+        if (object) resolve(object)
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    }
+    worker.onerror = (event) => {
+      event.preventDefault()
+      reject(new WorkerFailed(event.message || 'worker error'))
+    }
+    worker.postMessage({ bytes, chunkSize: DECODE_CHUNK_ELEMENTS } satisfies DecodeRequest)
+  })
+}
+
+/** Rebuilds the scene object from the worker's messages; throws on an error message. */
+class ChunkAssembly {
+  private meta: Record<string, unknown> | null = null
+  private expected = 0
+  private readonly elements: SceneObject['elements'] = []
+
+  /** The complete object once 'done' arrives, else null. */
+  receive(message: DecodeMessage): SceneObject | null {
+    switch (message.kind) {
+      case 'meta':
+        this.meta = message.object
+        this.expected = message.elementCount
+        return null
+      case 'chunk':
+        for (const element of JSON.parse(message.json) as SceneObject['elements']) this.elements.push(element)
+        return null
+      case 'done':
+        if (!this.meta || this.elements.length !== this.expected)
+          throw new SceneFormatError('Scene object decode was incomplete')
+        return { ...(this.meta as Omit<SceneObject, 'elements'>), elements: this.elements }
+      default:
+        throw message.name === 'SceneFormatError'
+          ? new SceneFormatError(message.message)
+          : new WorkerFailed(message.message)
+    }
   }
 }
 

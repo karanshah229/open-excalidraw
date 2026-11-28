@@ -23,11 +23,11 @@ const scope = self as unknown as {
   postMessage(message: DecodeMessage): void
 }
 
-scope.onmessage = async (event) => {
+async function decodeAndPost(request: DecodeRequest): Promise<void> {
   try {
-    const { elements, ...rest } = await decodeSceneObject(event.data.bytes)
+    const { elements, ...rest } = await decodeSceneObject(request.bytes)
     scope.postMessage({ kind: 'meta', object: rest as Record<string, unknown>, elementCount: elements.length })
-    const size = Math.max(1, event.data.chunkSize)
+    const size = Math.max(1, request.chunkSize)
     for (let start = 0; start < elements.length; start += size)
       scope.postMessage({ kind: 'chunk', json: JSON.stringify(elements.slice(start, start + size)) })
     scope.postMessage({ kind: 'done' })
@@ -35,4 +35,8 @@ scope.onmessage = async (event) => {
     const failure = error as Error
     scope.postMessage({ kind: 'error', name: failure?.name ?? 'Error', message: failure?.message ?? String(error) })
   }
+}
+
+scope.onmessage = (event) => {
+  void decodeAndPost(event.data)
 }

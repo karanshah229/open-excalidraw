@@ -16,13 +16,7 @@
  */
 import type { BoardHistory, BoardRole, BoardScene, HistoryPage, RestoreResult, SceneFile } from './board-session'
 import type { CloudBackend } from './cloud-backend'
-import {
-  fileObjectPath,
-  timestampToMillis,
-  type SaveReason,
-  type SceneElement,
-  type SceneObject,
-} from './format'
+import { fileObjectPath, timestampToMillis, type SaveReason, type SceneElement, type SceneObject } from './format'
 import type { LocalSceneStore } from './local-scene-store'
 import { mergeElements, replaceSceneTransform } from './merge'
 import { decodeSceneObjectOffThread } from './scene-decode'
@@ -76,16 +70,20 @@ function restoreScene<E extends SceneElement>(
   }
 }
 
-async function runRestore<E extends SceneElement>(
+function runRestore<E extends SceneElement>(
   host: HistoryHost<E>,
   version: BoardScene<E>,
   clock: Clock,
 ): Promise<RestoreResult<E>> {
-  assertCanWrite(host)
-  const scene = restoreScene(host.getCurrentScene(), version, clock.now())
-  const saved = host.save(scene, { reason: 'restore' })
-  saved.catch(() => {}) // surfaced through status$; callers may await `saved`
-  return { scene, clearUndo: true, saved }
+  try {
+    assertCanWrite(host)
+    const scene = restoreScene(host.getCurrentScene(), version, clock.now())
+    const saved = host.save(scene, { reason: 'restore' })
+    saved.catch(() => {}) // surfaced through status$; callers may await `saved`
+    return Promise.resolve({ scene, clearUndo: true, saved })
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+  }
 }
 
 export interface CloudHistoryOptions<E extends SceneElement> {
@@ -110,7 +108,9 @@ export function createCloudHistory<E extends SceneElement>(options: CloudHistory
     const revision = Number(versionId)
     const version = await options.backend.readVersion(options.boardId, revision)
     if (!version) throw new Error(`Version ${versionId} not found`)
-    const object = (await decodeSceneObjectOffThread(await options.backend.getObject(version.objectPath))) as SceneObject<E>
+    const object = (await decodeSceneObjectOffThread(
+      await options.backend.getObject(version.objectPath),
+    )) as SceneObject<E>
     const known = options.knownFiles()
     const files: Record<string, SceneFile> = {}
     await Promise.all(

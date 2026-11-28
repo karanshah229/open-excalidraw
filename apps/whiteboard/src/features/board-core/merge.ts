@@ -38,11 +38,8 @@ export function winsOver(candidate: VersionStamp, current: VersionStamp | null |
 export function mergeElements<E extends SceneElement>(local: readonly E[] = [], remote: readonly E[] = []): E[] {
   const merged = new Map<string, E>()
   for (const element of local) if (element?.id) merged.set(element.id, element)
-  for (const element of remote) {
-    if (!element?.id) continue
-    const current = merged.get(element.id)
-    if (!current || winsOver(element, current)) merged.set(element.id, element)
-  }
+  for (const element of remote)
+    if (element?.id && winsOver(element, merged.get(element.id))) merged.set(element.id, element)
   return Array.from(merged.values())
 }
 
@@ -53,17 +50,21 @@ export function canonicalStringify(value: unknown): string {
   return JSON.stringify(sortKeys(value))
 }
 
+/** Code-unit order (the order of `Array.prototype.sort` without a compare function), locale-independent. */
+export function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1
+  return a > b ? 1 : 0
+}
+
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys)
-  if (value && typeof value === 'object') {
-    const sorted: Record<string, unknown> = {}
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const child = (value as Record<string, unknown>)[key]
-      if (child !== undefined) sorted[key] = sortKeys(child)
-    }
-    return sorted
+  if (!value || typeof value !== 'object') return value
+  const record = value as Record<string, unknown>
+  const sorted: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort(compareCodeUnits)) {
+    if (record[key] !== undefined) sorted[key] = sortKeys(record[key])
   }
-  return value
+  return sorted
 }
 
 /** Replication metadata that is not a user edit (B35). */
@@ -86,47 +87,49 @@ const TRANSPORT_FIELD_SET: ReadonlySet<string> = new Set(TRANSPORT_FIELDS)
  */
 export function surelySameContent(a: SceneElement, b: SceneElement): boolean {
   if (a === b) return true
-  const ra = a as unknown as Record<string, unknown>
-  const rb = b as unknown as Record<string, unknown>
+  return sameRecords(
+    a as unknown as Record<string, unknown>,
+    b as unknown as Record<string, unknown>,
+    0,
+    TRANSPORT_FIELD_SET,
+  )
+}
+
+/** The same defined (not undefined) keys, ignoring `skip`, with `plainEqual` values. */
+function sameRecords(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+  depth: number,
+  skip?: ReadonlySet<string>,
+): boolean {
   let counted = 0
-  for (const key in ra) {
-    if (TRANSPORT_FIELD_SET.has(key)) continue
-    const va = ra[key]
-    if (va === undefined) continue
-    if (!plainEqual(va, rb[key])) return false
+  for (const key in a) {
+    if (skip?.has(key) || a[key] === undefined) continue
+    if (!plainEqual(a[key], b[key], depth)) return false
     counted++
   }
-  for (const key in rb) {
-    if (TRANSPORT_FIELD_SET.has(key) || rb[key] === undefined) continue
-    if (--counted < 0) return false
-  }
+  for (const key in b) if (!skip?.has(key) && b[key] !== undefined && --counted < 0) return false
   return counted === 0
 }
 
-function plainEqual(a: unknown, b: unknown, depth = 0): boolean {
+function plainEqual(a: unknown, b: unknown, depth: number): boolean {
   if (a === b) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 8) return false
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-      const x = a[i]
-      const y = b[i]
-      if (x === undefined || y === undefined) return false // JSON turns these into null: let signatures decide
-      if (!plainEqual(x, y, depth + 1)) return false
-    }
-    return true
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && sameArrays(a, b, depth)
+  return (
+    isPlainObject(a) &&
+    isPlainObject(b) &&
+    sameRecords(a as Record<string, unknown>, b as Record<string, unknown>, depth + 1)
+  )
+}
+
+function sameArrays(a: unknown[], b: unknown[], depth: number): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    // JSON turns undefined entries into null: let signatures decide.
+    if (a[i] === undefined || b[i] === undefined || !plainEqual(a[i], b[i], depth + 1)) return false
   }
-  if (Array.isArray(b) || !isPlainObject(a) || !isPlainObject(b)) return false
-  const ra = a as Record<string, unknown>
-  const rb = b as Record<string, unknown>
-  let counted = 0
-  for (const key in ra) {
-    if (ra[key] === undefined) continue
-    if (!plainEqual(ra[key], rb[key], depth + 1)) return false
-    counted++
-  }
-  for (const key in rb) if (rb[key] !== undefined && --counted < 0) return false
-  return counted === 0
+  return true
 }
 
 function isPlainObject(value: object): boolean {
@@ -140,29 +143,15 @@ export type VersionIndex = ReadonlyMap<string, VersionStamp>
 
 export function buildVersionIndex(elements: readonly SceneElement[]): Map<string, VersionStamp> {
   const index = new Map<string, VersionStamp>()
-  for (const element of elements) {
-    const current = index.get(element.id)
-    if (!current || winsOver(element, current))
-      index.set(element.id, { version: element.version, versionNonce: element.versionNonce })
-  }
-  return index
-}
-
-/** Adds `elements` to `index` where they win (in place). */
-export function advanceVersionIndex(index: Map<string, VersionStamp>, elements: readonly SceneElement[]): void {
-  for (const element of elements) {
+  for (const element of elements)
     if (winsOver(element, index.get(element.id)))
       index.set(element.id, { version: element.version, versionNonce: element.versionNonce })
-  }
+  return index
 }
 
 /** Elements that are newer than what the index says was persisted. */
 export function unpersistedElements<E extends SceneElement>(elements: readonly E[], persisted: VersionIndex): E[] {
   return elements.filter((element) => winsOver(element, persisted.get(element.id)))
-}
-
-export function hasUnpersistedElements(elements: readonly SceneElement[], persisted: VersionIndex): boolean {
-  return elements.some((element) => winsOver(element, persisted.get(element.id)))
 }
 
 // ---- Tombstones ----
@@ -232,19 +221,17 @@ export function replaceSceneTransform<E extends SceneElement>(
   for (const element of replacement) {
     if (!element?.id || replacementIds.has(element.id)) continue
     replacementIds.add(element.id)
-    const existing = currentById.get(element.id)
-    const version = Math.max(existing?.version ?? 0, element.version ?? 0) + 1
+    const version = Math.max(currentById.get(element.id)?.version ?? 0, element.version ?? 0) + 1
     result.push({ ...element, version, versionNonce: nonce(), updated: now })
   }
   for (const element of current) {
-    if (replacementIds.has(element.id)) continue
-    if (element.isDeleted) {
-      result.push(element)
-      continue
-    }
-    result.push({ ...element, isDeleted: true, version: element.version + 1, versionNonce: nonce(), updated: now })
+    if (!replacementIds.has(element.id)) result.push(element.isDeleted ? element : tombstone(element, nonce(), now))
   }
   return result
+}
+
+function tombstone<E extends SceneElement>(element: E, versionNonce: number, now: number): E {
+  return { ...element, isDeleted: true, version: element.version + 1, versionNonce, updated: now }
 }
 
 // ---- Monotonic local versions (B36, B37, B38) ----
@@ -322,8 +309,7 @@ export class VersionGuard {
   }
 
   private observeOne(element: SceneElement): void {
-    const current = this.known.get(element.id)
-    if (!current || winsOver(element, current))
+    if (winsOver(element, this.known.get(element.id)))
       this.known.set(element.id, { version: element.version, versionNonce: element.versionNonce, element })
   }
 
@@ -391,5 +377,15 @@ export function copyElements<E extends SceneElement>(elements: readonly E[]): E[
 export function referencedFileIds(elements: readonly SceneElement[]): string[] {
   const ids = new Set<string>()
   for (const element of elements) if (typeof element.fileId === 'string' && element.fileId) ids.add(element.fileId)
-  return Array.from(ids).sort()
+  return Array.from(ids).sort(compareCodeUnits)
+}
+
+/** Union of file maps; a descriptor without bytes never replaces one with bytes (B85). */
+export function mergeFiles<F extends { dataURL?: string }>(
+  base: Readonly<Record<string, F>>,
+  incoming: Readonly<Record<string, F>>,
+): Record<string, F> {
+  const files: Record<string, F> = { ...base }
+  for (const [id, file] of Object.entries(incoming)) if (file.dataURL || !files[id]?.dataURL) files[id] = file
+  return files
 }

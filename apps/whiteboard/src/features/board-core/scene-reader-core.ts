@@ -6,51 +6,17 @@
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend } from './cloud-backend'
+import { downloadSceneFiles } from './cloud-files'
+import { emptySceneObject } from './cloud-object'
 import { CloudSceneStore, readCurrentObject, type InitialCloudHead } from './cloud-scene-store'
-import {
-  SCENE_FORMAT_VERSION,
-  decodeSceneObject,
-  fileObjectPath,
-  type SaveReason,
-  type SceneElement,
-  type SceneHead,
-  type SceneObject,
-} from './format'
-import { bytesToDataUrl, classifyError, errorMessage } from './runtime'
+import { SCENE_FORMAT_VERSION, type SaveReason, type SceneElement, type SceneHead } from './format'
+import { classifyError, errorMessage } from './runtime'
 
 export interface HeadScene<E extends SceneElement = SceneElement> {
   head: SceneHead
   scene: BoardScene<E>
   /** Files the object lists whose bytes could not be downloaded (left out of `scene.files`). */
   missingFileIds: string[]
-}
-
-/** Downloads image bytes for every file the object references; known bytes are reused (B85). */
-export async function hydrateObjectFiles(
-  backend: CloudBackend,
-  boardId: string,
-  object: SceneObject,
-  known: Readonly<Record<string, SceneFile>> = {},
-): Promise<Record<string, SceneFile>> {
-  const files: Record<string, SceneFile> = {}
-  await Promise.all(
-    object.fileIds.map(async (id) => {
-      const meta = object.files[id]
-      if (known[id]?.dataURL) {
-        files[id] = known[id]
-        return
-      }
-      try {
-        const bytes = await backend.getObject(fileObjectPath(boardId, id))
-        const mimeType = meta?.mimeType ?? 'application/octet-stream'
-        files[id] = { id, mimeType, dataURL: bytesToDataUrl(bytes, mimeType), created: meta?.created ?? 0 }
-      } catch (error) {
-        // A missing image never blocks the scene; Excalidraw shows a placeholder.
-        console.warn(`[board-core] image ${id} could not be loaded`, errorMessage(error))
-      }
-    }),
-  )
-  return files
 }
 
 /** Reads the head and its object (with image bytes). Null when the board has no v2 head. */
@@ -64,7 +30,8 @@ export async function readHeadScene<E extends SceneElement = SceneElement>(
   // A head read just before a newer save may point at an object the checkpoint trigger has
   // already deleted; readCurrentObject moves on to the current head.
   const { head, object } = await readCurrentObject<E>(backend, boardId, current)
-  const files = await hydrateObjectFiles(backend, boardId, object, options.knownFiles)
+  const known = options.knownFiles ?? {}
+  const files = await downloadSceneFiles(backend, boardId, object, (id) => known[id])
   return {
     head,
     scene: { elements: object.elements, appState: object.appState, files },
@@ -178,7 +145,7 @@ export function initialFromMigration<E extends SceneElement = SceneElement>(
 ): InitialCloudHead<E> | null {
   if (!head) return null
   if (!empty) return { head }
-  return { head, object: { formatVersion: SCENE_FORMAT_VERSION, elements: [], appState: {}, files: {}, fileIds: [] } }
+  return { head, object: emptySceneObject<E>() }
 }
 
 /**

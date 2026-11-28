@@ -96,11 +96,12 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
         label: write.label ?? null,
       }
       try {
-        await runTransaction(firestore, async (transaction) => {
+        await runTransaction(firestore, (transaction) => {
           // Only fields the client owns on update; ownerId/projectId never change (rules).
           if (baseRevision !== null) transaction.update(reference, fields)
           // First write binds the board id to its owner (B20); rules reject other owners.
           else transaction.set(reference, { ...fields, ownerId: write.ownerId, projectId: write.projectId })
+          return Promise.resolve()
         })
       } catch (error) {
         const code = String((error as { code?: unknown })?.code ?? '')

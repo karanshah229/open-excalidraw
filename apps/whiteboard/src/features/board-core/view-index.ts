@@ -69,41 +69,43 @@ export class ViewIndex<E extends SceneElement> {
     const out: E[] = []
     const changed: E[] = []
     let seen = 0
-    for (let i = 0; i < scene.length; i++) {
-      const element = scene[i]
+    for (const element of scene) {
       if (!element?.id) continue
-      let entry = this.entries.get(element.id)
-      if (entry && entry.mark === mark) return this.applyLocalSlow(scene, previous) // duplicate id
+      const entry = this.entries.get(element.id)
+      if (entry?.mark === mark) return this.applyLocalSlow(scene, previous) // duplicate id
       seen++
-      if (!entry) {
-        entry = { element, pos: out.length, mark }
-        this.entries.set(element.id, entry)
-        changed.push(element)
-        out.push(element)
-        continue
-      }
+      out.push(this.mergeLocal(element, entry, mark, out.length, changed))
+    }
+    if (seen < this.entries.size) this.keepViewOnly(previous, mark, out)
+    this.list = out
+    return changed
+  }
+
+  /** The view's copy of `element` once merged (a new id is added); a changed stamp goes to `changed`. */
+  private mergeLocal(element: E, entry: Entry<E> | undefined, mark: number, pos: number, changed: E[]): E {
+    if (!entry) {
+      this.entries.set(element.id, { element, pos, mark })
+      changed.push(element)
+      return element
+    }
+    entry.mark = mark
+    entry.pos = pos
+    const current = entry.element
+    if (current === element) return current
+    if (current.version !== element.version || current.versionNonce !== element.versionNonce) changed.push(element)
+    if (!winsOver(current, element)) entry.element = element
+    return entry.element
+  }
+
+  /** Elements only the view has (e.g. remote ones the editor has not rendered yet) stay, in order. */
+  private keepViewOnly(previous: readonly E[], mark: number, out: E[]): void {
+    for (const element of previous) {
+      const entry = this.entries.get(element.id)!
+      if (entry.mark === mark) continue
       entry.mark = mark
-      const current = entry.element
-      if (current !== element) {
-        if (current.version !== element.version || current.versionNonce !== element.versionNonce)
-          changed.push(element)
-        if (!winsOver(current, element)) entry.element = element
-      }
       entry.pos = out.length
       out.push(entry.element)
     }
-    if (seen < this.entries.size) {
-      // Elements only the view has (e.g. remote ones the editor has not rendered yet) stay, in order.
-      for (const element of previous) {
-        const entry = this.entries.get(element.id)!
-        if (entry.mark === mark) continue
-        entry.mark = mark
-        entry.pos = out.length
-        out.push(entry.element)
-      }
-    }
-    this.list = out
-    return changed
   }
 
   private applyLocalSlow(scene: readonly E[], previous: E[]): E[] {
