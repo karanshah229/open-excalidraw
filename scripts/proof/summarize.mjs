@@ -40,13 +40,15 @@ function row(group, metric, files, path, { better = 'lower', pathNew = path, uni
   const change =
     typeof o === 'number' && typeof n === 'number' && o !== 0 ? Number((((n - o) / o) * 100).toFixed(1)) : null
   const verdict =
-    typeof o === 'number' && typeof n === 'number'
-      ? o === n
-        ? 'same'
-        : (better === 'lower') === n < o
-          ? 'better'
-          : 'worse'
-      : 'n/a'
+    better === 'neutral'
+      ? 'neutral'
+      : typeof o === 'number' && typeof n === 'number'
+        ? o === n || (unit === '' && Math.abs(n - o) < 0.001 && Math.max(Math.abs(n), Math.abs(o)) < 0.01)
+          ? 'same'
+          : (better === 'lower') === n < o
+            ? 'better'
+            : 'worse'
+        : 'n/a'
   rows.push({
     group,
     metric,
@@ -64,8 +66,8 @@ function row(group, metric, files, path, { better = 'lower', pathNew = path, uni
 const sonar = [newest('sonar', args.old), newest('sonar', args.new)]
 const SONAR_METRICS = [
   ['ncloc', 'Lines of code', 'lower'],
-  ['files', 'Files', 'lower'],
-  ['functions', 'Functions', 'lower'],
+  ['files', 'Files', 'neutral'],
+  ['functions', 'Functions', 'neutral'],
   ['complexity', 'Cyclomatic complexity (total)', 'lower'],
   ['cognitive_complexity', 'Cognitive complexity (total)', 'lower'],
   ['duplicated_lines_density', 'Duplicated lines (%)', 'lower'],
@@ -129,7 +131,9 @@ for (const scope of ['whole', 'core'])
     ['functionsOver20', 'Functions with complexity > 20'],
     ['functionsOver50', 'Functions with complexity > 50'],
   ])
-    row(`code-${scope}`, label, code, `${scope}.${key}`)
+    row(`code-${scope}`, label, code, `${scope}.${key}`, {
+      better: ['files', 'functions'].includes(key) ? 'neutral' : 'lower',
+    })
 
 // --- Web vitals and Lighthouse ------------------------------------------------------------------
 const vitals = [newest('vitals', args.old), newest('vitals', args.new)]
@@ -201,6 +205,22 @@ for (const [path, label] of [
   row('stability', label, stab, path, {
     better: /passed|runs$/.test(path) && !/failure/.test(path) ? 'higher' : 'lower',
   })
+// Derived: three-person runs in which a fresh browser loaded a different scene than the tabs showed.
+const freshMismatch = (f) => load(f)?.converge?.runs?.filter((r) => r.roundTrip && !r.roundTrip.pass).length
+if (stab[0] && stab[1]) {
+  const [o, n] = stab.map(freshMismatch)
+  rows.push({
+    group: 'stability',
+    metric: 'Three-person: runs where a fresh browser loaded a different scene',
+    unit: '',
+    old: o,
+    new: n,
+    changePct: o ? Number((((n - o) / o) * 100).toFixed(1)) : null,
+    better: 'lower',
+    verdict: n < o ? 'better' : n > o ? 'worse' : 'same',
+    source: { old: basename(stab[0]), new: basename(stab[1]), path: 'converge.runs[].roundTrip.pass (count of false)' },
+  })
+}
 
 // --- Measure harness scenarios (scripts/measure) -----------------------------------------------
 if (args.oldMeasure && args.newMeasure) {
@@ -215,6 +235,20 @@ if (args.oldMeasure && args.newMeasure) {
     [`${R}.s3_single_edit.median.network.backend.callables`, 'S3 Cloud Function calls per edit', ''],
     [`${R}.s3_single_edit.median.network.backend.bytesUp`, 'S3 upload per edit', 'bytes'],
     [`${R}.s4_burst.median.timeToSyncedMs`, 'S4 50-edit burst → saved', 'ms'],
+    [`${R}.s5_large.elements_2000.median.save.timeToSyncedMs`, 'S5 2,000 elements + 5 images → saved', 'ms'],
+    [`${R}.s5_large.elements_5000.median.save.timeToSyncedMs`, 'S5 5,000 elements + 5 images → saved', 'ms'],
+    [`${R}.s5_large.elements_5000.median.save.network.backend.bytesUp`, 'S5 5,000 elements: upload per save', 'bytes'],
+    [`${R}.s5_large.elements_5000.median.open.openMs`, 'S5 5,000 elements: cold open → all elements', 'ms'],
+    [`${R}.s5_large.elements_5000.median.open.openWithImagesMs`, 'S5 5,000 elements: cold open → all images', 'ms'],
+    [`${R}.s6_history.median.openMs`, 'S6 history: open dialog', 'ms'],
+    [`${R}.s6_history.median.previewNewestMs`, 'S6 history: preview newest', 'ms'],
+    [`${R}.s6_history.median.restoreMs`, 'S6 history: restore', 'ms'],
+    [
+      `${R}.s8_storage_growth.singleEdit_perSave.firestoreDocsCreated`,
+      'Firestore documents created per small edit',
+      '',
+    ],
+    [`${R}.s7_collab.roundTrip.onlyInOwnerTab`, 'S7 elements missing in the guest tab', ''],
     ['static.bundle.totals.initialLoad.gzip', 'Initial page load (gzip)', 'bytes'],
     ['static.bundle.totals.js.gzip', 'All JavaScript (gzip)', 'bytes'],
   ])

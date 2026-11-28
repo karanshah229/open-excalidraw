@@ -1,0 +1,2273 @@
+{
+  "kind": "proof-vitals",
+  "label": "new",
+  "date": "2026-11-28",
+  "target": "emulators",
+  "source": "git snapshot e42fbc2",
+  "sha": "e42fbc2",
+  "dir": "D:\\projects\\Personal_projects\\open-excalidraw\\.system_generated\\measure\\snapshot-e42fbc2",
+  "options": {
+    "label": "new",
+    "ref": "e42fbc2",
+    "target": "emulators",
+    "repeats": 7,
+    "lhRepeats": 5,
+    "lhPresets": "desktop,mobile",
+    "skipVitals": false,
+    "skipLighthouse": false,
+    "skipBuild": false,
+    "boardElements": 300
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.38"
+  },
+  "tools": {
+    "lighthouse": "13.6.0",
+    "webVitals": "5.3.0"
+  },
+  "machineCpuBusyPctBeforeRun": 8,
+  "fixtureAttempts": [
+    {
+      "attempt": 1,
+      "ok": true
+    }
+  ],
+  "fixture": {
+    "boardElements": 301
+  },
+  "vitals": {
+    "workspace": {
+      "median": {
+        "runsOk": 7,
+        "runsFailed": 0,
+        "readyMs": {
+          "n": 7,
+          "median": 324,
+          "p50": 324,
+          "p95": 427,
+          "min": 318,
+          "max": 427
+        },
+        "ttfbMs": {
+          "n": 7,
+          "median": 2.5999999940395355,
+          "p50": 2.5999999940395355,
+          "p95": 3.800000011920929,
+          "min": 2.199999988079071,
+          "max": 3.800000011920929
+        },
+        "fcpMs": {
+          "n": 7,
+          "median": 176,
+          "p50": 176,
+          "p95": 260,
+          "min": 172,
+          "max": 260
+        },
+        "lcpMs": {
+          "n": 7,
+          "median": 344,
+          "p50": 344,
+          "p95": 476,
+          "min": 340,
+          "max": 476
+        },
+        "clsLoad": {
+          "n": 7,
+          "median": 0.06945347333575799,
+          "p50": 0.06945347333575799,
+          "p95": 0.06945347333575799,
+          "min": 0.06945347333575799,
+          "max": 0.06945347333575799
+        },
+        "clsFinal": {
+          "n": 7,
+          "median": 0.06945347333575799,
+          "p50": 0.06945347333575799,
+          "p95": 0.06945347333575799,
+          "min": 0.06945347333575799,
+          "max": 0.06945347333575799
+        },
+        "tbtLoadMs": {
+          "n": 7,
+          "median": 0,
+          "p50": 0,
+          "p95": 15,
+          "min": 0,
+          "max": 15
+        },
+        "longTasksLoad": {
+          "n": 7,
+          "median": 1,
+          "p50": 1,
+          "p95": 2,
+          "min": 1,
+          "max": 2
+        },
+        "longTaskMsLoad": {
+          "n": 7,
+          "median": 59,
+          "p50": 59,
+          "p95": 143,
+          "min": 56,
+          "max": 143
+        },
+        "longestTaskMsLoad": {
+          "n": 7,
+          "median": 58,
+          "p50": 58,
+          "p95": 78,
+          "min": 56,
+          "max": 78
+        },
+        "inpMs": {
+          "n": 7,
+          "median": 40,
+          "p50": 40,
+          "p95": 88,
+          "min": 32,
+          "max": 88
+        },
+        "tbtInteractMs": {
+          "n": 7,
+          "median": 0,
+          "p50": 0,
+          "p95": 5,
+          "min": 0,
+          "max": 5
+        },
+        "longTasksInteract": {
+          "n": 7,
+          "median": 0,
+          "p50": 0,
+          "p95": 1,
+          "min": 0,
+          "max": 1
+        },
+        "interactionWorstMsByKind": {
+          "search": {
+            "n": 7,
+            "median": 32,
+            "p50": 32,
+            "p95": 40,
+            "min": 32,
+            "max": 40
+          },
+          "newBoardDialog": {
+            "n": 7,
+            "median": 40,
+            "p50": 40,
+            "p95": 88,
+            "min": 32,
+            "max": 88
+          }
+        },
+        "jsHeapUsedMbLoad": {
+          "n": 7,
+          "median": 14.5,
+          "p50": 14.5,
+          "p95": 15.4,
+          "min": 12.9,
+          "max": 15.4
+        },
+        "jsHeapUsedAfterGcMbLoad": {
+          "n": 7,
+          "median": 9.5,
+          "p50": 9.5,
+          "p95": 9.5,
+          "min": 9.5,
+          "max": 9.5
+        },
+        "jsHeapUsedAfterGcMbInteract": {
+          "n": 7,
+          "median": 10.4,
+          "p50": 10.4,
+          "p95": 10.4,
+          "min": 10.4,
+          "max": 10.4
+        },
+        "domNodesLoad": {
+          "n": 7,
+          "median": 2508,
+          "p50": 2508,
+          "p95": 2544,
+          "min": 2454,
+          "max": 2544
+        },
+        "scriptDurationSLoad": {
+          "n": 7,
+          "median": 0.188,
+          "p50": 0.188,
+          "p95": 0.256,
+          "min": 0.176,
+          "max": 0.256
+        },
+        "taskDurationSLoad": {
+          "n": 7,
+          "median": 0.436,
+          "p50": 0.436,
+          "p95": 0.593,
+          "min": 0.423,
+          "max": 0.593
+        },
+        "scriptDurationSTotal": {
+          "n": 7,
+          "median": 0.249,
+          "p50": 0.249,
+          "p95": 0.341,
+          "min": 0.236,
+          "max": 0.341
+        },
+        "appKbDown": {
+          "n": 7,
+          "median": 885,
+          "p50": 885,
+          "p95": 885,
+          "min": 885,
+          "max": 885
+        },
+        "appRequests": {
+          "n": 7,
+          "median": 14,
+          "p50": 14,
+          "p95": 14,
+          "min": 14,
+          "max": 14
+        },
+        "backendKbDown": {
+          "n": 7,
+          "median": 31,
+          "p50": 31,
+          "p95": 32,
+          "min": 29,
+          "max": 32
+        },
+        "backendRequests": {
+          "n": 7,
+          "median": 19,
+          "p50": 19,
+          "p95": 20,
+          "min": 19,
+          "max": 20
+        }
+      },
+      "runs": [
+        {
+          "load": {
+            "readyMs": 427,
+            "mainThreadQuiet": true,
+            "ttfbMs": 3.800000011920929,
+            "fcpMs": 260,
+            "lcpMs": 476,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 2,
+            "longTaskMsLoad": 143,
+            "longestTaskMsLoad": 78,
+            "tbtLoadMs": 15,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 29,
+            "backendRequests": 19
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 14,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 11.3,
+            "domNodes": 2454,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.256,
+            "taskDurationS": 0.593,
+            "layoutCount": 12,
+            "recalcStyleCount": 15
+          },
+          "interact": {
+            "inpMs": 88,
+            "inpTarget": "main.workspace-shell>section.workspace-intro>div.intro-title>button.ui-button.ui-button--default",
+            "inpType": "pointer",
+            "interactions": 25,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 11,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 14,
+                "worstMs": 88
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 5
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11.3,
+            "domNodes": 2485,
+            "jsEventListeners": 353,
+            "scriptDurationS": 0.341,
+            "taskDurationS": 0.915,
+            "layoutCount": 43,
+            "recalcStyleCount": 88
+          },
+          "actionWallMs": {
+            "search": 719,
+            "newBoardDialog": 724
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 23,
+            "cpuBusyPctMax": 23,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 334,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.2999999821186066,
+            "fcpMs": 176,
+            "lcpMs": 360,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 1,
+            "longTaskMsLoad": 56,
+            "longestTaskMsLoad": 56,
+            "tbtLoadMs": 0,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 30,
+            "backendRequests": 20
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 14.2,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.3,
+            "domNodes": 2472,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.176,
+            "taskDurationS": 0.423,
+            "layoutCount": 12,
+            "recalcStyleCount": 13
+          },
+          "interact": {
+            "inpMs": 40,
+            "inpTarget": "#root>main.workspace-shell>div.workspace-filters>div.search-wrap>input.ui-input",
+            "inpType": "pointer",
+            "interactions": 24,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 11,
+                "worstMs": 40
+              },
+              "newBoardDialog": {
+                "count": 13,
+                "worstMs": 40
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.7,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11,
+            "domNodes": 2503,
+            "jsEventListeners": 351,
+            "scriptDurationS": 0.236,
+            "taskDurationS": 0.64,
+            "layoutCount": 43,
+            "recalcStyleCount": 85
+          },
+          "actionWallMs": {
+            "search": 732,
+            "newBoardDialog": 593
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 15,
+            "cpuBusyPctMax": 15,
+            "freeMemGbMin": 13.7
+          }
+        },
+        {
+          "load": {
+            "readyMs": 324,
+            "mainThreadQuiet": true,
+            "ttfbMs": 3,
+            "fcpMs": 172,
+            "lcpMs": 340,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 1,
+            "longTaskMsLoad": 59,
+            "longestTaskMsLoad": 59,
+            "tbtLoadMs": 0,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 30,
+            "backendRequests": 19
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 14.5,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.8,
+            "domNodes": 2490,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.183,
+            "taskDurationS": 0.43,
+            "layoutCount": 11,
+            "recalcStyleCount": 14
+          },
+          "interact": {
+            "inpMs": 32,
+            "inpTarget": "#root>main.workspace-shell>div.workspace-filters>div.search-wrap>input.ui-input",
+            "inpType": "keyboard",
+            "interactions": 25,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 11,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 14,
+                "worstMs": 32
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11.3,
+            "domNodes": 2521,
+            "jsEventListeners": 354,
+            "scriptDurationS": 0.242,
+            "taskDurationS": 0.636,
+            "layoutCount": 42,
+            "recalcStyleCount": 88
+          },
+          "actionWallMs": {
+            "search": 719,
+            "newBoardDialog": 596
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 13,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 318,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.300000011920929,
+            "fcpMs": 172,
+            "lcpMs": 340,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 2,
+            "longTaskMsLoad": 109,
+            "longestTaskMsLoad": 58,
+            "tbtLoadMs": 1,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 31,
+            "backendRequests": 19
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 14.8,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.5,
+            "domNodes": 2508,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.188,
+            "taskDurationS": 0.436,
+            "layoutCount": 11,
+            "recalcStyleCount": 13
+          },
+          "interact": {
+            "inpMs": 40,
+            "inpTarget": "main.workspace-shell>section.workspace-intro>div.intro-title>button.ui-button.ui-button--default",
+            "inpType": "pointer",
+            "interactions": 24,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 10,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 14,
+                "worstMs": 40
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11.5,
+            "domNodes": 2539,
+            "jsEventListeners": 354,
+            "scriptDurationS": 0.249,
+            "taskDurationS": 0.646,
+            "layoutCount": 42,
+            "recalcStyleCount": 83
+          },
+          "actionWallMs": {
+            "search": 734,
+            "newBoardDialog": 602
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 12,
+            "cpuBusyPctMax": 12,
+            "freeMemGbMin": 13.7
+          }
+        },
+        {
+          "load": {
+            "readyMs": 418,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.5999999940395355,
+            "fcpMs": 208,
+            "lcpMs": 440,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 2,
+            "longTaskMsLoad": 120,
+            "longestTaskMsLoad": 70,
+            "tbtLoadMs": 0,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 31,
+            "backendRequests": 19
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 15,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.5,
+            "domNodes": 2520,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.225,
+            "taskDurationS": 0.532,
+            "layoutCount": 11,
+            "recalcStyleCount": 14
+          },
+          "interact": {
+            "inpMs": 32,
+            "inpTarget": "#root>main.workspace-shell>div.workspace-filters>div.search-wrap>input.ui-input",
+            "inpType": "keyboard",
+            "interactions": 25,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 11,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 14,
+                "worstMs": 32
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11,
+            "domNodes": 2551,
+            "jsEventListeners": 353,
+            "scriptDurationS": 0.282,
+            "taskDurationS": 0.736,
+            "layoutCount": 42,
+            "recalcStyleCount": 87
+          },
+          "actionWallMs": {
+            "search": 715,
+            "newBoardDialog": 600
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 16,
+            "cpuBusyPctMax": 16,
+            "freeMemGbMin": 13.7
+          }
+        },
+        {
+          "load": {
+            "readyMs": 322,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.199999988079071,
+            "fcpMs": 176,
+            "lcpMs": 340,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 1,
+            "longTaskMsLoad": 58,
+            "longestTaskMsLoad": 58,
+            "tbtLoadMs": 0,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 31,
+            "backendRequests": 19
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 15.4,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.3,
+            "domNodes": 2532,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.188,
+            "taskDurationS": 0.441,
+            "layoutCount": 12,
+            "recalcStyleCount": 15
+          },
+          "interact": {
+            "inpMs": 48,
+            "inpTarget": "#board-name-input",
+            "inpType": "pointer",
+            "interactions": 22,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 10,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 12,
+                "worstMs": 48
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11.3,
+            "domNodes": 2563,
+            "jsEventListeners": 353,
+            "scriptDurationS": 0.249,
+            "taskDurationS": 0.654,
+            "layoutCount": 43,
+            "recalcStyleCount": 86
+          },
+          "actionWallMs": {
+            "search": 734,
+            "newBoardDialog": 596
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 13,
+            "freeMemGbMin": 13.7
+          }
+        },
+        {
+          "load": {
+            "readyMs": 323,
+            "mainThreadQuiet": true,
+            "ttfbMs": 3.5,
+            "fcpMs": 180,
+            "lcpMs": 344,
+            "lcpElement": "#root>main.workspace-shell>section.workspace-intro>div.intro-title>div>h1",
+            "clsLoad": 0.06945347333575799,
+            "longTasksLoad": 1,
+            "longTaskMsLoad": 56,
+            "longestTaskMsLoad": 56,
+            "tbtLoadMs": 0,
+            "appKbDown": 885,
+            "appRequests": 14,
+            "backendKbDown": 32,
+            "backendRequests": 20
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 12.9,
+            "jsHeapUsedAfterGcMb": 9.5,
+            "jsHeapTotalMb": 10.8,
+            "domNodes": 2544,
+            "jsEventListeners": 215,
+            "scriptDurationS": 0.184,
+            "taskDurationS": 0.427,
+            "layoutCount": 11,
+            "recalcStyleCount": 13
+          },
+          "interact": {
+            "inpMs": 48,
+            "inpTarget": "#board-name-input",
+            "inpType": "pointer",
+            "interactions": 25,
+            "clsFinal": 0.06945347333575799,
+            "perKind": {
+              "search": {
+                "count": 11,
+                "worstMs": 32
+              },
+              "newBoardDialog": {
+                "count": 14,
+                "worstMs": 48
+              }
+            },
+            "longTasksInteract": 0,
+            "tbtInteractMs": 0
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 10.6,
+            "jsHeapUsedAfterGcMb": 10.4,
+            "jsHeapTotalMb": 11.3,
+            "domNodes": 2575,
+            "jsEventListeners": 353,
+            "scriptDurationS": 0.243,
+            "taskDurationS": 0.641,
+            "layoutCount": 42,
+            "recalcStyleCount": 87
+          },
+          "actionWallMs": {
+            "search": 717,
+            "newBoardDialog": 597
+          },
+          "errors": [],
+          "machineLoad": {
+            "samples": 1,
+            "cpuBusyPctMedian": 10,
+            "cpuBusyPctMax": 10,
+            "freeMemGbMin": 13.7
+          }
+        }
+      ]
+    },
+    "board": {
+      "median": {
+        "runsOk": 7,
+        "runsFailed": 0,
+        "readyMs": {
+          "n": 7,
+          "median": 714,
+          "p50": 714,
+          "p95": 1077,
+          "min": 592,
+          "max": 1077
+        },
+        "ttfbMs": {
+          "n": 7,
+          "median": 2.4000000059604645,
+          "p50": 2.4000000059604645,
+          "p95": 5.9000000059604645,
+          "min": 2.300000011920929,
+          "max": 5.9000000059604645
+        },
+        "fcpMs": {
+          "n": 7,
+          "median": 264,
+          "p50": 264,
+          "p95": 380,
+          "min": 192,
+          "max": 380
+        },
+        "lcpMs": {
+          "n": 7,
+          "median": 732,
+          "p50": 732,
+          "p95": 1096,
+          "min": 552,
+          "max": 1096
+        },
+        "clsLoad": {
+          "n": 7,
+          "median": 0.00042950585970989795,
+          "p50": 0.00042950585970989795,
+          "p95": 0.00047565748008026833,
+          "min": 0.00042950585970989795,
+          "max": 0.00047565748008026833
+        },
+        "clsFinal": {
+          "n": 7,
+          "median": 0.00042950585970989795,
+          "p50": 0.00042950585970989795,
+          "p95": 0.00047565748008026833,
+          "min": 0.00042950585970989795,
+          "max": 0.00047565748008026833
+        },
+        "tbtLoadMs": {
+          "n": 7,
+          "median": 134,
+          "p50": 134,
+          "p95": 263,
+          "min": 109,
+          "max": 263
+        },
+        "longTasksLoad": {
+          "n": 7,
+          "median": 4,
+          "p50": 4,
+          "p95": 4,
+          "min": 3,
+          "max": 4
+        },
+        "longTaskMsLoad": {
+          "n": 7,
+          "median": 392,
+          "p50": 392,
+          "p95": 538,
+          "min": 298,
+          "max": 538
+        },
+        "longestTaskMsLoad": {
+          "n": 7,
+          "median": 165,
+          "p50": 165,
+          "p95": 247,
+          "min": 141,
+          "max": 247
+        },
+        "inpMs": {
+          "n": 7,
+          "median": 656,
+          "p50": 656,
+          "p95": 664,
+          "min": 656,
+          "max": 664
+        },
+        "tbtInteractMs": {
+          "n": 7,
+          "median": 13,
+          "p50": 13,
+          "p95": 23,
+          "min": 9,
+          "max": 23
+        },
+        "longTasksInteract": {
+          "n": 7,
+          "median": 1,
+          "p50": 1,
+          "p95": 1,
+          "min": 1,
+          "max": 1
+        },
+        "interactionWorstMsByKind": {
+          "draw": {
+            "n": 7,
+            "median": 32,
+            "p50": 32,
+            "p95": 48,
+            "min": 32,
+            "max": 48
+          },
+          "select": {
+            "n": 7,
+            "median": 32,
+            "p50": 32,
+            "p95": 40,
+            "min": 32,
+            "max": 40
+          },
+          "type": {
+            "n": 7,
+            "median": 40,
+            "p50": 40,
+            "p95": 48,
+            "min": 32,
+            "max": 48
+          },
+          "shareDialog": {
+            "n": 7,
+            "median": 656,
+            "p50": 656,
+            "p95": 664,
+            "min": 656,
+            "max": 664
+          },
+          "historyDialog": {
+            "n": 7,
+            "median": 88,
+            "p50": 88,
+            "p95": 96,
+            "min": 80,
+            "max": 96
+          }
+        },
+        "jsHeapUsedMbLoad": {
+          "n": 7,
+          "median": 18.5,
+          "p50": 18.5,
+          "p95": 18.5,
+          "min": 18.4,
+          "max": 18.5
+        },
+        "jsHeapUsedAfterGcMbLoad": {
+          "n": 7,
+          "median": 18.3,
+          "p50": 18.3,
+          "p95": 18.4,
+          "min": 18.2,
+          "max": 18.4
+        },
+        "jsHeapUsedAfterGcMbInteract": {
+          "n": 7,
+          "median": 21.6,
+          "p50": 21.6,
+          "p95": 21.7,
+          "min": 21.6,
+          "max": 21.7
+        },
+        "domNodesLoad": {
+          "n": 7,
+          "median": 1058,
+          "p50": 1058,
+          "p95": 1076,
+          "min": 1034,
+          "max": 1076
+        },
+        "scriptDurationSLoad": {
+          "n": 7,
+          "median": 0.5,
+          "p50": 0.5,
+          "p95": 0.706,
+          "min": 0.42,
+          "max": 0.706
+        },
+        "taskDurationSLoad": {
+          "n": 7,
+          "median": 0.972,
+          "p50": 0.972,
+          "p95": 1.36,
+          "min": 0.845,
+          "max": 1.36
+        },
+        "scriptDurationSTotal": {
+          "n": 7,
+          "median": 0.917,
+          "p50": 0.917,
+          "p95": 1.172,
+          "min": 0.839,
+          "max": 1.172
+        },
+        "appKbDown": {
+          "n": 7,
+          "median": 2294,
+          "p50": 2294,
+          "p95": 2294,
+          "min": 2294,
+          "max": 2294
+        },
+        "appRequests": {
+          "n": 7,
+          "median": 32,
+          "p50": 32,
+          "p95": 32,
+          "min": 32,
+          "max": 32
+        },
+        "backendKbDown": {
+          "n": 7,
+          "median": 28,
+          "p50": 28,
+          "p95": 29,
+          "min": 28,
+          "max": 29
+        },
+        "backendRequests": {
+          "n": 7,
+          "median": 18,
+          "p50": 18,
+          "p95": 18,
+          "min": 17,
+          "max": 18
+        }
+      },
+      "runs": [
+        {
+          "load": {
+            "readyMs": 1049,
+            "mainThreadQuiet": true,
+            "ttfbMs": 5.9000000059604645,
+            "fcpMs": 340,
+            "lcpMs": 1060,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 538,
+            "longestTaskMsLoad": 247,
+            "tbtLoadMs": 263,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 28,
+            "backendRequests": 18
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.4,
+            "jsHeapUsedAfterGcMb": 18.2,
+            "jsHeapTotalMb": 19.5,
+            "domNodes": 1034,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.706,
+            "taskDurationS": 1.36,
+            "layoutCount": 18,
+            "recalcStyleCount": 25
+          },
+          "interact": {
+            "inpMs": 664,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 48
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 48
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 664
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 88
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 19
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 24.8,
+            "jsHeapUsedAfterGcMb": 21.6,
+            "jsHeapTotalMb": 23.3,
+            "domNodes": 1442,
+            "jsEventListeners": 989,
+            "scriptDurationS": 1.172,
+            "taskDurationS": 2.196,
+            "layoutCount": 74,
+            "recalcStyleCount": 143
+          },
+          "actionWallMs": {
+            "draw": 1087,
+            "select": 678,
+            "type": 975,
+            "shareDialog": 390,
+            "historyDialog": 619
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 35,
+            "cpuBusyPctMax": 35,
+            "freeMemGbMin": 13.5
+          }
+        },
+        {
+          "load": {
+            "readyMs": 1077,
+            "mainThreadQuiet": true,
+            "ttfbMs": 4.699999988079071,
+            "fcpMs": 380,
+            "lcpMs": 1096,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 530,
+            "longestTaskMsLoad": 237,
+            "tbtLoadMs": 237,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 28,
+            "backendRequests": 17
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.4,
+            "jsHeapUsedAfterGcMb": 18.2,
+            "jsHeapTotalMb": 19.8,
+            "domNodes": 1042,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.668,
+            "taskDurationS": 1.259,
+            "layoutCount": 16,
+            "recalcStyleCount": 23
+          },
+          "interact": {
+            "inpMs": 656,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 32
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 48
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 656
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 80
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 9
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 22.4,
+            "jsHeapUsedAfterGcMb": 21.6,
+            "jsHeapTotalMb": 22.8,
+            "domNodes": 1450,
+            "jsEventListeners": 989,
+            "scriptDurationS": 1.091,
+            "taskDurationS": 2.039,
+            "layoutCount": 72,
+            "recalcStyleCount": 133
+          },
+          "actionWallMs": {
+            "draw": 1072,
+            "select": 675,
+            "type": 961,
+            "shareDialog": 361,
+            "historyDialog": 596
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 32,
+            "cpuBusyPctMax": 32,
+            "freeMemGbMin": 13.5
+          }
+        },
+        {
+          "load": {
+            "readyMs": 592,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.4000000059604645,
+            "fcpMs": 192,
+            "lcpMs": 612,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 3,
+            "longTaskMsLoad": 298,
+            "longestTaskMsLoad": 141,
+            "tbtLoadMs": 109,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 28,
+            "backendRequests": 17
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.4,
+            "jsHeapUsedAfterGcMb": 18.3,
+            "jsHeapTotalMb": 19.5,
+            "domNodes": 1050,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.42,
+            "taskDurationS": 0.845,
+            "layoutCount": 14,
+            "recalcStyleCount": 21
+          },
+          "interact": {
+            "inpMs": 656,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 32
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 40
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 656
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 88
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 12
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 22.2,
+            "jsHeapUsedAfterGcMb": 21.6,
+            "jsHeapTotalMb": 23.3,
+            "domNodes": 1458,
+            "jsEventListeners": 989,
+            "scriptDurationS": 0.839,
+            "taskDurationS": 1.599,
+            "layoutCount": 69,
+            "recalcStyleCount": 131
+          },
+          "actionWallMs": {
+            "draw": 1071,
+            "select": 660,
+            "type": 980,
+            "shareDialog": 374,
+            "historyDialog": 612
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 13,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 714,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.399999976158142,
+            "fcpMs": 232,
+            "lcpMs": 552,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00047565748008026833,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 392,
+            "longestTaskMsLoad": 165,
+            "tbtLoadMs": 141,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 28,
+            "backendRequests": 18
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.5,
+            "jsHeapUsedAfterGcMb": 18.3,
+            "jsHeapTotalMb": 19.5,
+            "domNodes": 1058,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.5,
+            "taskDurationS": 0.972,
+            "layoutCount": 17,
+            "recalcStyleCount": 25
+          },
+          "interact": {
+            "inpMs": 664,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00047565748008026833,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 48
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 48
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 664
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 88
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 15
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 22.2,
+            "jsHeapUsedAfterGcMb": 21.6,
+            "jsHeapTotalMb": 22.8,
+            "domNodes": 1464,
+            "jsEventListeners": 989,
+            "scriptDurationS": 0.917,
+            "taskDurationS": 1.733,
+            "layoutCount": 72,
+            "recalcStyleCount": 136
+          },
+          "actionWallMs": {
+            "draw": 1058,
+            "select": 659,
+            "type": 1030,
+            "shareDialog": 375,
+            "historyDialog": 616
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 15,
+            "cpuBusyPctMax": 15,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 767,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.4000000059604645,
+            "fcpMs": 300,
+            "lcpMs": 784,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 450,
+            "longestTaskMsLoad": 166,
+            "tbtLoadMs": 134,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 29,
+            "backendRequests": 18
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.5,
+            "jsHeapUsedAfterGcMb": 18.3,
+            "jsHeapTotalMb": 19.3,
+            "domNodes": 1064,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.559,
+            "taskDurationS": 1.087,
+            "layoutCount": 18,
+            "recalcStyleCount": 25
+          },
+          "interact": {
+            "inpMs": 656,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 32
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 40
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 656
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 96
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 23
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 21.9,
+            "jsHeapUsedAfterGcMb": 21.7,
+            "jsHeapTotalMb": 22.8,
+            "domNodes": 1468,
+            "jsEventListeners": 989,
+            "scriptDurationS": 0.987,
+            "taskDurationS": 1.875,
+            "layoutCount": 73,
+            "recalcStyleCount": 136
+          },
+          "actionWallMs": {
+            "draw": 1054,
+            "select": 660,
+            "type": 1032,
+            "shareDialog": 357,
+            "historyDialog": 633
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 19,
+            "cpuBusyPctMax": 19,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 711,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.9000000059604645,
+            "fcpMs": 264,
+            "lcpMs": 732,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 389,
+            "longestTaskMsLoad": 146,
+            "tbtLoadMs": 127,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 29,
+            "backendRequests": 18
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.5,
+            "jsHeapUsedAfterGcMb": 18.3,
+            "jsHeapTotalMb": 19.5,
+            "domNodes": 1070,
+            "jsEventListeners": 813,
+            "scriptDurationS": 0.487,
+            "taskDurationS": 0.967,
+            "layoutCount": 17,
+            "recalcStyleCount": 24
+          },
+          "interact": {
+            "inpMs": 656,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 32
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 40
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 40
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 656
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 88
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 13
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 25.9,
+            "jsHeapUsedAfterGcMb": 21.7,
+            "jsHeapTotalMb": 23.5,
+            "domNodes": 1474,
+            "jsEventListeners": 989,
+            "scriptDurationS": 0.907,
+            "taskDurationS": 1.719,
+            "layoutCount": 72,
+            "recalcStyleCount": 135
+          },
+          "actionWallMs": {
+            "draw": 1050,
+            "select": 664,
+            "type": 1004,
+            "shareDialog": 378,
+            "historyDialog": 616
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 15,
+            "cpuBusyPctMax": 15,
+            "freeMemGbMin": 13.6
+          }
+        },
+        {
+          "load": {
+            "readyMs": 702,
+            "mainThreadQuiet": true,
+            "ttfbMs": 2.300000011920929,
+            "fcpMs": 228,
+            "lcpMs": 712,
+            "lcpElement": "div.App-toolbar-container.Stack.Stack_horizontal>div.App-toolbar.Island>div.HintViewer>span",
+            "clsLoad": 0.00042950585970989795,
+            "longTasksLoad": 4,
+            "longTaskMsLoad": 367,
+            "longestTaskMsLoad": 149,
+            "tbtLoadMs": 113,
+            "appKbDown": 2294,
+            "appRequests": 32,
+            "backendKbDown": 29,
+            "backendRequests": 18
+          },
+          "heapLoad": {
+            "jsHeapUsedMb": 18.5,
+            "jsHeapUsedAfterGcMb": 18.4,
+            "jsHeapTotalMb": 19.5,
+            "domNodes": 1076,
+            "jsEventListeners": 815,
+            "scriptDurationS": 0.452,
+            "taskDurationS": 0.888,
+            "layoutCount": 15,
+            "recalcStyleCount": 22
+          },
+          "interact": {
+            "inpMs": 656,
+            "inpTarget": "#root>main.editor-shell>div.board-canvas>div.excalidraw.excalidraw-container.theme--dark",
+            "inpType": "keyboard",
+            "interactions": 39,
+            "clsFinal": 0.00042950585970989795,
+            "perKind": {
+              "draw": {
+                "count": 12,
+                "worstMs": 32
+              },
+              "select": {
+                "count": 5,
+                "worstMs": 32
+              },
+              "type": {
+                "count": 18,
+                "worstMs": 32
+              },
+              "shareDialog": {
+                "count": 2,
+                "worstMs": 656
+              },
+              "historyDialog": {
+                "count": 2,
+                "worstMs": 80
+              }
+            },
+            "longTasksInteract": 1,
+            "tbtInteractMs": 11
+          },
+          "heapAfterInteract": {
+            "jsHeapUsedMb": 26.4,
+            "jsHeapUsedAfterGcMb": 21.7,
+            "jsHeapTotalMb": 23,
+            "domNodes": 1480,
+            "jsEventListeners": 989,
+            "scriptDurationS": 0.867,
+            "taskDurationS": 1.644,
+            "layoutCount": 70,
+            "recalcStyleCount": 133
+          },
+          "actionWallMs": {
+            "draw": 1058,
+            "select": 659,
+            "type": 1014,
+            "shareDialog": 378,
+            "historyDialog": 611
+          },
+          "errors": ["console: Permissions policy violation: unload is not allowed in this document."],
+          "machineLoad": {
+            "samples": 2,
+            "cpuBusyPctMedian": 14,
+            "cpuBusyPctMax": 14,
+            "freeMemGbMin": 13.6
+          }
+        }
+      ]
+    }
+  },
+  "lighthouse": {
+    "workspace-desktop": {
+      "median": {
+        "runsOk": 5,
+        "runsFailed": 0,
+        "score": 97,
+        "audits": {
+          "first-contentful-paint": 750.7848,
+          "largest-contentful-paint": 1229.9796000000003,
+          "total-blocking-time": 5.5,
+          "cumulative-layout-shift": 0.0000272679439190964,
+          "speed-index": 750.7848,
+          "interactive": 1235.1168000000002,
+          "max-potential-fid": 56,
+          "server-response-time": 2,
+          "bootup-time": 455.7639999999985,
+          "mainthread-work-breakdown": 840.9379999999893,
+          "total-byte-weight": 953409,
+          "unused-javascript": 544578,
+          "network-requests": 56,
+          "long-tasks": 2
+        }
+      },
+      "runs": [
+        {
+          "score": 96,
+          "audits": {
+            "first-contentful-paint": 752.5947,
+            "largest-contentful-paint": 1229.9796000000003,
+            "total-blocking-time": 10,
+            "cumulative-layout-shift": 0.07565995393171934,
+            "speed-index": 752.5947,
+            "interactive": 1229.9796000000006,
+            "max-potential-fid": 60,
+            "server-response-time": 3,
+            "bootup-time": 403.3200000000003,
+            "mainthread-work-breakdown": 764.018999999992,
+            "total-byte-weight": 953031,
+            "unused-javascript": 544578,
+            "network-requests": 55,
+            "long-tasks": 2
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 9,
+            "cpuBusyPctMax": 24,
+            "freeMemGbMin": 13.3
+          }
+        },
+        {
+          "score": 97,
+          "audits": {
+            "first-contentful-paint": 752.2001,
+            "largest-contentful-paint": 1235.1168000000002,
+            "total-blocking-time": 6,
+            "cumulative-layout-shift": 0.0000272679439190964,
+            "speed-index": 752.2001,
+            "interactive": 1235.1168000000002,
+            "max-potential-fid": 56,
+            "server-response-time": 2,
+            "bootup-time": 467.6789999999986,
+            "mainthread-work-breakdown": 910.3219999999865,
+            "total-byte-weight": 953409,
+            "unused-javascript": 544578,
+            "network-requests": 56,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 18,
+            "cpuBusyPctMax": 68,
+            "freeMemGbMin": 12.7
+          }
+        },
+        {
+          "score": 97,
+          "audits": {
+            "first-contentful-paint": 750.5518999999999,
+            "largest-contentful-paint": 1231.4376999999997,
+            "total-blocking-time": 1.0000000000001137,
+            "cumulative-layout-shift": 0.0000272679439190964,
+            "speed-index": 750.5518999999999,
+            "interactive": 1249.65051,
+            "max-potential-fid": 52.00000000000023,
+            "server-response-time": 2,
+            "bootup-time": 455.7639999999985,
+            "mainthread-work-breakdown": 840.9379999999893,
+            "total-byte-weight": 953409,
+            "unused-javascript": 544578,
+            "network-requests": 56,
+            "long-tasks": 2
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 17,
+            "cpuBusyPctMax": 35,
+            "freeMemGbMin": 12.3
+          }
+        },
+        {
+          "score": 97,
+          "audits": {
+            "first-contentful-paint": 750.7848,
+            "largest-contentful-paint": 1229.3259999999996,
+            "total-blocking-time": 5.5,
+            "cumulative-layout-shift": 0.0000272679439190964,
+            "speed-index": 750.7848,
+            "interactive": 1255.97834,
+            "max-potential-fid": 61,
+            "server-response-time": 2,
+            "bootup-time": 470.5909999999998,
+            "mainthread-work-breakdown": 866.0159999999877,
+            "total-byte-weight": 953409,
+            "unused-javascript": 544578,
+            "network-requests": 56,
+            "long-tasks": 2
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 9,
+            "cpuBusyPctMax": 27,
+            "freeMemGbMin": 12.5
+          }
+        },
+        {
+          "score": 97,
+          "audits": {
+            "first-contentful-paint": 748.6161,
+            "largest-contentful-paint": 1226.7218,
+            "total-blocking-time": 1,
+            "cumulative-layout-shift": 0.0000272679439190964,
+            "speed-index": 748.6161,
+            "interactive": 1226.7218,
+            "max-potential-fid": 51,
+            "server-response-time": 2,
+            "bootup-time": 432.43399999999934,
+            "mainthread-work-breakdown": 769.5429999999894,
+            "total-byte-weight": 953409,
+            "unused-javascript": 544578,
+            "network-requests": 56,
+            "long-tasks": 2
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 16,
+            "freeMemGbMin": 12
+          }
+        }
+      ]
+    },
+    "board-desktop": {
+      "median": {
+        "runsOk": 5,
+        "runsFailed": 0,
+        "score": 84,
+        "audits": {
+          "first-contentful-paint": 749.1808,
+          "largest-contentful-paint": 1699.812375,
+          "total-blocking-time": 237.00000000000045,
+          "cumulative-layout-shift": 0.0004678872344073782,
+          "speed-index": 1327.8001758784058,
+          "interactive": 2703.3712000000014,
+          "max-potential-fid": 298.00000000000045,
+          "server-response-time": 2,
+          "bootup-time": 1151.2340000000193,
+          "mainthread-work-breakdown": 2140.6349999998524,
+          "total-byte-weight": 2854521,
+          "unused-javascript": 534388,
+          "network-requests": 61,
+          "long-tasks": 3
+        }
+      },
+      "runs": [
+        {
+          "score": 87,
+          "audits": {
+            "first-contentful-paint": 747.7828,
+            "largest-contentful-paint": 1697.016185,
+            "total-blocking-time": 178.50000000000023,
+            "cumulative-layout-shift": 0.0004678872344073782,
+            "speed-index": 1310.175205214024,
+            "interactive": 2649.2242,
+            "max-potential-fid": 239,
+            "server-response-time": 2,
+            "bootup-time": 1102.4930000000074,
+            "mainthread-work-breakdown": 2010.5199999998658,
+            "total-byte-weight": 2854521,
+            "unused-javascript": 534344,
+            "network-requests": 61,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 10,
+            "cpuBusyPctMax": 25,
+            "freeMemGbMin": 13.1
+          }
+        },
+        {
+          "score": 80,
+          "audits": {
+            "first-contentful-paint": 751.2097,
+            "largest-contentful-paint": 1699.812375,
+            "total-blocking-time": 291.49999999999955,
+            "cumulative-layout-shift": 0.0004678872344073782,
+            "speed-index": 1334.261031071499,
+            "interactive": 2761.56455,
+            "max-potential-fid": 354,
+            "server-response-time": 2,
+            "bootup-time": 1434.7950000000067,
+            "mainthread-work-breakdown": 2519.093999999773,
+            "total-byte-weight": 2854628,
+            "unused-javascript": 534475,
+            "network-requests": 61,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 7,
+            "cpuBusyPctMax": 45,
+            "freeMemGbMin": 13.1
+          }
+        },
+        {
+          "score": 84,
+          "audits": {
+            "first-contentful-paint": 749.1808,
+            "largest-contentful-paint": 1686.0058999999999,
+            "total-blocking-time": 237.00000000000045,
+            "cumulative-layout-shift": 0.0004678872344073782,
+            "speed-index": 1327.8001758784058,
+            "interactive": 2703.3712000000014,
+            "max-potential-fid": 298.00000000000045,
+            "server-response-time": 3,
+            "bootup-time": 1151.2340000000193,
+            "mainthread-work-breakdown": 2027.33999999986,
+            "total-byte-weight": 2854162,
+            "unused-javascript": 534344,
+            "network-requests": 60,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 10,
+            "cpuBusyPctMax": 51,
+            "freeMemGbMin": 12.4
+          }
+        },
+        {
+          "score": 82,
+          "audits": {
+            "first-contentful-paint": 751.7527,
+            "largest-contentful-paint": 1715.78045,
+            "total-blocking-time": 255.5,
+            "cumulative-layout-shift": 0.0004678872344073782,
+            "speed-index": 1337.5690157372624,
+            "interactive": 2718.6790500000006,
+            "max-potential-fid": 316,
+            "server-response-time": 2,
+            "bootup-time": 1262.9509999999989,
+            "mainthread-work-breakdown": 2334.2899999998444,
+            "total-byte-weight": 2854149,
+            "unused-javascript": 534388,
+            "network-requests": 60,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 12,
+            "cpuBusyPctMax": 39,
+            "freeMemGbMin": 12.3
+          }
+        },
+        {
+          "score": 85,
+          "audits": {
+            "first-contentful-paint": 748.0971999999999,
+            "largest-contentful-paint": 1984.6885050000003,
+            "total-blocking-time": 169,
+            "cumulative-layout-shift": 0.0004678872344073782,
+            "speed-index": 1289.7728144475016,
+            "interactive": 2647.2457999999997,
+            "max-potential-fid": 230,
+            "server-response-time": 2,
+            "bootup-time": 1144.479000000008,
+            "mainthread-work-breakdown": 2140.6349999998524,
+            "total-byte-weight": 2854628,
+            "unused-javascript": 534538,
+            "network-requests": 61,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 17,
+            "cpuBusyPctMax": 38,
+            "freeMemGbMin": 12.2
+          }
+        }
+      ]
+    },
+    "workspace-mobile": {
+      "median": {
+        "runsOk": 5,
+        "runsFailed": 0,
+        "score": 61,
+        "audits": {
+          "first-contentful-paint": 3841.8167499999995,
+          "largest-contentful-paint": 7568.714051000976,
+          "total-blocking-time": 241,
+          "cumulative-layout-shift": 0.0001659674891324629,
+          "speed-index": 3841.8167499999995,
+          "interactive": 7570.438351000976,
+          "max-potential-fid": 208,
+          "server-response-time": 2,
+          "bootup-time": 1785.7319999999995,
+          "mainthread-work-breakdown": 3679.21199999993,
+          "total-byte-weight": 1004477,
+          "unused-javascript": 543552,
+          "network-requests": 61,
+          "long-tasks": 8
+        }
+      },
+      "runs": [
+        {
+          "score": 61,
+          "audits": {
+            "first-contentful-paint": 3835.2705000000005,
+            "largest-contentful-paint": 7550.510401000976,
+            "total-blocking-time": 299.0000000000009,
+            "cumulative-layout-shift": 0.0001659674891324629,
+            "speed-index": 3835.2705000000005,
+            "interactive": 7663.828716000978,
+            "max-potential-fid": 242.0000000000009,
+            "server-response-time": 2,
+            "bootup-time": 1883.4000000000003,
+            "mainthread-work-breakdown": 3679.21199999993,
+            "total-byte-weight": 1004099,
+            "unused-javascript": 543552,
+            "network-requests": 60,
+            "long-tasks": 10
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 8,
+            "cpuBusyPctMax": 20,
+            "freeMemGbMin": 13.1
+          }
+        },
+        {
+          "score": 62,
+          "audits": {
+            "first-contentful-paint": 3851.8068,
+            "largest-contentful-paint": 7568.714051000976,
+            "total-blocking-time": 240,
+            "cumulative-layout-shift": 0.0001659674891324629,
+            "speed-index": 3851.8068,
+            "interactive": 7568.714051000977,
+            "max-potential-fid": 208,
+            "server-response-time": 4,
+            "bootup-time": 1785.7319999999995,
+            "mainthread-work-breakdown": 3699.779999999927,
+            "total-byte-weight": 1004538,
+            "unused-javascript": 543552,
+            "network-requests": 61,
+            "long-tasks": 8
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 15,
+            "cpuBusyPctMax": 48,
+            "freeMemGbMin": 13
+          }
+        },
+        {
+          "score": 61,
+          "audits": {
+            "first-contentful-paint": 3844.3578000000007,
+            "largest-contentful-paint": 7561.481301000978,
+            "total-blocking-time": 290.9999999999991,
+            "cumulative-layout-shift": 0.0001659674891324629,
+            "speed-index": 3844.3578000000007,
+            "interactive": 7561.481301000978,
+            "max-potential-fid": 243.9999999999991,
+            "server-response-time": 2,
+            "bootup-time": 1948.3479999999963,
+            "mainthread-work-breakdown": 3533.2439999999665,
+            "total-byte-weight": 1004476,
+            "unused-javascript": 543552,
+            "network-requests": 61,
+            "long-tasks": 8
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 12,
+            "cpuBusyPctMax": 24,
+            "freeMemGbMin": 12.5
+          }
+        },
+        {
+          "score": 57,
+          "audits": {
+            "first-contentful-paint": 3841.8167499999995,
+            "largest-contentful-paint": 7723.531051000976,
+            "total-blocking-time": 241,
+            "cumulative-layout-shift": 0.1398726368341284,
+            "speed-index": 3841.8167499999995,
+            "interactive": 7723.531051000977,
+            "max-potential-fid": 204,
+            "server-response-time": 2,
+            "bootup-time": 1739.6519999999985,
+            "mainthread-work-breakdown": 4463.263999999879,
+            "total-byte-weight": 1004477,
+            "unused-javascript": 543552,
+            "network-requests": 61,
+            "long-tasks": 9
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 8,
+            "cpuBusyPctMax": 18,
+            "freeMemGbMin": 12.2
+          }
+        },
+        {
+          "score": 64,
+          "audits": {
+            "first-contentful-paint": 3841.3214000000003,
+            "largest-contentful-paint": 7570.438351000976,
+            "total-blocking-time": 198,
+            "cumulative-layout-shift": 0.0001659674891324629,
+            "speed-index": 3841.3214000000003,
+            "interactive": 7570.438351000976,
+            "max-potential-fid": 177,
+            "server-response-time": 2,
+            "bootup-time": 1730.5599999999997,
+            "mainthread-work-breakdown": 3616.7759999999344,
+            "total-byte-weight": 1004562,
+            "unused-javascript": 543552,
+            "network-requests": 61,
+            "long-tasks": 8
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 24,
+            "freeMemGbMin": 12.3
+          }
+        }
+      ]
+    },
+    "board-mobile": {
+      "median": {
+        "runsOk": 5,
+        "runsFailed": 0,
+        "score": 57,
+        "audits": {
+          "first-contentful-paint": 3845.7926499999994,
+          "largest-contentful-paint": 3845.7926499999994,
+          "total-blocking-time": 736,
+          "cumulative-layout-shift": 0,
+          "speed-index": 6258.298772041656,
+          "interactive": 14835.081889999998,
+          "max-potential-fid": 668.0000000000018,
+          "server-response-time": 2,
+          "bootup-time": 4093.7839999999915,
+          "mainthread-work-breakdown": 8658.063999999085,
+          "total-byte-weight": 2905399,
+          "unused-javascript": 532337,
+          "network-requests": 65,
+          "long-tasks": 12
+        }
+      },
+      "runs": [
+        {
+          "score": 58,
+          "audits": {
+            "first-contentful-paint": 3837.1922,
+            "largest-contentful-paint": 3837.1922,
+            "total-blocking-time": 696.9999999999991,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6214.31910956825,
+            "interactive": 14779.788300000006,
+            "max-potential-fid": 643.9999999999982,
+            "server-response-time": 2,
+            "bootup-time": 4044.8080000000145,
+            "mainthread-work-breakdown": 8115.087999999239,
+            "total-byte-weight": 2905335,
+            "unused-javascript": 532337,
+            "network-requests": 65,
+            "long-tasks": 12
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 63,
+            "freeMemGbMin": 12.1
+          }
+        },
+        {
+          "score": 47,
+          "audits": {
+            "first-contentful-paint": 3892.6237000000006,
+            "largest-contentful-paint": 3892.6237000000006,
+            "total-blocking-time": 1783.0414505004883,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6870.735876870471,
+            "interactive": 15772.542301000985,
+            "max-potential-fid": 1206,
+            "server-response-time": 2,
+            "bootup-time": 6652.284000000058,
+            "mainthread-work-breakdown": 11613.843999998462,
+            "total-byte-weight": 2905399,
+            "unused-javascript": 532381,
+            "network-requests": 65,
+            "long-tasks": 18
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 12,
+            "cpuBusyPctMax": 48,
+            "freeMemGbMin": 12.5
+          }
+        },
+        {
+          "score": 57,
+          "audits": {
+            "first-contentful-paint": 3845.4063,
+            "largest-contentful-paint": 3845.4063,
+            "total-blocking-time": 736,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6258.298772041656,
+            "interactive": 14802.509449999998,
+            "max-potential-fid": 668.0000000000018,
+            "server-response-time": 2,
+            "bootup-time": 4093.7839999999915,
+            "mainthread-work-breakdown": 8658.063999999085,
+            "total-byte-weight": 2905298,
+            "unused-javascript": 532337,
+            "network-requests": 65,
+            "long-tasks": 11
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 8,
+            "cpuBusyPctMax": 27,
+            "freeMemGbMin": 12.6
+          }
+        },
+        {
+          "score": 43,
+          "audits": {
+            "first-contentful-paint": 5377.374025,
+            "largest-contentful-paint": 5377.374025,
+            "total-blocking-time": 966.0000000000027,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6550.540055713891,
+            "interactive": 15035.007,
+            "max-potential-fid": 730,
+            "server-response-time": 2,
+            "bootup-time": 4758.063999999974,
+            "mainthread-work-breakdown": 10036.799999998835,
+            "total-byte-weight": 2905695,
+            "unused-javascript": 532381,
+            "network-requests": 66,
+            "long-tasks": 14
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 42,
+            "freeMemGbMin": 12.1
+          }
+        },
+        {
+          "score": 58,
+          "audits": {
+            "first-contentful-paint": 3845.7926499999994,
+            "largest-contentful-paint": 3845.7926499999994,
+            "total-blocking-time": 701,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6106.145010245593,
+            "interactive": 14835.081889999998,
+            "max-potential-fid": 645,
+            "server-response-time": 2,
+            "bootup-time": 4005.8559999999916,
+            "mainthread-work-breakdown": 7797.191999999294,
+            "total-byte-weight": 2905595,
+            "unused-javascript": 532187,
+            "network-requests": 66,
+            "long-tasks": 10
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 10,
+            "cpuBusyPctMax": 26,
+            "freeMemGbMin": 12.4
+          }
+        }
+      ]
+    }
+  },
+  "machineLoad": {
+    "samples": 264,
+    "cpuBusyPctMedian": 11,
+    "cpuBusyPctMax": 68,
+    "freeMemGbMin": 12
+  },
+  "durationMs": 1331058
+}

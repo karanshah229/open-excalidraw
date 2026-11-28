@@ -1,0 +1,555 @@
+{
+  "kind": "proof-code",
+  "label": "new",
+  "date": "2026-11-28",
+  "source": "git snapshot e42fbc2",
+  "sha": "e42fbc2",
+  "dir": "D:\\projects\\Personal_projects\\open-excalidraw\\.system_generated\\measure\\snapshot-e42fbc2",
+  "method": "TypeScript compiler API (scripts/measure/static/complexity.mjs): cyclomatic complexity = 1 + if, ?:, loops, case, catch, &&, ||, ?? per function, nested functions counted separately. Production .ts/.tsx under the four source roots; tests and .d.ts excluded.",
+  "corePatterns": [
+    "apps/whiteboard/src/routes/board-editor.tsx",
+    "apps/whiteboard/src/features/editor/**",
+    "apps/whiteboard/src/features/board-core/**",
+    "apps/whiteboard/src/features/scene/**",
+    "apps/whiteboard/src/features/scenes/**",
+    "apps/whiteboard/src/features/collaboration/**",
+    "apps/whiteboard/src/features/history/**",
+    "apps/whiteboard/src/features/assets/**",
+    "apps/whiteboard/src/features/sharing/sharing-service.ts",
+    "apps/whiteboard/src/features/sharing/shared-scene-drafts.ts",
+    "apps/whiteboard/src/features/workspace/workspace-api.ts",
+    "apps/whiteboard/src/features/workspace/history-sync.ts",
+    "apps/whiteboard/src/features/workspace/board-loading.ts",
+    "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+    "apps/whiteboard/src/components/use-history-sync-status.ts",
+    "functions/src/board-*.ts",
+    "functions/src/scene-*.ts",
+    "functions/src/v2/**"
+  ],
+  "whole": {
+    "files": 155,
+    "lines": 28610,
+    "codeLines": 24290,
+    "functions": 2478,
+    "cyclomaticTotal": 7806,
+    "cyclomaticMedian": 1,
+    "cyclomaticP95": 11,
+    "cyclomaticMax": 69,
+    "functionsOver10": 124,
+    "functionsOver20": 42,
+    "functionsOver50": 4,
+    "topFunctions": [
+      {
+        "name": "resolveV2BoardAccess",
+        "file": "apps/whiteboard/src/features/editor/persistence/v2/board-access.ts",
+        "line": 135,
+        "lines": 193,
+        "complexity": 69
+      },
+      {
+        "name": "ShareModal",
+        "file": "apps/whiteboard/src/components/share-modal.tsx",
+        "line": 31,
+        "lines": 778,
+        "complexity": 64
+      },
+      {
+        "name": "listSharedProjects (onCall)",
+        "file": "functions/src/project-access.ts",
+        "line": 510,
+        "lines": 208,
+        "complexity": 56
+      },
+      {
+        "name": "handle",
+        "file": "apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts",
+        "line": 113,
+        "lines": 143,
+        "complexity": 54
+      },
+      {
+        "name": "save",
+        "file": "packages/storage/src/board-history.ts",
+        "line": 345,
+        "lines": 101,
+        "complexity": 49
+      },
+      {
+        "name": "PresentationView",
+        "file": "apps/whiteboard/src/routes/presentation.tsx",
+        "line": 40,
+        "lines": 452,
+        "complexity": 43
+      },
+      {
+        "name": "WorkspaceHome",
+        "file": "apps/whiteboard/src/features/workspace/workspace-home.tsx",
+        "line": 23,
+        "lines": 405,
+        "complexity": 42
+      },
+      {
+        "name": "useBoardPersistence",
+        "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+        "line": 236,
+        "lines": 601,
+        "complexity": 39
+      },
+      {
+        "name": "SettingsPage",
+        "file": "apps/whiteboard/src/features/settings/settings-page.tsx",
+        "line": 28,
+        "lines": 360,
+        "complexity": 36
+      },
+      {
+        "name": "migrateBoard",
+        "file": "functions/src/v2/migrate.ts",
+        "line": 172,
+        "lines": 143,
+        "complexity": 36
+      },
+      {
+        "name": "<incrementalModify callback>",
+        "file": "packages/storage/src/index.ts",
+        "line": 588,
+        "lines": 25,
+        "complexity": 35
+      },
+      {
+        "name": "compareAndMerge",
+        "file": "packages/storage/src/scene-merge.ts",
+        "line": 8,
+        "lines": 28,
+        "complexity": 35
+      },
+      {
+        "name": "exportBoards",
+        "file": "apps/whiteboard/src/features/workspace/export-boards.ts",
+        "line": 178,
+        "lines": 162,
+        "complexity": 33
+      },
+      {
+        "name": "BoardCanvas",
+        "file": "apps/whiteboard/src/features/editor/components/board-canvas.tsx",
+        "line": 52,
+        "lines": 179,
+        "complexity": 32
+      },
+      {
+        "name": "cleanupBoard",
+        "file": "functions/src/v2/cleanup-board.ts",
+        "line": 60,
+        "lines": 119,
+        "complexity": 32
+      },
+      {
+        "name": "addSide",
+        "file": "packages/storage/src/scene-merge.ts",
+        "line": 36,
+        "lines": 23,
+        "complexity": 31
+      },
+      {
+        "name": "performWorkspaceSync",
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "line": 170,
+        "lines": 108,
+        "complexity": 30
+      },
+      {
+        "name": "<runTransaction callback>",
+        "file": "functions/src/slide-notes.ts",
+        "line": 50,
+        "lines": 59,
+        "complexity": 30
+      },
+      {
+        "name": "sync",
+        "file": "apps/whiteboard/src/features/slides/slide-notes.tsx",
+        "line": 69,
+        "lines": 57,
+        "complexity": 28
+      },
+      {
+        "name": "enumerate",
+        "file": "apps/whiteboard/src/features/workspace/export-boards.ts",
+        "line": 39,
+        "lines": 78,
+        "complexity": 27
+      }
+    ],
+    "topFiles": [
+      {
+        "file": "packages/storage/src/board-history.ts",
+        "complexity": 428
+      },
+      {
+        "file": "functions/src/project-access.ts",
+        "complexity": 295
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+        "complexity": 281
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "complexity": 276
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/cloud-scene-store.ts",
+        "complexity": 260
+      },
+      {
+        "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+        "complexity": 239
+      },
+      {
+        "file": "packages/storage/src/index.ts",
+        "complexity": 203
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/live-room.ts",
+        "complexity": 181
+      },
+      {
+        "file": "apps/whiteboard/src/components/share-modal.tsx",
+        "complexity": 174
+      },
+      {
+        "file": "apps/whiteboard/src/routes/presentation.tsx",
+        "complexity": 166
+      },
+      {
+        "file": "functions/src/v2/purge-deleted.ts",
+        "complexity": 163
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/workspace-home.tsx",
+        "complexity": 153
+      },
+      {
+        "file": "apps/whiteboard/src/features/editor/persistence/v2/scene-adapter.ts",
+        "complexity": 142
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/export-boards.ts",
+        "complexity": 135
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/merge.ts",
+        "complexity": 132
+      }
+    ]
+  },
+  "core": {
+    "files": 90,
+    "lines": 14992,
+    "codeLines": 11832,
+    "functions": 1282,
+    "cyclomaticTotal": 4119,
+    "cyclomaticMedian": 2,
+    "cyclomaticP95": 11,
+    "cyclomaticMax": 69,
+    "functionsOver10": 65,
+    "functionsOver20": 20,
+    "functionsOver50": 1,
+    "topFunctions": [
+      {
+        "name": "resolveV2BoardAccess",
+        "file": "apps/whiteboard/src/features/editor/persistence/v2/board-access.ts",
+        "line": 135,
+        "lines": 193,
+        "complexity": 69
+      },
+      {
+        "name": "useBoardPersistence",
+        "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+        "line": 236,
+        "lines": 601,
+        "complexity": 39
+      },
+      {
+        "name": "migrateBoard",
+        "file": "functions/src/v2/migrate.ts",
+        "line": 172,
+        "lines": 143,
+        "complexity": 36
+      },
+      {
+        "name": "BoardCanvas",
+        "file": "apps/whiteboard/src/features/editor/components/board-canvas.tsx",
+        "line": 52,
+        "lines": 179,
+        "complexity": 32
+      },
+      {
+        "name": "cleanupBoard",
+        "file": "functions/src/v2/cleanup-board.ts",
+        "line": 60,
+        "lines": 119,
+        "complexity": 32
+      },
+      {
+        "name": "performWorkspaceSync",
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "line": 170,
+        "lines": 108,
+        "complexity": 30
+      },
+      {
+        "name": "saveOnce",
+        "file": "apps/whiteboard/src/features/board-core/cloud-scene-store.ts",
+        "line": 567,
+        "lines": 61,
+        "complexity": 26
+      },
+      {
+        "name": "load",
+        "file": "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+        "line": 319,
+        "lines": 86,
+        "complexity": 25
+      },
+      {
+        "name": "listLegacyVersionCandidates",
+        "file": "functions/src/v2/legacy-reader.ts",
+        "line": 109,
+        "lines": 72,
+        "complexity": 25
+      },
+      {
+        "name": "evaluateBoardDeletion",
+        "file": "functions/src/v2/purge-deleted.ts",
+        "line": 122,
+        "lines": 32,
+        "complexity": 25
+      },
+      {
+        "name": "SyncStatusDropdown",
+        "file": "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+        "line": 148,
+        "lines": 221,
+        "complexity": 24
+      },
+      {
+        "name": "authorizeScene",
+        "file": "functions/src/scene-access.ts",
+        "line": 16,
+        "lines": 32,
+        "complexity": 24
+      },
+      {
+        "name": "plainEqual",
+        "file": "apps/whiteboard/src/features/board-core/merge.ts",
+        "line": 106,
+        "lines": 25,
+        "complexity": 23
+      },
+      {
+        "name": "<anonymous>",
+        "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+        "line": 283,
+        "lines": 50,
+        "complexity": 23
+      },
+      {
+        "name": "readSharePolicy",
+        "file": "apps/whiteboard/src/features/sharing/sharing-service.ts",
+        "line": 92,
+        "lines": 38,
+        "complexity": 23
+      },
+      {
+        "name": "runSceneCleanup",
+        "file": "functions/src/v2/cleanup-scheduled.ts",
+        "line": 43,
+        "lines": 64,
+        "complexity": 23
+      },
+      {
+        "name": "assembleScene",
+        "file": "functions/src/v2/legacy-scene-read.ts",
+        "line": 51,
+        "lines": 40,
+        "complexity": 23
+      },
+      {
+        "name": "computeStorageAccess",
+        "file": "functions/src/v2/storage-access.ts",
+        "line": 50,
+        "lines": 39,
+        "complexity": 23
+      },
+      {
+        "name": "validateSceneObject",
+        "file": "apps/whiteboard/src/features/board-core/format.ts",
+        "line": 265,
+        "lines": 24,
+        "complexity": 21
+      },
+      {
+        "name": "refreshStatus",
+        "file": "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+        "line": 847,
+        "lines": 37,
+        "complexity": 21
+      }
+    ],
+    "topFiles": [
+      {
+        "file": "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+        "complexity": 281
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "complexity": 276
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/cloud-scene-store.ts",
+        "complexity": 260
+      },
+      {
+        "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+        "complexity": 239
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/live-room.ts",
+        "complexity": 181
+      },
+      {
+        "file": "functions/src/v2/purge-deleted.ts",
+        "complexity": 163
+      },
+      {
+        "file": "apps/whiteboard/src/features/editor/persistence/v2/scene-adapter.ts",
+        "complexity": 142
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/merge.ts",
+        "complexity": 132
+      },
+      {
+        "file": "apps/whiteboard/src/features/sharing/sharing-service.ts",
+        "complexity": 131
+      },
+      {
+        "file": "apps/whiteboard/src/features/editor/persistence/v2/board-access.ts",
+        "complexity": 129
+      },
+      {
+        "file": "apps/whiteboard/src/features/board-core/local-scene-store.ts",
+        "complexity": 126
+      },
+      {
+        "file": "apps/whiteboard/src/features/history/history-dialog.tsx",
+        "complexity": 102
+      },
+      {
+        "file": "functions/src/v2/format.ts",
+        "complexity": 93
+      },
+      {
+        "file": "functions/src/v2/migrate.ts",
+        "complexity": 93
+      },
+      {
+        "file": "functions/src/v2/legacy-reader.ts",
+        "complexity": 74
+      }
+    ]
+  },
+  "coreFileList": [
+    "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+    "apps/whiteboard/src/features/board-core/board-session.ts",
+    "apps/whiteboard/src/features/board-core/cloud-backend.ts",
+    "apps/whiteboard/src/features/board-core/cloud-scene-store.ts",
+    "apps/whiteboard/src/features/board-core/dirty.ts",
+    "apps/whiteboard/src/features/board-core/firebase-cloud-backend.ts",
+    "apps/whiteboard/src/features/board-core/firebase-room-transport.ts",
+    "apps/whiteboard/src/features/board-core/format.ts",
+    "apps/whiteboard/src/features/board-core/history-client.ts",
+    "apps/whiteboard/src/features/board-core/live-room.ts",
+    "apps/whiteboard/src/features/board-core/local-scene-store.ts",
+    "apps/whiteboard/src/features/board-core/merge.ts",
+    "apps/whiteboard/src/features/board-core/room-transport.ts",
+    "apps/whiteboard/src/features/board-core/runtime.ts",
+    "apps/whiteboard/src/features/board-core/scene-decode.ts",
+    "apps/whiteboard/src/features/board-core/scene-decode.worker.ts",
+    "apps/whiteboard/src/features/board-core/scene-reader-core.ts",
+    "apps/whiteboard/src/features/board-core/services.ts",
+    "apps/whiteboard/src/features/board-core/use-board-session.ts",
+    "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+    "apps/whiteboard/src/features/board-core/view-index.ts",
+    "apps/whiteboard/src/features/collaboration/anonymous-user.ts",
+    "apps/whiteboard/src/features/collaboration/collaborator-bar.tsx",
+    "apps/whiteboard/src/features/collaboration/index.ts",
+    "apps/whiteboard/src/features/collaboration/types.ts",
+    "apps/whiteboard/src/features/editor/canvas-viewport.ts",
+    "apps/whiteboard/src/features/editor/capture-update.ts",
+    "apps/whiteboard/src/features/editor/components/board-canvas.tsx",
+    "apps/whiteboard/src/features/editor/components/board-dialogs.tsx",
+    "apps/whiteboard/src/features/editor/components/board-header.tsx",
+    "apps/whiteboard/src/features/editor/components/board-main-menu.tsx",
+    "apps/whiteboard/src/features/editor/components/board-status-screens.tsx",
+    "apps/whiteboard/src/features/editor/components/editor-banners.tsx",
+    "apps/whiteboard/src/features/editor/components/live-editor-cap.ts",
+    "apps/whiteboard/src/features/editor/editor-refs.ts",
+    "apps/whiteboard/src/features/editor/editor-status.ts",
+    "apps/whiteboard/src/features/editor/editor-types.ts",
+    "apps/whiteboard/src/features/editor/filename.ts",
+    "apps/whiteboard/src/features/editor/initial-elements.ts",
+    "apps/whiteboard/src/features/editor/library.ts",
+    "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/board-access.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/first-open.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/history-source.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/legacy-draft.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/open-marks.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/policy-role.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/room-prefetch.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/scene-adapter.ts",
+    "apps/whiteboard/src/features/editor/persistence/v2/status-map.ts",
+    "apps/whiteboard/src/features/editor/use-canvas-interaction.ts",
+    "apps/whiteboard/src/features/editor/use-editor-environment.ts",
+    "apps/whiteboard/src/features/editor/use-leave-guard.ts",
+    "apps/whiteboard/src/features/editor/use-make-copy.ts",
+    "apps/whiteboard/src/features/editor/use-name-editing.ts",
+    "apps/whiteboard/src/features/editor/use-scene-import.ts",
+    "apps/whiteboard/src/features/history/history-dialog.tsx",
+    "apps/whiteboard/src/features/history/history-model.ts",
+    "apps/whiteboard/src/features/history/restoration-progress.tsx",
+    "apps/whiteboard/src/features/scene/scene-session.ts",
+    "apps/whiteboard/src/features/scenes/scene-reader-v2.ts",
+    "apps/whiteboard/src/features/scenes/scene-reader.ts",
+    "apps/whiteboard/src/features/sharing/sharing-service.ts",
+    "apps/whiteboard/src/features/workspace/workspace-api.ts",
+    "apps/whiteboard/src/routes/board-editor.tsx",
+    "functions/src/scene-access.ts",
+    "functions/src/v2/checkpoint-trigger.ts",
+    "functions/src/v2/cleanup-board.ts",
+    "functions/src/v2/cleanup-scheduled.ts",
+    "functions/src/v2/create-board.ts",
+    "functions/src/v2/format.ts",
+    "functions/src/v2/index.ts",
+    "functions/src/v2/legacy-notes.ts",
+    "functions/src/v2/legacy-reader.ts",
+    "functions/src/v2/legacy-scene-read.ts",
+    "functions/src/v2/migrate-all-admin.ts",
+    "functions/src/v2/migrate-files.ts",
+    "functions/src/v2/migrate.ts",
+    "functions/src/v2/notes.ts",
+    "functions/src/v2/params.ts",
+    "functions/src/v2/project-claims.ts",
+    "functions/src/v2/purge-deleted.ts",
+    "functions/src/v2/purge-scheduled.ts",
+    "functions/src/v2/rename.ts",
+    "functions/src/v2/revoke-download-tokens.ts",
+    "functions/src/v2/room-cleanup.ts",
+    "functions/src/v2/storage-access-trigger.ts",
+    "functions/src/v2/storage-access.ts",
+    "functions/src/v2/storage-io.ts",
+    "functions/src/v2/versions.ts"
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "kind": "proof-evidence",
+  "date": "2026-11-28",
+  "note": "Documentary stability evidence. Every entry names its source (a file in this repository or a commit). Commit counts are lower bounds on bug counts: one commit can carry several fixes.",
+  "oldCore": {
+    "ref": "aa5fa0b",
+    "bugsFixedBeforeTheRework": {
+      "source": "docs/rework/bug-ledger.md, section 'Counts' (fixes found in main at fcddd8b: git history, code comments, bug-named tests)",
+      "rows": 94,
+      "byArea": {
+        "scenes": 25,
+        "history": 7,
+        "collab": 31,
+        "editor": 5,
+        "workspace": 7,
+        "sharing": 6,
+        "images": 6,
+        "slides": 2,
+        "shell": 4,
+        "mcp": 1
+      },
+      "verdicts": { "preserve": 81, "obsolete": 9, "recheck": 4 },
+      "note": "Rows B23, B24, B31, B32 and B63 each group several fixes of the chunk/generation/epoch/maintenance machinery, so the real number of fixes is higher than 94."
+    },
+    "knownOpenDefectAtBaseline": {
+      "source": "docs/rework/baseline-metrics.md, section 3.C",
+      "description": "s7 collaboration: the anonymous guest tab dropped 1-2 elements it had already displayed ('seen then lost') in 4 of 5 runs while the harness was built; the owner's saved scene was complete."
+    },
+    "testSuites": {
+      "source": "docs/rework/ci-and-test-baseline.md, Phase 0d baseline (code identical to the v1 core, measured 2026-11-22 on this Windows machine)",
+      "suitesRun": 79,
+      "pass": 69,
+      "failEveryTime": 7,
+      "flaky": 3,
+      "failing": [
+        "collab-load-simulation",
+        "slides-production",
+        "fonts",
+        "projects-e2e",
+        "undo-session-lifecycle",
+        "network-lifecycle",
+        "board-history-legacy-ui"
+      ],
+      "flakySuites": ["board-history-timeline-ui", "chunked-scenes", "collab-chaos-live"]
+    }
+  },
+  "newCore": {
+    "ref": "e42fbc2",
+    "testSuites": {
+      "source": "orchestrator's integration run of 2026-11-28 on e42fbc2 (all tracks merged; dev deployed)",
+      "realDevFirebase": { "e2e": "24/24", "security": "777/777", "server": "142/142" },
+      "emulators": {
+        "v2-client": "77 pass",
+        "v2-wire": "27 pass",
+        "client-emulators": "8/8",
+        "emulator-e2e": "23/23",
+        "backend": "92 + all phases",
+        "unit": "9/9"
+      },
+      "earlierFullRun": {
+        "source": "docs/rework/final-report.md 'Test status' and docs/rework/ci-and-test-baseline.md section 0 (after 4e903c4)",
+        "regressionRunner": "27/27",
+        "projectsE2e": "37/37",
+        "securityFixes": "13 + 12",
+        "securityProbes": "all verdicts matched"
+      }
+    },
+    "bugsFoundAndFixedDuringTheRework": {
+      "source": "git log aa5fa0b..e42fbc2 (fix commits); commit bodies give cause and evidence",
+      "byPhase": [
+        {
+          "phase": "emulator development and unit/E2E tests (2026-11-22)",
+          "commits": [
+            {
+              "sha": "a68dfa1",
+              "what": "editor element objects aliased in session state: last frame of a slow drag never saved"
+            },
+            {
+              "sha": "fe2e2b0",
+              "what": "CAS race reported as permission-denied left a collaborator 'blocked' until reload"
+            },
+            { "sha": "d70c5b5", "what": "own commit replayed as a remote head could swallow the next edit" },
+            {
+              "sha": "ca0c937",
+              "what": "hidden tabs never ended the remote-apply pause and dropped later edits while showing 'synced'"
+            },
+            { "sha": "cbee537", "what": "security #11/#13: token URLs outlived revocation; forged session join time" }
+          ]
+        },
+        {
+          "phase": "parity work and manual feature walk (2026-11-27)",
+          "commits": [
+            {
+              "sha": "4e903c4",
+              "what": "local-only boards needed Firebase; access changes needed a reload; owner fallback; export of missing images"
+            },
+            { "sha": "1c857c7", "what": "leaving during a local-only save could drop an edit" },
+            { "sha": "8193e95", "what": "bugs found by the manual feature walk" },
+            { "sha": "3292b12", "what": "an old board whose migration failed could open empty" },
+            { "sha": "6728acd", "what": "migrate-all did not find the default bucket" }
+          ]
+        },
+        {
+          "phase": "real dev Firebase testing (2026-11-27)",
+          "commits": [
+            {
+              "sha": "e625b70",
+              "what": "Storage rules read 5 Firestore documents (limit 2): every board opened view-only on real Firebase; project-id squatting (critical); real-Firebase races. Emulators hid all of these."
+            },
+            { "sha": "88542f6", "what": "owner name from a foreign policy; Storage rules read token fields unsafely" },
+            {
+              "sha": "8ae040e",
+              "what": "10-editor stress: duplicate fractional keys re-indexed and broadcast, which could resurrect deleted elements; per-frame merge cost"
+            },
+            {
+              "sha": "31bcc32",
+              "what": "stress: a failed head download left the session 'synced' and seeded the room; unbounded save cadence; two-write CAS"
+            },
+            { "sha": "3628202", "what": "peer-persist fallback raced the author's paced saves" },
+            { "sha": "41898ee", "what": "a missing superseded object was not retried with a fresh head read" }
+          ]
+        },
+        {
+          "phase": "integration of the backlog tracks (2026-11-28)",
+          "commits": [
+            {
+              "sha": "bcc55d6",
+              "what": "a lost CAS race became a permanent 'blocked' under contention on real dev (the race re-check read a lagging cached head)"
+            },
+            {
+              "sha": "c25f1d6",
+              "what": "a stricter projectShares rule froze every non-owner listener on real Firebase without an error; reverted"
+            },
+            {
+              "sha": "877d46e",
+              "what": "project-claim registry (first owner wins); F5 existence leak; image types allowlisted"
+            },
+            { "sha": "56bf37d", "what": "board policy create rejected metadata without timestamps" }
+          ]
+        }
+      ],
+      "note": "These are bugs of the new core (and of the security surface around it) found before release. The old core's 94 ledger rows are bugs found after release, over its lifetime; the two numbers measure different things and are not a like-for-like rate."
+    },
+    "knownLimits": {
+      "source": "docs/rework/backlog-2026-11-28.md items 10-13; commit bodies of 27daa9d and d288437; the orchestrator's Phase 2 note",
+      "items": [
+        "cold open of a board on real dev 3.2-4.3 s under load against a 2.5 s target (27daa9d)",
+        "about 21 saves per minute per board with 10 editors under heavy contention, bounded by one scene upload per commit; conflicts at 10 editors 106 -> 50 (d288437)",
+        "opening a 50k-element board still has a longest main-thread task of about 3.0 s (was 6.5 s); a stroke on 50k elements 2.0 s (d288437)",
+        "orphaned scene objects: 0 in four concurrency runs after d288437 (was 1-2 per busy session); the daily sweep stays as a backstop"
+      ]
+    }
+  }
+}

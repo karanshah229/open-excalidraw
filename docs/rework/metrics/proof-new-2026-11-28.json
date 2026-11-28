@@ -1,0 +1,3222 @@
+{
+  "label": "proof-new",
+  "date": "2026-11-28",
+  "source": "git snapshot e42fbc2",
+  "harnessVersion": 1,
+  "options": {
+    "label": "proof-new",
+    "only": null,
+    "scenarios": null,
+    "repeats": 3,
+    "largeRepeats": 3,
+    "largeSizes": [2000, 5000],
+    "ref": "e42fbc2",
+    "warmup": true,
+    "merge": null,
+    "target": "emulators"
+  },
+  "git": {
+    "sha": "e42fbc2",
+    "branch": "rework/simple-core",
+    "dirtyFiles": 15,
+    "measuredSha": "e42fbc2"
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.38",
+    "firebaseTools": "15.37.0",
+    "java": "25 (C:\\Program Files\\Android\\Android Studio\\jbr\\bin\\java.exe)"
+  },
+  "static": {
+    "loc": {
+      "total": {
+        "files": 158,
+        "lines": 33639,
+        "code": 29211
+      },
+      "byArea": {
+        "app/features/board-core": {
+          "files": 20,
+          "lines": 5512,
+          "code": 4210
+        },
+        "app/(root)": {
+          "files": 4,
+          "lines": 5327,
+          "code": 5053
+        },
+        "functions": {
+          "files": 31,
+          "lines": 4739,
+          "code": 3782
+        },
+        "app/features/editor": {
+          "files": 31,
+          "lines": 3407,
+          "code": 2768
+        },
+        "app/features/workspace": {
+          "files": 10,
+          "lines": 2962,
+          "code": 2755
+        },
+        "app/features/slides": {
+          "files": 9,
+          "lines": 1874,
+          "code": 1778
+        },
+        "app/components": {
+          "files": 12,
+          "lines": 1746,
+          "code": 1601
+        },
+        "packages/storage": {
+          "files": 3,
+          "lines": 1688,
+          "code": 1550
+        },
+        "app/features/mcp-bridge": {
+          "files": 7,
+          "lines": 1567,
+          "code": 1423
+        },
+        "packages/mcp": {
+          "files": 2,
+          "lines": 916,
+          "code": 800
+        },
+        "app/features/settings": {
+          "files": 2,
+          "lines": 780,
+          "code": 704
+        },
+        "app/routes": {
+          "files": 2,
+          "lines": 647,
+          "code": 620
+        },
+        "app/lib": {
+          "files": 7,
+          "lines": 515,
+          "code": 423
+        },
+        "app/features/sharing": {
+          "files": 2,
+          "lines": 482,
+          "code": 419
+        },
+        "app/features/fonts": {
+          "files": 3,
+          "lines": 446,
+          "code": 428
+        },
+        "app/features/history": {
+          "files": 4,
+          "lines": 365,
+          "code": 353
+        },
+        "app/features/collaboration": {
+          "files": 4,
+          "lines": 231,
+          "code": 189
+        },
+        "app/features/scenes": {
+          "files": 2,
+          "lines": 211,
+          "code": 150
+        },
+        "app/features/sidebar": {
+          "files": 2,
+          "lines": 124,
+          "code": 117
+        },
+        "app/features/scene": {
+          "files": 1,
+          "lines": 100,
+          "code": 88
+        }
+      },
+      "byExtension": {
+        "tsx": {
+          "files": 44,
+          "lines": 7515
+        },
+        "css": {
+          "files": 3,
+          "lines": 5184
+        },
+        "ts": {
+          "files": 111,
+          "lines": 20940
+        }
+      },
+      "largestFiles": [
+        {
+          "file": "apps/whiteboard/src/styles.css",
+          "lines": 5126
+        },
+        {
+          "file": "apps/whiteboard/src/features/board-core/v2-board-session.ts",
+          "lines": 903
+        },
+        {
+          "file": "apps/whiteboard/src/features/board-core/cloud-scene-store.ts",
+          "lines": 895
+        },
+        {
+          "file": "functions/src/project-access.ts",
+          "lines": 879
+        },
+        {
+          "file": "packages/storage/src/board-history.ts",
+          "lines": 875
+        },
+        {
+          "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+          "lines": 836
+        },
+        {
+          "file": "apps/whiteboard/src/components/share-modal.tsx",
+          "lines": 808
+        },
+        {
+          "file": "packages/mcp/src/index.ts",
+          "lines": 785
+        },
+        {
+          "file": "packages/storage/src/index.ts",
+          "lines": 748
+        },
+        {
+          "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+          "lines": 649
+        },
+        {
+          "file": "apps/whiteboard/src/features/board-core/live-room.ts",
+          "lines": 560
+        },
+        {
+          "file": "functions/src/v2/purge-deleted.ts",
+          "lines": 549
+        },
+        {
+          "file": "apps/whiteboard/src/features/board-core/local-scene-store.ts",
+          "lines": 515
+        },
+        {
+          "file": "apps/whiteboard/src/features/slides/slides-panel.tsx",
+          "lines": 492
+        },
+        {
+          "file": "apps/whiteboard/src/routes/presentation.tsx",
+          "lines": 491
+        }
+      ],
+      "filesCounted": 158
+    },
+    "complexity": {
+      "functions": 2478,
+      "total": 7806,
+      "median": 1,
+      "p95": 11,
+      "max": 69,
+      "over10": 124,
+      "over20": 42,
+      "top15": [
+        {
+          "name": "resolveV2BoardAccess",
+          "file": "apps/whiteboard/src/features/editor/persistence/v2/board-access.ts",
+          "line": 135,
+          "lines": 193,
+          "complexity": 69
+        },
+        {
+          "name": "ShareModal",
+          "file": "apps/whiteboard/src/components/share-modal.tsx",
+          "line": 31,
+          "lines": 778,
+          "complexity": 64
+        },
+        {
+          "name": "listSharedProjects (onCall)",
+          "file": "functions/src/project-access.ts",
+          "line": 510,
+          "lines": 208,
+          "complexity": 56
+        },
+        {
+          "name": "handle",
+          "file": "apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts",
+          "line": 113,
+          "lines": 143,
+          "complexity": 54
+        },
+        {
+          "name": "save",
+          "file": "packages/storage/src/board-history.ts",
+          "line": 345,
+          "lines": 101,
+          "complexity": 49
+        },
+        {
+          "name": "PresentationView",
+          "file": "apps/whiteboard/src/routes/presentation.tsx",
+          "line": 40,
+          "lines": 452,
+          "complexity": 43
+        },
+        {
+          "name": "WorkspaceHome",
+          "file": "apps/whiteboard/src/features/workspace/workspace-home.tsx",
+          "line": 23,
+          "lines": 405,
+          "complexity": 42
+        },
+        {
+          "name": "useBoardPersistence",
+          "file": "apps/whiteboard/src/features/editor/persistence/use-board-persistence.ts",
+          "line": 236,
+          "lines": 601,
+          "complexity": 39
+        },
+        {
+          "name": "SettingsPage",
+          "file": "apps/whiteboard/src/features/settings/settings-page.tsx",
+          "line": 28,
+          "lines": 360,
+          "complexity": 36
+        },
+        {
+          "name": "migrateBoard",
+          "file": "functions/src/v2/migrate.ts",
+          "line": 172,
+          "lines": 143,
+          "complexity": 36
+        },
+        {
+          "name": "<incrementalModify callback>",
+          "file": "packages/storage/src/index.ts",
+          "line": 588,
+          "lines": 25,
+          "complexity": 35
+        },
+        {
+          "name": "compareAndMerge",
+          "file": "packages/storage/src/scene-merge.ts",
+          "line": 8,
+          "lines": 28,
+          "complexity": 35
+        },
+        {
+          "name": "exportBoards",
+          "file": "apps/whiteboard/src/features/workspace/export-boards.ts",
+          "line": 178,
+          "lines": 162,
+          "complexity": 33
+        },
+        {
+          "name": "BoardCanvas",
+          "file": "apps/whiteboard/src/features/editor/components/board-canvas.tsx",
+          "line": 52,
+          "lines": 179,
+          "complexity": 32
+        },
+        {
+          "name": "cleanupBoard",
+          "file": "functions/src/v2/cleanup-board.ts",
+          "line": 60,
+          "lines": 119,
+          "complexity": 32
+        }
+      ]
+    },
+    "any": {
+      "total": 177,
+      "byArea": {
+        "app/features/editor": 78,
+        "packages/storage": 43,
+        "app/features/mcp-bridge": 24,
+        "app/features/sharing": 9,
+        "app/features/workspace": 9,
+        "functions": 8,
+        "app/features/history": 2,
+        "app/features/collaboration": 1,
+        "app/features/settings": 1,
+        "app/features/slides": 1,
+        "app/lib": 1
+      }
+    },
+    "functions": {
+      "exported": 19,
+      "byTrigger": {
+        "event:google.cloud.firestore.document.v1.written": 9,
+        "event:google.cloud.firestore.document.v1.created": 1,
+        "scheduled": 2,
+        "callable": 7
+      },
+      "names": [
+        "checkpointSceneHead (event:google.cloud.firestore.document.v1.written)",
+        "claimProjectOnCreate (event:google.cloud.firestore.document.v1.created)",
+        "cleanupV2Scenes (scheduled)",
+        "createProjectBoard (callable)",
+        "listSharedProjects (callable)",
+        "manageBoardAccess (callable)",
+        "manageProject (callable)",
+        "migrateBoardToV2 (callable)",
+        "mirrorBoardAccessToRtdb (event:google.cloud.firestore.document.v1.written)",
+        "mirrorProjectAccess (event:google.cloud.firestore.document.v1.written)",
+        "publishProjectBoard (event:google.cloud.firestore.document.v1.written)",
+        "purgeDeletedV2Boards (scheduled)",
+        "refreshProjectStorageAccessOnProjectWrite (event:google.cloud.firestore.document.v1.written)",
+        "renameBoardV2 (callable)",
+        "revokeBoardTokensOnAccessChange (event:google.cloud.firestore.document.v1.written)",
+        "revokeProjectTokensOnAccessChange (event:google.cloud.firestore.document.v1.written)",
+        "slideNotes (callable)",
+        "syncBoardShareView (event:google.cloud.firestore.document.v1.written)",
+        "syncProjectShareView (event:google.cloud.firestore.document.v1.written)"
+      ]
+    },
+    "rules": {
+      "firestore.rules": {
+        "bytes": 13184,
+        "lines": 202
+      },
+      "database.rules.json": {
+        "bytes": 22536,
+        "lines": 106
+      },
+      "storage.rules": {
+        "bytes": 4717,
+        "lines": 72
+      }
+    },
+    "bundle": {
+      "buildMs": 2148,
+      "totals": {
+        "js": {
+          "files": 173,
+          "bytes": 9450094,
+          "gzip": 3068962
+        },
+        "css": {
+          "files": 2,
+          "bytes": 233959,
+          "gzip": 37777
+        },
+        "initialLoad": {
+          "files": 8,
+          "bytes": 3015597,
+          "gzip": 897596
+        },
+        "otherAssets": {
+          "files": 4,
+          "bytes": 81144
+        }
+      },
+      "bundledPackages": 160,
+      "chunks": [
+        {
+          "name": "chunk-EIO257PC.js",
+          "type": "js",
+          "bytes": 1821039,
+          "gzip": 735628
+        },
+        {
+          "name": "workspace-api.js",
+          "type": "js",
+          "bytes": 1190193,
+          "gzip": 353444
+        },
+        {
+          "name": "index.js",
+          "type": "js",
+          "bytes": 1048565,
+          "gzip": 324490
+        },
+        {
+          "name": "chunk-K2UTITRG.js",
+          "type": "js",
+          "bytes": 541031,
+          "gzip": 179947
+        },
+        {
+          "name": "chunk-FOHPRMQF.js",
+          "type": "js",
+          "bytes": 662109,
+          "gzip": 142203
+        },
+        {
+          "name": "cytoscape.esm.js",
+          "type": "js",
+          "bytes": 434855,
+          "gzip": 136818
+        },
+        {
+          "name": "katex.js",
+          "type": "js",
+          "bytes": 258685,
+          "gzip": 76719
+        },
+        {
+          "name": "dist.js",
+          "type": "js",
+          "bytes": 146967,
+          "gzip": 48887
+        },
+        {
+          "name": "board-editor.js",
+          "type": "js",
+          "bytes": 161140,
+          "gzip": 48845
+        },
+        {
+          "name": "architectureDiagram-5GKGNRK7.js",
+          "type": "js",
+          "bytes": 148901,
+          "gzip": 40900
+        },
+        {
+          "name": "swimlanes-42K2YHIH.js",
+          "type": "js",
+          "bytes": 111111,
+          "gzip": 37559
+        },
+        {
+          "name": "index.css",
+          "type": "css",
+          "bytes": 228301,
+          "gzip": 36231
+        },
+        {
+          "name": "chunk-DU6HZSFF.js",
+          "type": "js",
+          "bytes": 235620,
+          "gzip": 35541
+        },
+        {
+          "name": "sequenceDiagram-WJ2MYXX4.js",
+          "type": "js",
+          "bytes": 115736,
+          "gzip": 30366
+        },
+        {
+          "name": "chunk-4HAMMTFA.js",
+          "type": "js",
+          "bytes": 104855,
+          "gzip": 25558
+        },
+        {
+          "name": "ganttDiagram-EL5Y4UJY.js",
+          "type": "js",
+          "bytes": 69352,
+          "gzip": 22555
+        },
+        {
+          "name": "cose-bilkent-JH36ORCC.js",
+          "type": "js",
+          "bytes": 81251,
+          "gzip": 21383
+        },
+        {
+          "name": "chunk-SHT3W25Y.js",
+          "type": "js",
+          "bytes": 61192,
+          "gzip": 19461
+        },
+        {
+          "name": "c4Diagram-7LVT6UL2.js",
+          "type": "js",
+          "bytes": 64740,
+          "gzip": 18383
+        },
+        {
+          "name": "chunk-GMAD6QVW.js",
+          "type": "js",
+          "bytes": 51843,
+          "gzip": 16597
+        },
+        {
+          "name": "image-blob-reduce.esm.js",
+          "type": "js",
+          "bytes": 45420,
+          "gzip": 16221
+        },
+        {
+          "name": "src.js",
+          "type": "js",
+          "bytes": 45680,
+          "gzip": 15908
+        },
+        {
+          "name": "chunk-TICWLB2K.js",
+          "type": "js",
+          "bytes": 48772,
+          "gzip": 15479
+        },
+        {
+          "name": "vennDiagram-4TSXK5OY.js",
+          "type": "js",
+          "bytes": 41150,
+          "gzip": 14994
+        },
+        {
+          "name": "blockDiagram-I7D4REHJ.js",
+          "type": "js",
+          "bytes": 41446,
+          "gzip": 13330
+        },
+        {
+          "name": "dagre.js",
+          "type": "js",
+          "bytes": 36852,
+          "gzip": 13114
+        },
+        {
+          "name": "pica.js",
+          "type": "js",
+          "bytes": 31798,
+          "gzip": 12404
+        },
+        {
+          "name": "chunk-IMKFNOWR.js",
+          "type": "js",
+          "bytes": 37632,
+          "gzip": 12213
+        },
+        {
+          "name": "xychartDiagram-S5SC5T6Z.js",
+          "type": "js",
+          "bytes": 44139,
+          "gzip": 12163
+        },
+        {
+          "name": "presentation.js",
+          "type": "js",
+          "bytes": 36507,
+          "gzip": 11459
+        }
+      ],
+      "otherChunks": {
+        "files": 145,
+        "bytes": 1737171,
+        "gzip": 617939
+      }
+    },
+    "deps": {
+      "declared": {
+        "agentic-whiteboard-workspace": {
+          "dependencies": 0,
+          "devDependencies": 8
+        },
+        "@agentic-whiteboard/whiteboard": {
+          "dependencies": 17,
+          "devDependencies": 5
+        },
+        "@agentic-whiteboard/functions": {
+          "dependencies": 2,
+          "devDependencies": 1
+        },
+        "@agentic-whiteboard/storage": {
+          "dependencies": 1,
+          "devDependencies": 1
+        },
+        "@agentic-whiteboard/mcp": {
+          "dependencies": 3,
+          "devDependencies": 4
+        }
+      },
+      "totals": {
+        "dependencies": 23,
+        "devDependencies": 19
+      },
+      "lockfilePackages": 1173
+    }
+  },
+  "runtime": {
+    "durationMs": 382946,
+    "repeats": 3,
+    "target": "emulators",
+    "results": {
+      "s1_create": {
+        "runs": [
+          {
+            "createToCanvasMs": 727,
+            "firstEditToSyncedMs": 505,
+            "createToSyncedMs": 1420,
+            "createToSettledMs": 1420,
+            "network": {
+              "backend": {
+                "requests": 38,
+                "bytesUp": 16924,
+                "bytesDown": 52927,
+                "callables": 4
+              },
+              "callables": {
+                "listSharedProjects": 2,
+                "migrateBoardToV2": 2
+              },
+              "byCategory": {
+                "callable": {
+                  "requests": 4,
+                  "bytesUp": 861,
+                  "bytesDown": 4276
+                },
+                "firestore.listen": {
+                  "requests": 24,
+                  "bytesUp": 11001,
+                  "bytesDown": 40722
+                },
+                "app": {
+                  "requests": 20,
+                  "bytesDown": 1442671
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 7,
+                  "framesReceived": 9,
+                  "wsBytesSent": 1331,
+                  "wsBytesReceived": 1253
+                },
+                "firestore.rest": {
+                  "requests": 8,
+                  "bytesUp": 2853,
+                  "bytesDown": 5338
+                },
+                "other": {
+                  "requests": 3,
+                  "bytesDown": 445603,
+                  "wsOpened": 1
+                },
+                "storage": {
+                  "requests": 2,
+                  "bytesUp": 878,
+                  "bytesDown": 1338
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 1,
+              "actualElements": 1,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 1
+          },
+          {
+            "createToCanvasMs": 912,
+            "firstEditToSyncedMs": 517,
+            "createToSyncedMs": 1566,
+            "createToSettledMs": 1566,
+            "network": {
+              "backend": {
+                "requests": 42,
+                "bytesUp": 17670,
+                "bytesDown": 59606,
+                "callables": 4
+              },
+              "callables": {
+                "listSharedProjects": 2,
+                "migrateBoardToV2": 2
+              },
+              "byCategory": {
+                "callable": {
+                  "requests": 4,
+                  "bytesUp": 861,
+                  "bytesDown": 5132
+                },
+                "firestore.listen": {
+                  "requests": 26,
+                  "bytesUp": 11753,
+                  "bytesDown": 45514
+                },
+                "app": {
+                  "requests": 20,
+                  "bytesDown": 1442671
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 7,
+                  "framesReceived": 9,
+                  "wsBytesSent": 1331,
+                  "wsBytesReceived": 1253
+                },
+                "firestore.rest": {
+                  "requests": 8,
+                  "bytesUp": 2853,
+                  "bytesDown": 5338
+                },
+                "storage": {
+                  "requests": 4,
+                  "bytesUp": 872,
+                  "bytesDown": 2369
+                },
+                "other": {
+                  "requests": 3,
+                  "bytesDown": 445603,
+                  "wsOpened": 1
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 1,
+              "actualElements": 1,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 1
+          },
+          {
+            "createToCanvasMs": 849,
+            "firstEditToSyncedMs": 499,
+            "createToSyncedMs": 1560,
+            "createToSettledMs": 1560,
+            "network": {
+              "backend": {
+                "requests": 45,
+                "bytesUp": 18430,
+                "bytesDown": 64984,
+                "callables": 4
+              },
+              "callables": {
+                "listSharedProjects": 2,
+                "migrateBoardToV2": 2
+              },
+              "byCategory": {
+                "callable": {
+                  "requests": 4,
+                  "bytesUp": 861,
+                  "bytesDown": 5988
+                },
+                "firestore.listen": {
+                  "requests": 29,
+                  "bytesUp": 12512,
+                  "bytesDown": 50036
+                },
+                "app": {
+                  "requests": 20,
+                  "bytesDown": 1442671
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 7,
+                  "framesReceived": 9,
+                  "wsBytesSent": 1331,
+                  "wsBytesReceived": 1253
+                },
+                "firestore.rest": {
+                  "requests": 8,
+                  "bytesUp": 2853,
+                  "bytesDown": 5338
+                },
+                "storage": {
+                  "requests": 4,
+                  "bytesUp": 873,
+                  "bytesDown": 2369
+                },
+                "other": {
+                  "requests": 3,
+                  "bytesDown": 445626,
+                  "wsOpened": 1
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 1,
+              "actualElements": 1,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 1
+          }
+        ],
+        "median": {
+          "createToCanvasMs": 849,
+          "firstEditToSyncedMs": 505,
+          "createToSyncedMs": 1560,
+          "createToSettledMs": 1560,
+          "network": {
+            "backend": {
+              "requests": 42,
+              "bytesUp": 17670,
+              "bytesDown": 59606,
+              "callables": 4
+            },
+            "callables": {
+              "listSharedProjects": 2,
+              "migrateBoardToV2": 2
+            },
+            "byCategory": {
+              "callable": {
+                "requests": 4,
+                "bytesUp": 861,
+                "bytesDown": 5132
+              },
+              "firestore.listen": {
+                "requests": 26,
+                "bytesUp": 11753,
+                "bytesDown": 45514
+              },
+              "app": {
+                "requests": 20,
+                "bytesDown": 1442671
+              },
+              "rtdb": {
+                "wsOpened": 1,
+                "framesSent": 7,
+                "framesReceived": 9,
+                "wsBytesSent": 1331,
+                "wsBytesReceived": 1253
+              },
+              "firestore.rest": {
+                "requests": 8,
+                "bytesUp": 2853,
+                "bytesDown": 5338
+              },
+              "other": {
+                "requests": 3,
+                "bytesDown": 445603,
+                "wsOpened": 1
+              },
+              "storage": {
+                "requests": 4,
+                "bytesUp": 873,
+                "bytesDown": 2369
+              }
+            }
+          },
+          "roundTrip": {
+            "pass": true,
+            "expectedElements": 1,
+            "actualElements": 1,
+            "missing": 0,
+            "extra": 0,
+            "expectedFiles": 0,
+            "missingFiles": 0
+          },
+          "errors": 1
+        },
+        "runsOk": 3,
+        "runsFailed": 0,
+        "correctness": "pass",
+        "machineCpuBusyPct": 24
+      },
+      "s2_open": {
+        "boardElements": 301,
+        "runs": [
+          {
+            "elements": 301,
+            "coldOpenMs": 585,
+            "warmReloadMs": 405,
+            "coldNetwork": {
+              "backend": {
+                "requests": 8,
+                "bytesUp": 4259,
+                "bytesDown": 20965,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 1033755
+                },
+                "auth": {
+                  "requests": 2,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 8,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1178
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 2455,
+                  "bytesDown": 10336
+                },
+                "storage": {
+                  "requests": 2,
+                  "bytesDown": 8465
+                },
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 25209,
+                  "wsOpened": 1
+                }
+              }
+            },
+            "warmNetwork": {
+              "backend": {
+                "requests": 6,
+                "bytesUp": 9304,
+                "bytesDown": 23827,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 251112,
+                  "wsOpened": 1
+                },
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 3782
+                },
+                "auth": {
+                  "requests": 1,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 8,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1178
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 7500,
+                  "bytesDown": 13198
+                },
+                "storage": {
+                  "requests": 1,
+                  "bytesDown": 8465
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 301,
+              "actualElements": 301
+            },
+            "errors": 2
+          },
+          {
+            "elements": 301,
+            "coldOpenMs": 757,
+            "warmReloadMs": 459,
+            "coldNetwork": {
+              "backend": {
+                "requests": 8,
+                "bytesUp": 4259,
+                "bytesDown": 20615,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 1033755
+                },
+                "auth": {
+                  "requests": 2,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 8,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1178
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 2455,
+                  "bytesDown": 9986
+                },
+                "storage": {
+                  "requests": 2,
+                  "bytesDown": 8465
+                },
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 25209,
+                  "wsOpened": 1
+                }
+              }
+            },
+            "warmNetwork": {
+              "backend": {
+                "requests": 6,
+                "bytesUp": 9304,
+                "bytesDown": 23747,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 173437,
+                  "wsOpened": 1
+                },
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 3782
+                },
+                "auth": {
+                  "requests": 1,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 8,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1178
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 7500,
+                  "bytesDown": 13118
+                },
+                "storage": {
+                  "requests": 1,
+                  "bytesDown": 8465
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 301,
+              "actualElements": 301
+            },
+            "errors": 2
+          },
+          {
+            "elements": 301,
+            "coldOpenMs": 653,
+            "warmReloadMs": 431,
+            "coldNetwork": {
+              "backend": {
+                "requests": 8,
+                "bytesUp": 4259,
+                "bytesDown": 20655,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 1033755
+                },
+                "auth": {
+                  "requests": 2,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 7,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1135
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 2455,
+                  "bytesDown": 10069
+                },
+                "storage": {
+                  "requests": 2,
+                  "bytesDown": 8465
+                },
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 25209,
+                  "wsOpened": 1
+                }
+              }
+            },
+            "warmNetwork": {
+              "backend": {
+                "requests": 6,
+                "bytesUp": 9304,
+                "bytesDown": 29796,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "other": {
+                  "requests": 4,
+                  "bytesDown": 256285,
+                  "wsOpened": 1
+                },
+                "app": {
+                  "requests": 22,
+                  "bytesDown": 3782
+                },
+                "auth": {
+                  "requests": 1,
+                  "bytesUp": 574,
+                  "bytesDown": 986
+                },
+                "rtdb": {
+                  "wsOpened": 1,
+                  "framesSent": 6,
+                  "framesReceived": 7,
+                  "wsBytesSent": 1230,
+                  "wsBytesReceived": 1135
+                },
+                "firestore.listen": {
+                  "requests": 4,
+                  "bytesUp": 7500,
+                  "bytesDown": 19210
+                },
+                "storage": {
+                  "requests": 1,
+                  "bytesDown": 8465
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 301,
+              "actualElements": 301
+            },
+            "errors": 2
+          }
+        ],
+        "median": {
+          "elements": 301,
+          "coldOpenMs": 653,
+          "warmReloadMs": 431,
+          "coldNetwork": {
+            "backend": {
+              "requests": 8,
+              "bytesUp": 4259,
+              "bytesDown": 20655,
+              "callables": 0
+            },
+            "callables": {},
+            "byCategory": {
+              "app": {
+                "requests": 22,
+                "bytesDown": 1033755
+              },
+              "auth": {
+                "requests": 2,
+                "bytesUp": 574,
+                "bytesDown": 986
+              },
+              "rtdb": {
+                "wsOpened": 1,
+                "framesSent": 6,
+                "framesReceived": 8,
+                "wsBytesSent": 1230,
+                "wsBytesReceived": 1178
+              },
+              "firestore.listen": {
+                "requests": 4,
+                "bytesUp": 2455,
+                "bytesDown": 10069
+              },
+              "storage": {
+                "requests": 2,
+                "bytesDown": 8465
+              },
+              "other": {
+                "requests": 4,
+                "bytesDown": 25209,
+                "wsOpened": 1
+              }
+            }
+          },
+          "warmNetwork": {
+            "backend": {
+              "requests": 6,
+              "bytesUp": 9304,
+              "bytesDown": 23827,
+              "callables": 0
+            },
+            "callables": {},
+            "byCategory": {
+              "other": {
+                "requests": 4,
+                "bytesDown": 251112,
+                "wsOpened": 1
+              },
+              "app": {
+                "requests": 22,
+                "bytesDown": 3782
+              },
+              "auth": {
+                "requests": 1,
+                "bytesUp": 574,
+                "bytesDown": 986
+              },
+              "rtdb": {
+                "wsOpened": 1,
+                "framesSent": 6,
+                "framesReceived": 8,
+                "wsBytesSent": 1230,
+                "wsBytesReceived": 1178
+              },
+              "firestore.listen": {
+                "requests": 4,
+                "bytesUp": 7500,
+                "bytesDown": 13198
+              },
+              "storage": {
+                "requests": 1,
+                "bytesDown": 8465
+              }
+            }
+          },
+          "roundTrip": {
+            "pass": true,
+            "expectedElements": 301,
+            "actualElements": 301
+          },
+          "errors": 2
+        },
+        "runsOk": 3,
+        "runsFailed": 0,
+        "correctness": "pass",
+        "machineCpuBusyPct": 15
+      },
+      "s3_single_edit": {
+        "runs": [
+          {
+            "actionMs": 80,
+            "timeToSyncedMs": 474,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 474,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 4,
+                "bytesUp": 1880,
+                "bytesDown": 3887,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "storage": {
+                  "requests": 2,
+                  "bytesUp": 998,
+                  "bytesDown": 1339
+                },
+                "firestore.rest": {
+                  "requests": 2,
+                  "bytesUp": 882,
+                  "bytesDown": 437
+                },
+                "firestore.listen": {
+                  "bytesDown": 2111
+                },
+                "other": {
+                  "wsOpened": 1
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 72,
+                "totalBytesAfter": 34872,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 509,
+                "totalObjectsAfter": 16,
+                "totalBytesAfter": 12397,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2494,
+                "bytesAfter": 2494
+              }
+            }
+          },
+          {
+            "actionMs": 73,
+            "timeToSyncedMs": 473,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 473,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 3,
+                "bytesUp": 1931,
+                "bytesDown": 1775,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "storage": {
+                  "requests": 2,
+                  "bytesUp": 1049,
+                  "bytesDown": 1338
+                },
+                "firestore.rest": {
+                  "requests": 1,
+                  "bytesUp": 882,
+                  "bytesDown": 437
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 72,
+                "totalBytesAfter": 34872,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 563,
+                "totalObjectsAfter": 16,
+                "totalBytesAfter": 12451,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2494,
+                "bytesAfter": 2494
+              }
+            }
+          },
+          {
+            "actionMs": 84,
+            "timeToSyncedMs": 479,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 479,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 4,
+                "bytesUp": 1984,
+                "bytesDown": 2828,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "storage": {
+                  "requests": 2,
+                  "bytesUp": 1102,
+                  "bytesDown": 1339
+                },
+                "firestore.rest": {
+                  "requests": 2,
+                  "bytesUp": 882,
+                  "bytesDown": 437
+                },
+                "firestore.listen": {
+                  "bytesDown": 1052
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 72,
+                "totalBytesAfter": 34872,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 616,
+                "totalObjectsAfter": 16,
+                "totalBytesAfter": 12504,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2494,
+                "bytesAfter": 2494
+              }
+            }
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 5,
+          "actualElements": 5,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "errors": 1,
+        "median": {
+          "actionMs": 80,
+          "timeToSyncedMs": 474,
+          "timeToSettledMs": 474,
+          "statusChanged": true,
+          "network": {
+            "backend": {
+              "requests": 4,
+              "bytesUp": 1931,
+              "bytesDown": 2828,
+              "callables": 0
+            },
+            "callables": {},
+            "byCategory": {
+              "storage": {
+                "requests": 2,
+                "bytesUp": 1049,
+                "bytesDown": 1339
+              },
+              "firestore.rest": {
+                "requests": 2,
+                "bytesUp": 882,
+                "bytesDown": 437
+              },
+              "firestore.listen": {
+                "bytesDown": 1581.5
+              },
+              "other": {
+                "wsOpened": 1
+              }
+            }
+          },
+          "storage": {
+            "firestore": {
+              "docsCreated": 0,
+              "docsDeleted": 0,
+              "bytesCreated": 0,
+              "totalDocsAfter": 72,
+              "totalBytesAfter": 34872,
+              "byCollection": {}
+            },
+            "storage": {
+              "objectsCreated": 1,
+              "objectsDeleted": 1,
+              "bytesCreated": 563,
+              "totalObjectsAfter": 16,
+              "totalBytesAfter": 12451,
+              "byPrefix": {
+                "boards": 1
+              }
+            },
+            "rtdb": {
+              "bytesBefore": 2494,
+              "bytesAfter": 2494
+            }
+          }
+        },
+        "runsOk": 3,
+        "runsFailed": 0,
+        "correctness": "pass",
+        "machineCpuBusyPct": 12
+      },
+      "s4_burst": {
+        "edits": 50,
+        "runs": [
+          {
+            "actionMs": 10011,
+            "timeToSyncedMs": 1085,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 1085,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 14,
+                "bytesUp": 14515,
+                "bytesDown": 11370,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "rtdb": {
+                  "framesSent": 1,
+                  "framesReceived": 1,
+                  "wsBytesSent": 94,
+                  "wsBytesReceived": 43
+                },
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 10885,
+                  "bytesDown": 5358
+                },
+                "firestore.rest": {
+                  "requests": 6,
+                  "bytesUp": 3536,
+                  "bytesDown": 1748
+                },
+                "firestore.listen": {
+                  "bytesDown": 4221
+                },
+                "other": {
+                  "wsOpened": 1
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 81,
+                "totalBytesAfter": 39229,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 2917,
+                "totalObjectsAfter": 18,
+                "totalBytesAfter": 15500,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2781,
+                "bytesAfter": 2781
+              }
+            },
+            "burstMs": 10011
+          },
+          {
+            "actionMs": 10007,
+            "timeToSyncedMs": 1088,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 1088,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 14,
+                "bytesUp": 24440,
+                "bytesDown": 12276,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "other": {
+                  "wsOpened": 1
+                },
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 20901,
+                  "bytesDown": 5360
+                },
+                "firestore.rest": {
+                  "requests": 6,
+                  "bytesUp": 3539,
+                  "bytesDown": 1748
+                },
+                "firestore.listen": {
+                  "bytesDown": 5168
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 81,
+                "totalBytesAfter": 39232,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 5422,
+                "totalObjectsAfter": 18,
+                "totalBytesAfter": 18005,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2781,
+                "bytesAfter": 2781
+              }
+            },
+            "burstMs": 10007
+          },
+          {
+            "actionMs": 10004,
+            "timeToSyncedMs": 1090,
+            "timeToLocalSaveMs": null,
+            "timeToSettledMs": 1090,
+            "statusChanged": true,
+            "network": {
+              "backend": {
+                "requests": 14,
+                "bytesUp": 34382,
+                "bytesDown": 11457,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 30834,
+                  "bytesDown": 5362
+                },
+                "firestore.rest": {
+                  "requests": 6,
+                  "bytesUp": 3548,
+                  "bytesDown": 1748
+                },
+                "firestore.listen": {
+                  "bytesDown": 4347
+                },
+                "other": {
+                  "wsOpened": 1
+                }
+              }
+            },
+            "storage": {
+              "firestore": {
+                "docsCreated": 0,
+                "docsDeleted": 0,
+                "bytesCreated": 0,
+                "totalDocsAfter": 81,
+                "totalBytesAfter": 39232,
+                "byCollection": {}
+              },
+              "storage": {
+                "objectsCreated": 1,
+                "objectsDeleted": 1,
+                "bytesCreated": 7895,
+                "totalObjectsAfter": 18,
+                "totalBytesAfter": 20478,
+                "byPrefix": {
+                  "boards": 1
+                }
+              },
+              "rtdb": {
+                "bytesBefore": 2781,
+                "bytesAfter": 2781
+              }
+            },
+            "burstMs": 10004
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 151,
+          "actualElements": 151,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "errors": 1,
+        "median": {
+          "actionMs": 10007,
+          "timeToSyncedMs": 1088,
+          "timeToSettledMs": 1088,
+          "statusChanged": true,
+          "network": {
+            "backend": {
+              "requests": 14,
+              "bytesUp": 24440,
+              "bytesDown": 11457,
+              "callables": 0
+            },
+            "callables": {},
+            "byCategory": {
+              "rtdb": {
+                "framesSent": 1,
+                "framesReceived": 1,
+                "wsBytesSent": 94,
+                "wsBytesReceived": 43
+              },
+              "storage": {
+                "requests": 8,
+                "bytesUp": 20901,
+                "bytesDown": 5360
+              },
+              "firestore.rest": {
+                "requests": 6,
+                "bytesUp": 3539,
+                "bytesDown": 1748
+              },
+              "firestore.listen": {
+                "bytesDown": 4347
+              },
+              "other": {
+                "wsOpened": 1
+              }
+            }
+          },
+          "storage": {
+            "firestore": {
+              "docsCreated": 0,
+              "docsDeleted": 0,
+              "bytesCreated": 0,
+              "totalDocsAfter": 81,
+              "totalBytesAfter": 39232,
+              "byCollection": {}
+            },
+            "storage": {
+              "objectsCreated": 1,
+              "objectsDeleted": 1,
+              "bytesCreated": 5422,
+              "totalObjectsAfter": 18,
+              "totalBytesAfter": 18005,
+              "byPrefix": {
+                "boards": 1
+              }
+            },
+            "rtdb": {
+              "bytesBefore": 2781,
+              "bytesAfter": 2781
+            }
+          },
+          "burstMs": 10007
+        },
+        "runsOk": 3,
+        "runsFailed": 0,
+        "correctness": "pass",
+        "machineCpuBusyPct": 13
+      },
+      "s5_large": {
+        "elements_2000": {
+          "runs": [
+            {
+              "elements": 2006,
+              "images": 5,
+              "imageDataUrlBytes": 1114690,
+              "save": {
+                "actionMs": 73,
+                "timeToSyncedMs": 668,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 668,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 23,
+                    "bytesUp": 886038,
+                    "bytesDown": 11743,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 885057,
+                      "bytesDown": 11179
+                    },
+                    "firestore.rest": {
+                      "requests": 1,
+                      "bytesUp": 887,
+                      "bytesDown": 437
+                    },
+                    "firestore.listen": {
+                      "bytesDown": 84
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 90,
+                    "totalBytesAfter": 43607,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 882231,
+                    "totalObjectsAfter": 25,
+                    "totalBytesAfter": 902788,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 3068,
+                    "bytesAfter": 3068
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1289,
+                "openWithImagesMs": 1416,
+                "network": {
+                  "backend": {
+                    "requests": 38,
+                    "bytesUp": 15811,
+                    "bytesDown": 931263,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 32,
+                      "bytesDown": 2348597
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 24,
+                      "bytesUp": 13505,
+                      "bytesDown": 40333
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 887655
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470812,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 2006,
+                  "actualElements": 2006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 6
+            },
+            {
+              "elements": 2006,
+              "images": 5,
+              "imageDataUrlBytes": 1114938,
+              "save": {
+                "actionMs": 69,
+                "timeToSyncedMs": 619,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 619,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 23,
+                    "bytesUp": 886233,
+                    "bytesDown": 12801,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 885252,
+                      "bytesDown": 11180
+                    },
+                    "firestore.rest": {
+                      "requests": 1,
+                      "bytesUp": 887,
+                      "bytesDown": 437
+                    },
+                    "firestore.listen": {
+                      "bytesDown": 1141
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 99,
+                    "totalBytesAfter": 47982,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 882423,
+                    "totalObjectsAfter": 32,
+                    "totalBytesAfter": 1785290,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 3355,
+                    "bytesAfter": 3355
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1323,
+                "openWithImagesMs": 1411,
+                "network": {
+                  "backend": {
+                    "requests": 33,
+                    "bytesUp": 15440,
+                    "bytesDown": 929344,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 32,
+                      "bytesDown": 2348597
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 19,
+                      "bytesUp": 13134,
+                      "bytesDown": 38222
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 887847
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470812,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 2006,
+                  "actualElements": 2006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 6
+            },
+            {
+              "elements": 2006,
+              "images": 5,
+              "imageDataUrlBytes": 1114890,
+              "save": {
+                "actionMs": 84,
+                "timeToSyncedMs": 613,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 613,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 23,
+                    "bytesUp": 886176,
+                    "bytesDown": 11661,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 885195,
+                      "bytesDown": 11181
+                    },
+                    "firestore.rest": {
+                      "requests": 1,
+                      "bytesUp": 887,
+                      "bytesDown": 437
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 108,
+                    "totalBytesAfter": 52357,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 882381,
+                    "totalObjectsAfter": 39,
+                    "totalBytesAfter": 2667750,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 3642,
+                    "bytesAfter": 3642
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1442,
+                "openWithImagesMs": 1562,
+                "network": {
+                  "backend": {
+                    "requests": 26,
+                    "bytesUp": 8849,
+                    "bytesDown": 913817,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 32,
+                      "bytesDown": 2348597
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 12,
+                      "bytesUp": 6543,
+                      "bytesDown": 22737
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 887805
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470812,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 2006,
+                  "actualElements": 2006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 6
+            }
+          ],
+          "median": {
+            "elements": 2006,
+            "images": 5,
+            "imageDataUrlBytes": 1114890,
+            "save": {
+              "actionMs": 73,
+              "timeToSyncedMs": 619,
+              "timeToSettledMs": 619,
+              "statusChanged": true,
+              "network": {
+                "backend": {
+                  "requests": 23,
+                  "bytesUp": 886176,
+                  "bytesDown": 11743,
+                  "callables": 0
+                },
+                "callables": {},
+                "byCategory": {
+                  "storage": {
+                    "requests": 22,
+                    "bytesUp": 885195,
+                    "bytesDown": 11180
+                  },
+                  "firestore.rest": {
+                    "requests": 1,
+                    "bytesUp": 887,
+                    "bytesDown": 437
+                  },
+                  "firestore.listen": {
+                    "bytesDown": 612.5
+                  },
+                  "rtdb": {
+                    "framesSent": 1,
+                    "framesReceived": 1,
+                    "wsBytesSent": 94,
+                    "wsBytesReceived": 43
+                  }
+                }
+              },
+              "storage": {
+                "firestore": {
+                  "docsCreated": 0,
+                  "docsDeleted": 0,
+                  "bytesCreated": 0,
+                  "totalDocsAfter": 99,
+                  "totalBytesAfter": 47982,
+                  "byCollection": {}
+                },
+                "storage": {
+                  "objectsCreated": 6,
+                  "objectsDeleted": 1,
+                  "bytesCreated": 882381,
+                  "totalObjectsAfter": 32,
+                  "totalBytesAfter": 1785290,
+                  "byPrefix": {
+                    "boards": 6
+                  }
+                },
+                "rtdb": {
+                  "bytesBefore": 3355,
+                  "bytesAfter": 3355
+                }
+              }
+            },
+            "open": {
+              "openMs": 1323,
+              "openWithImagesMs": 1416,
+              "network": {
+                "backend": {
+                  "requests": 33,
+                  "bytesUp": 15440,
+                  "bytesDown": 929344,
+                  "callables": 0
+                },
+                "callables": {},
+                "byCategory": {
+                  "app": {
+                    "requests": 32,
+                    "bytesDown": 2348597
+                  },
+                  "auth": {
+                    "requests": 2,
+                    "bytesUp": 574,
+                    "bytesDown": 986
+                  },
+                  "rtdb": {
+                    "wsOpened": 1,
+                    "framesSent": 9,
+                    "framesReceived": 15,
+                    "wsBytesSent": 1732,
+                    "wsBytesReceived": 2289
+                  },
+                  "firestore.listen": {
+                    "requests": 19,
+                    "bytesUp": 13134,
+                    "bytesDown": 38222
+                  },
+                  "storage": {
+                    "requests": 12,
+                    "bytesDown": 887805
+                  },
+                  "other": {
+                    "requests": 4,
+                    "bytesDown": 470812,
+                    "wsOpened": 1
+                  }
+                }
+              },
+              "roundTrip": {
+                "pass": true,
+                "expectedElements": 2006,
+                "actualElements": 2006,
+                "missing": 0,
+                "extra": 0,
+                "expectedFiles": 5,
+                "missingFiles": 0
+              },
+              "errors": 1
+            },
+            "errors": 6
+          },
+          "runsOk": 3,
+          "runsFailed": 0
+        },
+        "elements_5000": {
+          "runs": [
+            {
+              "elements": 5006,
+              "images": 5,
+              "imageDataUrlBytes": 1114938,
+              "save": {
+                "actionMs": 103,
+                "timeToSyncedMs": 633,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 633,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 24,
+                    "bytesUp": 953745,
+                    "bytesDown": 11658,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 952763,
+                      "bytesDown": 11178
+                    },
+                    "firestore.rest": {
+                      "requests": 2,
+                      "bytesUp": 888,
+                      "bytesDown": 437
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 117,
+                    "totalBytesAfter": 56733,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 949946,
+                    "totalObjectsAfter": 46,
+                    "totalBytesAfter": 3617775,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 3929,
+                    "bytesAfter": 3929
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1872,
+                "openWithImagesMs": 2053,
+                "network": {
+                  "backend": {
+                    "requests": 33,
+                    "bytesUp": 16628,
+                    "bytesDown": 999700,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 32,
+                      "bytesDown": 2348597
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 19,
+                      "bytesUp": 14322,
+                      "bytesDown": 41054
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 955371
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470809,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 5006,
+                  "actualElements": 5006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 7
+            },
+            {
+              "elements": 5006,
+              "images": 5,
+              "imageDataUrlBytes": 1114866,
+              "save": {
+                "actionMs": 248,
+                "timeToSyncedMs": 949,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 949,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 23,
+                    "bytesUp": 953688,
+                    "bytesDown": 12691,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 952706,
+                      "bytesDown": 11181
+                    },
+                    "firestore.rest": {
+                      "requests": 1,
+                      "bytesUp": 888,
+                      "bytesDown": 437
+                    },
+                    "firestore.listen": {
+                      "bytesDown": 1030
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 126,
+                    "totalBytesAfter": 61112,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 949892,
+                    "totalObjectsAfter": 53,
+                    "totalBytesAfter": 4567746,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 4429,
+                    "bytesAfter": 4429
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1962,
+                "openWithImagesMs": 2152,
+                "network": {
+                  "backend": {
+                    "requests": 26,
+                    "bytesUp": 14221,
+                    "bytesDown": 990190,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 31,
+                      "bytesDown": 1844767
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 12,
+                      "bytesUp": 11915,
+                      "bytesDown": 31598
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 955317
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470812,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 5006,
+                  "actualElements": 5006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 6
+            },
+            {
+              "elements": 5006,
+              "images": 5,
+              "imageDataUrlBytes": 1114838,
+              "save": {
+                "actionMs": 117,
+                "timeToSyncedMs": 654,
+                "timeToLocalSaveMs": null,
+                "timeToSettledMs": 654,
+                "statusChanged": true,
+                "network": {
+                  "backend": {
+                    "requests": 24,
+                    "bytesUp": 953663,
+                    "bytesDown": 12719,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "storage": {
+                      "requests": 22,
+                      "bytesUp": 952681,
+                      "bytesDown": 11181
+                    },
+                    "firestore.rest": {
+                      "requests": 2,
+                      "bytesUp": 888,
+                      "bytesDown": 437
+                    },
+                    "firestore.listen": {
+                      "bytesDown": 1058
+                    },
+                    "rtdb": {
+                      "framesSent": 1,
+                      "framesReceived": 1,
+                      "wsBytesSent": 94,
+                      "wsBytesReceived": 43
+                    }
+                  }
+                },
+                "storage": {
+                  "firestore": {
+                    "docsCreated": 0,
+                    "docsDeleted": 0,
+                    "bytesCreated": 0,
+                    "totalDocsAfter": 135,
+                    "totalBytesAfter": 65491,
+                    "byCollection": {}
+                  },
+                  "storage": {
+                    "objectsCreated": 6,
+                    "objectsDeleted": 1,
+                    "bytesCreated": 949861,
+                    "totalObjectsAfter": 60,
+                    "totalBytesAfter": 5517686,
+                    "byPrefix": {
+                      "boards": 6
+                    }
+                  },
+                  "rtdb": {
+                    "bytesBefore": 4929,
+                    "bytesAfter": 4929
+                  }
+                }
+              },
+              "open": {
+                "openMs": 1702,
+                "openWithImagesMs": 1900,
+                "network": {
+                  "backend": {
+                    "requests": 33,
+                    "bytesUp": 17558,
+                    "bytesDown": 1000783,
+                    "callables": 0
+                  },
+                  "callables": {},
+                  "byCategory": {
+                    "app": {
+                      "requests": 32,
+                      "bytesDown": 2348597
+                    },
+                    "auth": {
+                      "requests": 2,
+                      "bytesUp": 574,
+                      "bytesDown": 986
+                    },
+                    "rtdb": {
+                      "wsOpened": 1,
+                      "framesSent": 9,
+                      "framesReceived": 15,
+                      "wsBytesSent": 1732,
+                      "wsBytesReceived": 2289
+                    },
+                    "firestore.listen": {
+                      "requests": 19,
+                      "bytesUp": 15252,
+                      "bytesDown": 42222
+                    },
+                    "storage": {
+                      "requests": 12,
+                      "bytesDown": 955286
+                    },
+                    "other": {
+                      "requests": 4,
+                      "bytesDown": 470811,
+                      "wsOpened": 1
+                    }
+                  }
+                },
+                "roundTrip": {
+                  "pass": true,
+                  "expectedElements": 5006,
+                  "actualElements": 5006,
+                  "missing": 0,
+                  "extra": 0,
+                  "expectedFiles": 5,
+                  "missingFiles": 0
+                },
+                "errors": 1
+              },
+              "errors": 7
+            }
+          ],
+          "median": {
+            "elements": 5006,
+            "images": 5,
+            "imageDataUrlBytes": 1114866,
+            "save": {
+              "actionMs": 117,
+              "timeToSyncedMs": 654,
+              "timeToSettledMs": 654,
+              "statusChanged": true,
+              "network": {
+                "backend": {
+                  "requests": 24,
+                  "bytesUp": 953688,
+                  "bytesDown": 12691,
+                  "callables": 0
+                },
+                "callables": {},
+                "byCategory": {
+                  "storage": {
+                    "requests": 22,
+                    "bytesUp": 952706,
+                    "bytesDown": 11181
+                  },
+                  "firestore.rest": {
+                    "requests": 2,
+                    "bytesUp": 888,
+                    "bytesDown": 437
+                  },
+                  "rtdb": {
+                    "framesSent": 1,
+                    "framesReceived": 1,
+                    "wsBytesSent": 94,
+                    "wsBytesReceived": 43
+                  },
+                  "firestore.listen": {
+                    "bytesDown": 1044
+                  }
+                }
+              },
+              "storage": {
+                "firestore": {
+                  "docsCreated": 0,
+                  "docsDeleted": 0,
+                  "bytesCreated": 0,
+                  "totalDocsAfter": 126,
+                  "totalBytesAfter": 61112,
+                  "byCollection": {}
+                },
+                "storage": {
+                  "objectsCreated": 6,
+                  "objectsDeleted": 1,
+                  "bytesCreated": 949892,
+                  "totalObjectsAfter": 53,
+                  "totalBytesAfter": 4567746,
+                  "byPrefix": {
+                    "boards": 6
+                  }
+                },
+                "rtdb": {
+                  "bytesBefore": 4429,
+                  "bytesAfter": 4429
+                }
+              }
+            },
+            "open": {
+              "openMs": 1872,
+              "openWithImagesMs": 2053,
+              "network": {
+                "backend": {
+                  "requests": 33,
+                  "bytesUp": 16628,
+                  "bytesDown": 999700,
+                  "callables": 0
+                },
+                "callables": {},
+                "byCategory": {
+                  "app": {
+                    "requests": 32,
+                    "bytesDown": 2348597
+                  },
+                  "auth": {
+                    "requests": 2,
+                    "bytesUp": 574,
+                    "bytesDown": 986
+                  },
+                  "rtdb": {
+                    "wsOpened": 1,
+                    "framesSent": 9,
+                    "framesReceived": 15,
+                    "wsBytesSent": 1732,
+                    "wsBytesReceived": 2289
+                  },
+                  "firestore.listen": {
+                    "requests": 19,
+                    "bytesUp": 14322,
+                    "bytesDown": 41054
+                  },
+                  "storage": {
+                    "requests": 12,
+                    "bytesDown": 955317
+                  },
+                  "other": {
+                    "requests": 4,
+                    "bytesDown": 470811,
+                    "wsOpened": 1
+                  }
+                }
+              },
+              "roundTrip": {
+                "pass": true,
+                "expectedElements": 5006,
+                "actualElements": 5006,
+                "missing": 0,
+                "extra": 0,
+                "expectedFiles": 5,
+                "missingFiles": 0
+              },
+              "errors": 1
+            },
+            "errors": 7
+          },
+          "runsOk": 3,
+          "runsFailed": 0
+        },
+        "correctness": "pass",
+        "machineCpuBusyPct": 24
+      },
+      "s6_history": {
+        "runs": [
+          {
+            "versionsListed": 2,
+            "restoredElements": 0,
+            "openMs": 88,
+            "previewNewestMs": 195,
+            "previewOlderMs": 103,
+            "restoreMs": 255,
+            "network": {
+              "backend": {
+                "requests": 17,
+                "bytesUp": 4256,
+                "bytesDown": 10349,
+                "callables": 5
+              },
+              "callables": {
+                "slideNotes": 5
+              },
+              "byCategory": {
+                "firestore.listen": {
+                  "requests": 6,
+                  "bytesUp": 1782,
+                  "bytesDown": 7277
+                },
+                "callable": {
+                  "requests": 5,
+                  "bytesUp": 554,
+                  "bytesDown": 1296
+                },
+                "storage": {
+                  "requests": 5,
+                  "bytesUp": 1035,
+                  "bytesDown": 1339
+                },
+                "firestore.rest": {
+                  "requests": 1,
+                  "bytesUp": 885,
+                  "bytesDown": 437
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 0,
+              "actualElements": 0,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 2
+          },
+          {
+            "versionsListed": 2,
+            "restoredElements": 0,
+            "openMs": 70,
+            "previewNewestMs": 178,
+            "previewOlderMs": 116,
+            "restoreMs": 257,
+            "network": {
+              "backend": {
+                "requests": 18,
+                "bytesUp": 4255,
+                "bytesDown": 10572,
+                "callables": 5
+              },
+              "callables": {
+                "slideNotes": 5
+              },
+              "byCategory": {
+                "firestore.listen": {
+                  "requests": 6,
+                  "bytesUp": 1782,
+                  "bytesDown": 7501
+                },
+                "callable": {
+                  "requests": 5,
+                  "bytesUp": 554,
+                  "bytesDown": 1296
+                },
+                "storage": {
+                  "requests": 5,
+                  "bytesUp": 1034,
+                  "bytesDown": 1338
+                },
+                "firestore.rest": {
+                  "requests": 2,
+                  "bytesUp": 885,
+                  "bytesDown": 437
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 0,
+              "actualElements": 0,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 2
+          },
+          {
+            "versionsListed": 2,
+            "restoredElements": 0,
+            "openMs": 73,
+            "previewNewestMs": 167,
+            "previewOlderMs": 126,
+            "restoreMs": 266,
+            "network": {
+              "backend": {
+                "requests": 17,
+                "bytesUp": 4255,
+                "bytesDown": 11611,
+                "callables": 5
+              },
+              "callables": {
+                "slideNotes": 5
+              },
+              "byCategory": {
+                "firestore.listen": {
+                  "requests": 6,
+                  "bytesUp": 1782,
+                  "bytesDown": 7509
+                },
+                "callable": {
+                  "requests": 5,
+                  "bytesUp": 554,
+                  "bytesDown": 1296
+                },
+                "storage": {
+                  "requests": 5,
+                  "bytesUp": 1034,
+                  "bytesDown": 2369
+                },
+                "firestore.rest": {
+                  "requests": 1,
+                  "bytesUp": 885,
+                  "bytesDown": 437
+                }
+              }
+            },
+            "roundTrip": {
+              "pass": true,
+              "expectedElements": 0,
+              "actualElements": 0,
+              "missing": 0,
+              "extra": 0,
+              "expectedFiles": 0,
+              "missingFiles": 0
+            },
+            "errors": 3
+          }
+        ],
+        "median": {
+          "versionsListed": 2,
+          "restoredElements": 0,
+          "openMs": 73,
+          "previewNewestMs": 178,
+          "previewOlderMs": 116,
+          "restoreMs": 257,
+          "network": {
+            "backend": {
+              "requests": 17,
+              "bytesUp": 4255,
+              "bytesDown": 10572,
+              "callables": 5
+            },
+            "callables": {
+              "slideNotes": 5
+            },
+            "byCategory": {
+              "firestore.listen": {
+                "requests": 6,
+                "bytesUp": 1782,
+                "bytesDown": 7501
+              },
+              "callable": {
+                "requests": 5,
+                "bytesUp": 554,
+                "bytesDown": 1296
+              },
+              "storage": {
+                "requests": 5,
+                "bytesUp": 1034,
+                "bytesDown": 1339
+              },
+              "firestore.rest": {
+                "requests": 1,
+                "bytesUp": 885,
+                "bytesDown": 437
+              }
+            }
+          },
+          "roundTrip": {
+            "pass": true,
+            "expectedElements": 0,
+            "actualElements": 0,
+            "missing": 0,
+            "extra": 0,
+            "expectedFiles": 0,
+            "missingFiles": 0
+          },
+          "errors": 2
+        },
+        "runsOk": 3,
+        "runsFailed": 0,
+        "correctness": "pass",
+        "machineCpuBusyPct": 13
+      },
+      "s7_collab": {
+        "shareMs": 607,
+        "guestOpenMs": 815,
+        "edits": 20,
+        "latencyMs": {
+          "n": 60,
+          "median": -41,
+          "p50": -41,
+          "p95": -39,
+          "min": -43,
+          "max": -37
+        },
+        "rtdbBytesSentPerEdit": 3472,
+        "rtdbBytesReceivedPerEdit": 3262,
+        "rounds": [
+          {
+            "latencyMs": {
+              "n": 20,
+              "median": -41.5,
+              "p50": -42,
+              "p95": -39,
+              "min": -43,
+              "max": -38
+            },
+            "rtdbBytesSentPerEdit": 3677,
+            "rtdbBytesReceivedPerEdit": 3454,
+            "rtdbFramesSentPerEdit": 6.65,
+            "network": {
+              "backend": {
+                "requests": 11,
+                "bytesUp": 78780,
+                "bytesDown": 203077,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "rtdb": {
+                  "framesSent": 133,
+                  "framesReceived": 399,
+                  "wsBytesSent": 73539,
+                  "wsBytesReceived": 190623
+                },
+                "other": {
+                  "wsOpened": 1
+                },
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 3474,
+                  "bytesDown": 7003
+                },
+                "firestore.rest": {
+                  "requests": 3,
+                  "bytesUp": 1767,
+                  "bytesDown": 874
+                },
+                "firestore.listen": {
+                  "bytesDown": 4577
+                }
+              }
+            }
+          },
+          {
+            "latencyMs": {
+              "n": 20,
+              "median": -41.5,
+              "p50": -42,
+              "p95": -39,
+              "min": -43,
+              "max": -37
+            },
+            "rtdbBytesSentPerEdit": 3389,
+            "rtdbBytesReceivedPerEdit": 3184,
+            "rtdbFramesSentPerEdit": 6.25,
+            "network": {
+              "backend": {
+                "requests": 11,
+                "bytesUp": 74912,
+                "bytesDown": 188888,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "rtdb": {
+                  "framesSent": 125,
+                  "framesReceived": 375,
+                  "wsBytesSent": 67783,
+                  "wsBytesReceived": 174893
+                },
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 5361,
+                  "bytesDown": 8895
+                },
+                "firestore.rest": {
+                  "requests": 3,
+                  "bytesUp": 1768,
+                  "bytesDown": 874
+                },
+                "firestore.listen": {
+                  "bytesDown": 4226
+                },
+                "other": {
+                  "wsOpened": 2
+                }
+              }
+            }
+          },
+          {
+            "latencyMs": {
+              "n": 20,
+              "median": -41,
+              "p50": -41,
+              "p95": -39,
+              "min": -43,
+              "max": -38
+            },
+            "rtdbBytesSentPerEdit": 3472,
+            "rtdbBytesReceivedPerEdit": 3262,
+            "rtdbFramesSentPerEdit": 6.35,
+            "network": {
+              "backend": {
+                "requests": 11,
+                "bytesUp": 78378,
+                "bytesDown": 194177,
+                "callables": 0
+              },
+              "callables": {},
+              "byCategory": {
+                "rtdb": {
+                  "framesSent": 127,
+                  "framesReceived": 381,
+                  "wsBytesSent": 69449,
+                  "wsBytesReceived": 179449
+                },
+                "storage": {
+                  "requests": 8,
+                  "bytesUp": 7161,
+                  "bytesDown": 10694
+                },
+                "firestore.rest": {
+                  "requests": 3,
+                  "bytesUp": 1768,
+                  "bytesDown": 874
+                },
+                "firestore.listen": {
+                  "bytesDown": 3160
+                },
+                "other": {
+                  "wsOpened": 1
+                }
+              }
+            }
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 64,
+          "actualElements": 64,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0,
+          "tabsConverged": true,
+          "guestElements": 64,
+          "onlyInOwnerTab": 0,
+          "missingInGuestIds": [],
+          "seenThenLost": 0,
+          "onlyInGuestTab": 0
+        },
+        "errors": 2,
+        "correctness": "pass",
+        "machineCpuBusyPct": 22
+      },
+      "s8_storage_growth": {
+        "singleEdit_perSave": {
+          "firestoreDocsCreated": 0,
+          "firestoreBytesCreated": 0,
+          "firestoreDocsDeleted": 0,
+          "storageObjectsCreated": 1,
+          "storageObjectsDeleted": 1,
+          "storageBytesCreated": 563,
+          "byCollection": {}
+        },
+        "burst50_total": {
+          "firestoreDocsCreated": 0,
+          "firestoreBytesCreated": 0,
+          "firestoreDocsDeleted": 0,
+          "storageObjectsCreated": 1,
+          "storageObjectsDeleted": 1,
+          "storageBytesCreated": 5422,
+          "byCollection": {}
+        },
+        "burst50_perEdit": {
+          "firestoreDocsCreated": 0,
+          "firestoreBytesCreated": 0,
+          "firestoreDocsDeleted": 0,
+          "storageObjectsCreated": 0.02,
+          "storageObjectsDeleted": 0.02,
+          "storageBytesCreated": 108,
+          "byCollection": {}
+        },
+        "large_elements_2000_save": {
+          "firestoreDocsCreated": 0,
+          "firestoreBytesCreated": 0,
+          "firestoreDocsDeleted": 0,
+          "storageObjectsCreated": 6,
+          "storageObjectsDeleted": 1,
+          "storageBytesCreated": 882381,
+          "byCollection": {}
+        },
+        "large_elements_5000_save": {
+          "firestoreDocsCreated": 0,
+          "firestoreBytesCreated": 0,
+          "firestoreDocsDeleted": 0,
+          "storageObjectsCreated": 6,
+          "storageObjectsDeleted": 1,
+          "storageBytesCreated": 949892,
+          "byCollection": {}
+        }
+      }
+    }
+  },
+  "durationMs": 418294
+}
