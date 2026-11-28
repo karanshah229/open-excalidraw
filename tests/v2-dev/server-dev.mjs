@@ -371,11 +371,39 @@ if (only.has('deletion')) {
     roomRecords: Object.keys((await rtdb.ref(`rooms/${D}/elements`).get()).val() ?? {}).length,
     boardShares: (await adminGet(`boardShares/${D}`))?.deletedAt ? 'soft-deleted' : 'live',
   }
-  L.note(S, 'what remains 60 s after board deletion', remains)
-  // Known finding F3 (docs/rework/dev-security-2026-11-27.md): deletion is a soft delete and no purge
-  // path exists yet, so content remains. Reported, not failed, until a purge is built.
-  const purged = remains.storageObjects === 0 && remains.versions === 0 && remains.notes === 0 && remains.roomRecords === 0
-  L.note(S, purged ? 'board deletion purged the content (F3 fixed: turn this back into an assertion)' : 'KNOWN F3: board deletion leaves its content (soft delete, no purge yet)', remains)
+  L.note(S, 'what remains 60 s after board deletion (soft delete; purged after the 30-day grace period)', remains)
+  // Finding F3 (docs/rework/dev-security-2026-11-27.md): the purge (functions/src/v2/purge-deleted.ts,
+  // daily `purgeDeletedV2Boards`) deletes the content once the grace period has passed. Verified here
+  // with the operator path (the deployed library code run locally, grace 0, this test board only),
+  // like `scripts/v2/purge-deleted.mjs --board <id> --older-than-days 0 --apply`.
+  const purgeLib = await deletedPurgeLibrary()
+  if (!(await adminGet(`boardShares/${D}`))?.ownerId?.startsWith('coretest-')) throw new Error('refusing to purge a non-test board')
+  const purgeResult = await purgeLib.purgeBoard(D, { graceMs: 0 })
+  L.note(S, 'operator purge of the deleted board (grace 0)', purgeResult)
+  L.assert(S, 'F3: purge reports the board purged', purgeResult.status === 'purged', purgeResult)
+  const afterPurge = {
+    sceneHead: Boolean(await adminGet(`sceneHeads/${D}`)),
+    versions: Object.keys(await versionsOf(D)).length,
+    storageObjects: (await listObjects(`boards/${D}/`)).length,
+    notes: (await db.collection(`slideNotes/${D}/notes`).get()).size,
+    roomRecords: Object.keys((await rtdb.ref(`rooms/${D}/elements`).get()).val() ?? {}).length,
+    tombstone: await adminGet(`boardShares/${D}`),
+  }
+  L.assert(
+    S,
+    'F3: purged board has no head, versions, Storage objects, notes or room records',
+    !afterPurge.sceneHead && !afterPurge.versions && !afterPurge.storageObjects && !afterPurge.notes && !afterPurge.roomRecords,
+    afterPurge,
+  )
+  L.assert(
+    S,
+    'F3: policy tombstone kept (owner binding, deletedAt, purgedAt) without invitee emails',
+    afterPurge.tombstone?.ownerId === owner.uid && Boolean(afterPurge.tombstone?.deletedAt && afterPurge.tombstone?.purgedAt) && !JSON.stringify(afterPurge.tombstone).includes(users.editor.email),
+    afterPurge.tombstone,
+  )
+  // A missing head reads as "not found" by design (firestore.rules); the owner gets no content.
+  const ownerView = await attempt(() => readHeadAs(owner, D))
+  L.assert(S, 'F3: owner reads no head for the purged board', ownerView.result !== 'allow' || ownerView.value == null, ownerView)
 
   const E = await createProject(owner, 'Srv project to delete')
   const EB = (await createBoard(owner, E, 'Srv board in deleted project')).boardId
@@ -395,6 +423,29 @@ if (only.has('deletion')) {
     storageObjects: (await listObjects(`boards/${EB}/`)).length,
     boardShares: (await adminGet(`boardShares/${EB}`))?.deletedAt ? 'soft-deleted' : 'live (project tombstone only)',
   })
+  if ((await adminGet(`projectShares/${E}`))?.ownerId !== owner.uid || !owner.uid.startsWith('coretest-'))
+    throw new Error('refusing to purge a non-test project')
+  const projectPurge = await purgeLib.purgeProject(E, { graceMs: 0 })
+  L.note(S, 'operator purge of the deleted project (grace 0)', { status: projectPurge.status, boards: projectPurge.boards.map((b) => [b.boardId, b.status]) })
+  L.assert(S, 'F3: deleted project purged with its board', projectPurge.status === 'purged' && projectPurge.boards.some((b) => b.boardId === EB && b.status === 'purged'), projectPurge)
+  L.assert(
+    S,
+    'F3: purged project board has no head or Storage objects; project tombstone stays',
+    !(await adminGet(`sceneHeads/${EB}`)) && (await listObjects(`boards/${EB}/`)).length === 0 && Boolean((await adminGet(`projectShares/${E}`))?.purgedAt),
+  )
+}
+
+/** The deployed purge library (functions/lib) on the default Admin app, initialised for dev. */
+async function deletedPurgeLibrary() {
+  const req = createRequire(join(repoRoot, 'functions', 'package.json'))
+  const { initializeApp, applicationDefault, getApps } = req('firebase-admin/app')
+  if (!getApps().some((app) => app.name === '[DEFAULT]'))
+    initializeApp({ credential: applicationDefault(), projectId: DEV_PROJECT, storageBucket: DEV_BUCKET, databaseURL: DEV_RTDB })
+  // firebase-functions params are read at module load by the shared code.
+  process.env.FIRESTORE_FUNCTION_REGION ??= 'us-central1'
+  process.env.SYNC_ACCESS_FUNCTION_REGION ??= 'us-central1'
+  process.env.ASSET_ENFORCE_APP_CHECK ??= 'false'
+  return import(new URL('../../functions/lib/v2/purge-deleted.js', import.meta.url))
 }
 
 // ---------------------------------------------------------------------------------------------

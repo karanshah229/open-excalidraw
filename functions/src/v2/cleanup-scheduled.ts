@@ -3,6 +3,9 @@
  * bounded work per board (cleanup-board.ts) within a time budget, and saves the cursor so the
  * next run continues where this one stopped. A failing board is logged and skipped; it never
  * stops the run (the old history cleanup stopped at the first bad board).
+ *
+ * Deleted boards keep normal retention during their grace period; the purge (purge-deleted.ts)
+ * then deletes the head before anything else, so a purged board is never walked again.
  */
 import { logger } from 'firebase-functions'
 import { onSchedule } from 'firebase-functions/v2/scheduler'

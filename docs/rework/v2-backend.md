@@ -16,6 +16,8 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `cleanup-board.ts` | Per-board retention: expired versions, orphan scene objects, orphan image files (B30), abandoned room records. Fails closed. |
 | `room-cleanup.ts` | Conditional RTDB removal with the B22 cold-cache pattern; abandoned-room cleanup. |
 | `cleanup-scheduled.ts` | `cleanupV2Scenes`: daily schedule, cursor over `sceneHeads`, time and board budget, per-board error isolation. Core `runSceneCleanup()`. |
+| `purge-deleted.ts` | Purge of deleted boards and projects after the 30-day grace period (finding F3): `runDeletedPurge()`, `purgeBoard()`, `purgeProject()`, pure `evaluateBoardDeletion()`. Shared by the schedule and `scripts/v2/purge-deleted.mjs`. |
+| `purge-scheduled.ts` | `purgeDeletedV2Boards`: daily schedule around `runDeletedPurge()`; last summary in `system/v2DeletedPurge`. |
 | `legacy-reader.ts` | Read-only legacy access through the Admin SDK (`readLegacyBoard`, `listLegacyVersionCandidates`, `loadLegacyRevision`). Since Phase 3 it reads chunked revisions through `legacy-scene-read.ts` instead of `board-scenes.ts`. |
 | `legacy-scene-read.ts` | Phase 3: the trimmed legacy chunk reader (`loadLegacySceneRevision`, digest-checked), extracted from the deleted `board-scenes.ts`. |
 | `legacy-notes.ts` | Phase 3: `flattenLegacyNotes` (legacy snapshot → `slideNotes/{id}/notes/*`) and `copyLegacyVersionNotes` (snapshot text → version notes). |
@@ -26,7 +28,7 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `rename.ts` | `renameBoardV2` callable: owner or editor rename of the owner's metadata document and `boardShares.boardName`. |
 | `revoke-download-tokens.ts` | `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange` (security finding #11). |
 | ~~`rollout-gate.ts`~~ | Deleted in Phase 3. It held `assertBoardNotMigrated()` / `isBoardMigrated()` for legacy writers and the RTDB fence `boards/{id}/migratedToV2`. |
-| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `migrateBoardToV2`, `renameBoardV2`, `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`; re-exported by `functions/src/index.ts`. |
+| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `purgeDeletedV2Boards`, `migrateBoardToV2`, `renameBoardV2`, `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`; re-exported by `functions/src/index.ts`. |
 
 ## Data model
 
@@ -83,6 +85,49 @@ flowchart LR
 - **Fails closed.** If the head object is missing or corrupt, or a version's file references cannot be determined, the board throws. Its images and room records are not touched, and the run moves on to the next board.
 - Room records are removed only if the head wins LWW against them (lower version, or equal version with a nonce at least as high). Records newer than the head, or for elements the head lacks, are kept for the next client to merge and save.
 
+### Purge of deleted boards and projects (`purgeDeletedV2Boards`, finding F3)
+
+Deleting a board or project is a soft delete: access goes at once, the content stays for a **30-day grace period** (`PURGE_GRACE_DAYS`, equal to the version retention), so an operator can still restore an accidental delete with its full history. After that the daily `purgeDeletedV2Boards` (or `scripts/v2/purge-deleted.mjs`) deletes the content.
+
+```mermaid
+flowchart LR
+  W1[boardShares deletedAt older than 30 d, no purgedAt] --> B
+  W2[projectShares deletedAt older than 30 d, no purgedAt] --> P[each board of the project] --> B
+  B{re-check the authoritative documents} -- live, restored or in grace --> K[keep, count]
+  B -- deleted and past grace --> R[RTDB room] --> H[head + versions] --> N[slideNotes] --> S[Storage boards/id/, bounded]
+  S -- more left --> X[partial: next run continues]
+  S --> T[tombstone in a re-checked transaction] --> D[delete storageAccess, share view + members, RTDB boardAccess]
+```
+
+| Deleted | Kept (tombstone) | Why it stays |
+|---|---|---|
+| Storage `boards/{id}/` (scene objects, images) | `boardShares/{id}` reduced to `{ boardId, ownerId, projectId, deletedAt, purgedAt }` plus closed sharing fields and a bumped `accessRevision`; no emails, names or legacy scene | Keeps the id bound to its owner: while it exists, `v2Access` and `publishBoardPolicy` refuse a head, Storage access or a policy for the id to anyone else, so a purged id is never re-bound. `purgedAt` makes later runs skip it |
+| `sceneHeads/{id}` + versions | `projectShares/{id}` reduced the same way; its view and RTDB mirror are rewritten from it (members and emails gone) | Keeps the project id claimed (F1 squatting) and `projectAccess/{id}` blocked: the RTDB rules treat a missing project mirror as "not blocked" |
+| `slideNotes/{id}` (notes, receipts, version notes) | The owner's private `users/{o}/projects/{p}` and `.../boards/{b}` | Clients can neither delete them nor update a deleted one, which stops the owner's other devices from re-creating the board; they hold only names and timestamps |
+| RTDB `rooms/{id}` and `boardAccess/{id}`; `storageAccess/{id}`; `boardShareViews/{id}` + members | | Each missing record means "denied" in the rules. The deployed triggers on the tombstone write may re-derive denied-only copies (no emails, not live), with the same effect |
+
+- **Liveness at purge time.** A board is purged only when every deletion marker present agrees. Board level: private board `active === false` **and** its policy (same owner and project) has `deletedAt`. Project level: private project `deletedAt` **and** the owner's own `projectShares` (if any) has `deletedAt`. A partial restore (B73: clearing the private project's `deletedAt`, or setting the board `active: true`) therefore keeps the content. The decision is repeated inside the transaction that writes the tombstone.
+- **No restore path in the product.** The rules refuse to clear `deletedAt` or revive an inactive board, and `mutatePolicy` refuses to un-delete a policy. Restoring is an operator action within the grace period: clear the markers above.
+- **Deletion time.** The board policy's `deletedAt`; for a project, the later of the private and the policy `deletedAt`. An unparseable time, missing metadata, or a policy/head binding mismatch skips the board (counted with a reason); it never purges it.
+- **Bounded and resumable.** 7-minute budget, 500 boards purged per run (read-only verdicts do not count), 2,000 Storage deletions per board per run. The head goes before Storage, and `purgedAt` is written only after everything is gone, so an interrupted board continues on the next run. A failing board is logged and counted; the run goes on.
+- **Cleanup walk.** `cleanupV2Scenes` walks `sceneHeads`. The purge deletes the head first, so a purged (or half-purged) board is never walked again. During the grace period the cleanup keeps applying normal retention.
+- **Queries.** `deletedAt` is an ISO string (project-access.ts), so `where('deletedAt', '<=', cutoffIso)` finds old deletions with the default single-field index; a non-string `deletedAt` would not be found. Each run re-reads the purged tombstones older than the cutoff (a two-field `select`), which is cheap at the expected volume.
+- **Not purged:** legacy v1 content of deleted boards (`boardScenes`, legacy Storage paths). That goes with the legacy data purge.
+
+Operator script (same library code; dry run by default):
+
+```sh
+pnpm --filter @agentic-whiteboard/functions build
+node scripts/v2/purge-deleted.mjs --project <id>                                   # dry run: would-purge / in-grace / live
+node scripts/v2/purge-deleted.mjs --project <id> --apply --report r.json
+node scripts/v2/purge-deleted.mjs --project <id> --board <id> --older-than-days 0 --apply   # one board now
+node scripts/v2/purge-deleted.mjs --project <id> --deleted-project <id> --apply
+```
+
+`--project` is required, and `open-excalidraw-b2ab4` also needs `--i-understand-production`. `--older-than-days` defaults to 30; below 30 the script warns that recent deletions can no longer be restored. Exit code 1 means some boards failed; re-running is safe (`already-purged`).
+
+Tests: `tests/v2-backend/purge-deleted.test.mjs` covers purge after grace, nothing before it, dry run, rerun, live, restored and partially restored boards, a restored project, project purge, bounded Storage work, an id that cannot be re-bound, and the script. On dev, `tests/v2-dev/server-dev.mjs --only=deletion` purges its test board and project with grace 0 and asserts the content is gone.
+
 ## Rules (`firestore.rules`, `storage.rules`, `database.rules.json`)
 
 The v2 rules live in the real rules files. Since Phase 3 the legacy rules are gone (only `v2NoLegacyContent` remains until the legacy data is purged) and the `docs/rework/v2-rules/` fragments were deleted. Each file has a single v2 access helper:
@@ -130,7 +175,7 @@ node --test tests/v2-backend/format-contract.test.mjs   # no emulators
 
 - `run.mjs` builds `functions/src` with `tsc --outDir <temp>` and never touches `functions/lib`. It links `functions/node_modules` into the temp runtime with a junction and copies the **real repository rules** there (`rules-files.mjs`). It then runs `firebase emulators:exec` with `v2-backend.firebase.json`: project `demo-v2-backend`, ports 9500–9599, UI off.
 - **Java and TMP.** It uses Android Studio's JBR if present (firebase-tools 15 needs Java 21+). On Windows it sets `TMP`/`TEMP` to a short runner-own directory, `.system_generated/tmp-v2-backend` (override with `OE_EMULATOR_TMP`): the Java emulators fail on long AF_UNIX paths, and the Storage emulator keeps blobs under TMP, so concurrent emulators must not share it. It does **not** set `JAVA_TOOL_OPTIONS` (that breaks the Storage rules runtime); `V2_JAVA_SOCKET_DIR` still opts into the old workaround. Override Java with `V2_JAVA_HOME`.
-- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract, integration (merged-rules changes, legacy fixtures), notes parity, security findings #11/#13 and the operator script. Client requests use REST with unsigned emulator ID tokens.
+- **Phase A** runs `*.test.mjs` sequentially (they share emulator state): rules, checkpoint, cleanup, migration, format contract, integration (merged-rules changes, legacy fixtures), notes parity, security findings #11/#13, the operator scripts and the deleted-board purge. Client requests use REST with unsigned emulator ID tokens.
 - **Phase B** starts the functions emulator with an entry that exports only the v2 functions. It runs `trigger.e2e.mjs`: the real trigger reacts to head writes, and the callable answers over HTTP.
 
 ## Integration
@@ -237,7 +282,7 @@ Rollback before step 4 is a plain redeploy. After step 4, migrated boards can be
 4. ~~Legacy writers after migration.~~ Resolved by the rollout gate in Phase 2, then by deleting the legacy writers in Phase 3.
 5. **Images uploaded and then offline for more than 1 day** (mitigated: the client re-checks files the head does not reference and re-uploads them from local bytes when its last confirmation is older than half the grace period). If a client uploads a file, goes offline and saves the scene more than a day later, the sweep may already have removed the file. The client should re-upload missing files on save, since it has the bytes locally.
 6. **Indexes.** Queries use single-field indexes only: `versions` by `revision`, `expiresAt` and `objectPath`. No composite index is needed (the v1 `boardScenes` indexes were dropped in Phase 3).
-7. **Deleted heads.** Objects of a board whose head document is deleted are never visited, because the sweep walks `sceneHeads`. Board deletion is soft today, so this does not happen yet.
+7. ~~Deleted heads.~~ Resolved: only the purge of deleted boards deletes heads, and it deletes the board's objects itself (`boards/{id}/`, resumable), so nothing is left for the sweep.
 8. ~~New boards while legacy code runs.~~ Resolved: `createProjectBoard` no longer creates `boardScenes`, and the client calls `migrateBoardToV2` (`ensureV2Head`) whenever `sceneHeads/{id}` is missing.
 9. **onDisconnect arming residual.** Allowing removal of a missing record lets a reader arm removal of a session id that does not exist yet. If a victim later writes under that exact id, the arming client's disconnect removes the victim's record. Session ids are random per instance, so this needs a guessed or reused id, and the effect is only that a session or presence entry disappears until the victim's next write.
 
