@@ -405,3 +405,67 @@ Findings 2, 5 and 8 are fixed, and the full-scene local write behind finding 4 i
 **Not measured here.** The stroke timing at 20k/50k with coalesced local writes (`--only=size`); the merge fix above was measured before this change landed.
 
 **Harness changes.** `core-cas-race.mjs` (new); `core-areas.mjs` concurrency reports `commitMs`; `dev-env.mjs` and `tests/v2-wire/e2e-helpers.mjs` accept any `.vite*` dependency cache, so the e2e suite runs against `core-vite-server.mjs` (its `.vite-core-stress` cache broke sign-in).
+
+## Fixes: big boards and contention (backlog items 11–13, 2026-11-28)
+
+Per-frame work on big boards now scales with what changed, the cold open's decode runs in a worker, and the save loop stops spending a CAS on an attempt it already knows has lost. Before and after ran back to back on the same private Vite (:5173, dev project, `core-vite-server.mjs`). For "before", the server served the `HEAD` versions of the 11 changed source files (`CORE_VITE_GIT_REF=HEAD CORE_VITE_GIT_FILES=…`, a new option); nothing else differed. Other tracks shared the machine (a SonarQube scan, emulators), so single numbers carry noise.
+
+### What changed
+
+| Item | Change | Code |
+|---|---|---|
+| 11 per frame | The session's view keeps an id index with positions (`ViewIndex`). A frame costs one lookup and an identity check per element; `mergeElements` and `changedElements` no longer build maps over the whole view. Remote updates cost what they carry. Same semantics as `mergeElements` (randomized equivalence test; duplicate ids fall back to it). | `board-core/view-index.ts:24-140`; `v2-board-session.ts:482`, `:549-565`, `:635` |
+| 11 per frame | The view's dirty state is kept per changed id (`IncrementalDirtySet`) and recomputed once per new base (a commit or an adopted head), not per frame. | `dirty.ts:39-95`; `v2-board-session.ts` `isDirty` |
+| 11 per frame | `surelySameContent`: a reference-first structural comparison before content signatures. Copies of an element share nested values, so the first edit after load no longer builds two canonical signatures per element. | `merge.ts:87-140`, `:300` |
+| 11 per frame | The snapshotter compares stamps instead of building a stamp string per element per frame. | `merge.ts:358` |
+| 11 per frame | Adapter: the known-elements map is updated in place; vanished elements are detected by counting instead of building a set; the fractional-index sort is skipped when the scene is already in order. | `scene-adapter.ts:96`, `:168-171`, `:230-237` |
+| 11 per frame | Scene observation (`scene-session.ts`, approved by the orchestrator) compares stored stamps instead of building a fingerprint string over all elements: about 15 ms → 0.8 ms per changed frame at 50k (Node), 0.35 ms for an identical frame. | `scene/scene-session.ts:31-83` |
+| 11 local store | IndexedDB backend: each update also writes a small token beside the record and remembers what it wrote. The next update reads only the token and, while it is still ours, does not read the whole record back. 50k-element record in real Chrome: update 2.7 s → 0.9–1.0 s. Any writer through the backend (another tab, a fixture) changes the token and forces a full read. | `local-scene-store.ts:200-295`; checked by `tests/v2-dev/core-idb-check.mjs` |
+| 11 local store | A commit is recorded by the next coalesced local write (`base` option) instead of `markPersisted` reading and rewriting the whole record per commit. `pending` is still computed on the merged record (B07). | `v2-board-session.ts:266`, writer `:220-237`; `local-scene-store.ts:349` |
+| 11 local store | Accepted cloud scenes (on open and for every adopted head) are stored coalesced: on open 2 s after the load (`LOAD_CLOUD_WRITE_DELAY_MS`), so off the open path; heads 200 ms later, newest only. A queued local write stores the waiting scene with the view; flush and dispose write it at once (B11). | `v2-board-session.ts:136`, `:577-625` |
+| 11 local store | Local-only boards: `maybeCheckpoint` remembers the newest checkpoint's time instead of reading the checkpoint list (up to 50 scenes) on every edit. | `local-scene-store.ts:457` |
+| 11 open | Scene objects of 512 KB or more are decoded in a worker (gunzip, UTF-8, `JSON.parse`, validation). Elements come back as JSON text in 2,000-element chunks, each parsed in its own task. It falls back to the main thread when workers are missing or fail; scene errors stay `SceneFormatError`. History previews use it too. | `scene-decode.ts`, `scene-decode.worker.ts`; `cloud-scene-store.ts:100`; `history-client.ts:113` |
+| 12 | The save loop tracks the newest announced head. An attempt is not uploaded when a newer head is already known, stops waiting for its upload when one is announced, and is not committed if the head moved meanwhile. It merges onto the new head instead of paying a CAS, a backoff and a re-download for a certain conflict. When the merged content equals the new head (a peer committed it), nothing is uploaded. Real CAS conflicts back off with full jitter (250 ms base, 4 s cap). | `cloud-scene-store.ts:311-350`, `:580-620`, `:633-670`, `:867` |
+| 13 | Own uploads that no commit can reference are deleted: abandoned attempts (once their upload settles); uploads finished after dispose (same user only, B08); attempts whose commit failed before applying, once their revision is known to hold another object (the CAS admits one object per revision). Lost replies with an unknown outcome are still never deleted (B17). | `cloud-scene-store.ts:358-376` |
+
+**Not changed, and why.**
+
+- Excalidraw's own work dominates what is left of the open: `restoreElements` (editor `initial-elements.ts`, outside this track) plus the first render of 50,000 elements is the 3–7 s task that remains. It needs the whole element set at once (bindings), so it was not chunked here.
+- A full local write still serializes the whole record: about 0.9 s at 50k, at most once per three times its duration while editing. Making it incremental would change the record format, which e2e fixtures read directly.
+
+### Results
+
+**Size** (`--only=size --sizes=5000,20000,50000`):
+
+| Elements | 40-move stroke: wall, max long task | Single edit → commit | Cold open: all elements, max long task | Round trip |
+|---:|---|---|---|---|
+| 5,000 | 908 ms, 106 ms → 812 ms, 68 ms | 2.9 → 2.4 s | 10.1 s, 3.0 s → 8.6 s, 2.7 s | identical |
+| 20,000 | 2,611 ms, 375 ms → 999 ms, 187 ms | 4.7 → 3.5 s | 16.3 s, 4.6 s → 9.5 s, 2.5 s | identical |
+| 50,000 | 11,035 ms, 1,239 ms → **1,957 ms, 435 ms** | 9.3 → 4.7 s | 21.4 s, 6.5 s → **14.3 s, 3.0 s** | identical |
+
+- Whole-board save at 50k: edit → head committed 11.2 → 6.8 s; main-thread long tasks during it 5.0 → 2.8 s.
+- Local-only board, 50k stroke (`core-profile.mjs --n=50000`): 9.1 → 4.0 s; board-core self time 6.9 → 1.8 s.
+- Cold-open CPU profile (`core-open-profile.mjs`, new): board-core main-thread time 4.0 → 1.9 s, and the decode is about 25 tasks of about 50 ms each. The longest remaining tasks are Excalidraw's restore and first render.
+- Unit tests pin the per-frame cost structurally: no map or set over the whole scene per frame, in the session or the adapter.
+
+**Concurrency** (`--only=preflight,concurrency --conc=5,10 --conc-secs=60`, mixed ops, one session offline for 20 s):
+
+| Sessions | Ops | Commits/min | CAS conflicts | Commit errors (resolved) | Scene uploads (KB) | Downloads | All synced after stop | Pages == head | Lost / resurrected | Orphans |
+|---:|---:|---:|---:|---:|---:|---:|---|---|---|---:|
+| 5 before | 536 | 19.0 | 35 | 11 | 65 (357) | 111 | 3–5 s | +1 s | 0 / 0 | 0 |
+| 5 after | 530 | **24.6** | **23** | 7 | 83 (445) | 129 | 6–13 s | +1 s | 0 / 0 | 0 |
+| 10 before | 1,004 | 20.7 | 106 | 19 | 146 (1,018) | 268 | 8–11 s | +1 s | 0 / 0 | 0 |
+| 10 after | 981 | 20.7 | **50** | 13 | **129** (1,067) | 236 | 11–14 s | +1 s | 0 / 0 | 0 |
+
+- Conflicts per commit fell from 1.8 to 0.9 (5 sessions) and from 5.0 to 2.4 (10 sessions). Uploads per commit at 10 sessions fell from 7.0 to 6.1.
+- **Throughput at 10 editors did not rise.** Every commit still needs one writer to finish an upload (about 1.2 s) and its CAS with no other commit in between. That round trip caps a board at roughly 20–35 commits per minute; raising it needs a different write path (for example small delta objects or a server-side merge), not tuning.
+- "Synced after stop" is a few seconds longer: losers now wait a jittered backoff (up to 4 s) instead of retrying in step.
+- **Head CAS race** (`core-cas-race.mjs --k=6 --rounds=10`): exactly one winner in 10/10 rounds, 0 violations, uncontended commit p50 502 ms.
+- **Orphans:** none in either run. The runs that showed 1–2 earlier came from sessions disposed mid-save and failed commits; the unit tests below prove each deletion path, and the daily sweep stays the backstop.
+
+**Tests.** `pnpm test:v2-client` 76/76 (new: `big-board.test.ts`, `scene-session.test.ts`, five contention tests in `cloud-scene-store.test.ts`, decode and guard tests in `merge.test.ts`); `pnpm test:v2-wire` 27/27 (new: the big-board adapter test); `tsc --noEmit` clean; `run-e2e.mjs --dev` 24/24 with 0 page errors.
+
+- These fail on the old code: no whole-scene map or set per frame (session and adapter); no signatures on the first edit after load; no re-read of the checkpoint list per edit; a superseded upload gets no CAS and is deleted; a failed-before-apply attempt and a post-dispose upload leave no object.
+- Invariants pinned: `ViewIndex` equals `mergeElements` over 400 randomized rounds (duplicates, view-only ids); undo to the head is clean (B66); the record stays pending until the head covers it (B07); a lost reply is recognised and kept (B17); nothing is written under another user (B08); the cloud scene reaches the device on dispose (B11); scene-session publishes on every stamp, theme, background and file change and skips identical frames.
+
+**Harness changes.** `core-vite-server.mjs` (`CORE_VITE_GIT_REF`, `CORE_VITE_GIT_FILES`); `core-open-profile.mjs` and `core-idb-check.mjs` (new); `core-areas.mjs` concurrency reports `commitsPerMin` and `orphanObjects`.

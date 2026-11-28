@@ -17,7 +17,6 @@
 import type { BoardHistory, BoardRole, BoardScene, HistoryPage, RestoreResult, SceneFile } from './board-session'
 import type { CloudBackend } from './cloud-backend'
 import {
-  decodeSceneObject,
   fileObjectPath,
   timestampToMillis,
   type SaveReason,
@@ -26,6 +25,7 @@ import {
 } from './format'
 import type { LocalSceneStore } from './local-scene-store'
 import { mergeElements, replaceSceneTransform } from './merge'
+import { decodeSceneObjectOffThread } from './scene-decode'
 import { bytesToDataUrl, systemClock, type Clock, type Connectivity } from './runtime'
 
 export class HistoryOfflineError extends Error {
@@ -110,7 +110,7 @@ export function createCloudHistory<E extends SceneElement>(options: CloudHistory
     const revision = Number(versionId)
     const version = await options.backend.readVersion(options.boardId, revision)
     if (!version) throw new Error(`Version ${versionId} not found`)
-    const object = (await decodeSceneObject(await options.backend.getObject(version.objectPath))) as SceneObject<E>
+    const object = (await decodeSceneObjectOffThread(await options.backend.getObject(version.objectPath))) as SceneObject<E>
     const known = options.knownFiles()
     const files: Record<string, SceneFile> = {}
     await Promise.all(

@@ -200,8 +200,26 @@ export class MemoryKeyValueBackend implements KeyValueBackend {
 
 const DB_NAME = 'open-excalidraw-board-core-v2'
 
-/** IndexedDB backend (browser). One database, two object stores. */
+/**
+ * Key of the write token stored next to each record (same object store: no schema upgrade, which
+ * an open tab of an older version would block). Record keys never contain `#` (board ids are
+ * `[A-Za-z0-9_-]`).
+ */
+export const WRITE_TOKEN_SUFFIX = '#w'
+
+/**
+ * IndexedDB backend (browser). One database, two object stores.
+ *
+ * Big boards (backlog item 11): reading a record back deserializes the whole scene on the main
+ * thread (about 0.5 s at 50,000 elements), and every `update` used to read before writing. Each
+ * update also writes a small random token next to the record and keeps the value it wrote in
+ * memory. The next update reads only the token: when it is still ours, no other writer (another
+ * tab or another backend instance) touched the record since, so the remembered value is the stored
+ * one and the record is not read again. Any other writer through this backend changes the token.
+ * Values given to and returned by `fn` must be treated as immutable (all callers build new objects).
+ */
 export function createIndexedDbBackend(dbName: string = DB_NAME): KeyValueBackend {
+  const written = new Map<string, { token: string; value: unknown }>()
   let opening: Promise<IDBDatabase> | null = null
   const open = () =>
     (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -227,22 +245,43 @@ export function createIndexedDbBackend(dbName: string = DB_NAME): KeyValueBacken
     },
     async update<T>(store: LocalStoreName, key: string, fn: (current: T | undefined) => T | undefined) {
       const db = await open()
+      const cacheKey = `${store}/${key}`
+      const tokenKey = `${key}${WRITE_TOKEN_SUFFIX}`
       return new Promise<T | undefined>((resolve, reject) => {
         const tx = db.transaction(store, 'readwrite')
         const objectStore = tx.objectStore(store)
         let result: T | undefined
-        const read = objectStore.get(key)
-        read.onsuccess = () => {
+        let token: string | null = null
+        const apply = (current: T | undefined) => {
           try {
-            result = fn(read.result as T | undefined)
-            if (result === undefined) objectStore.delete(key)
-            else objectStore.put(result, key)
+            result = fn(current)
+            if (result === undefined) {
+              objectStore.delete(key)
+              objectStore.delete(tokenKey)
+            } else {
+              token = randomId()
+              objectStore.put(result, key)
+              objectStore.put(token, tokenKey)
+            }
           } catch (error) {
             tx.abort()
             reject(error)
           }
         }
-        tx.oncomplete = () => resolve(result)
+        const readRecord = () => {
+          const read = objectStore.get(key)
+          read.onsuccess = () => apply(read.result as T | undefined)
+        }
+        const mine = written.get(cacheKey)
+        written.delete(cacheKey) // re-set only once this transaction commits
+        if (mine) {
+          const check = objectStore.get(tokenKey)
+          check.onsuccess = () => (check.result === mine.token ? apply(mine.value as T) : readRecord())
+        } else readRecord()
+        tx.oncomplete = () => {
+          if (token !== null) written.set(cacheKey, { token, value: result })
+          resolve(result)
+        }
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error)
       })
@@ -281,6 +320,9 @@ interface CheckpointList<E extends SceneElement> {
 export class LocalSceneStore<E extends SceneElement = SceneElement> {
   readonly key: string
   private readonly clock: Clock
+  /** createdAt of the newest local checkpoint this store knows of (null: not read yet / none). */
+  private newestCheckpointAt: number | null = null
+  private checkpointing: Promise<void> | null = null
 
   constructor(
     private readonly options: { backend: KeyValueBackend; boardId: string; ownerUid: string | null; clock?: Clock },
@@ -300,7 +342,12 @@ export class LocalSceneStore<E extends SceneElement = SceneElement> {
    */
   async writeLocalEdit(
     scene: BoardScene<E>,
-    options: { isDirty: (scene: BoardScene<E>) => boolean; downloaded?: boolean },
+    options: {
+      isDirty: (scene: BoardScene<E>) => boolean
+      downloaded?: boolean
+      /** A cloud commit made since the last write: recorded as the new base (what markPersisted did). */
+      base?: { revision: number | null }
+    },
   ): Promise<LocalSceneRecord<E>> {
     const now = this.clock.now()
     const record = await this.options.backend.update<LocalSceneRecord<E>>('scenes', this.key, (current) => {
@@ -311,8 +358,8 @@ export class LocalSceneStore<E extends SceneElement = SceneElement> {
         scene: merged,
         pending: options.isDirty(merged),
         downloaded: options.downloaded ?? current?.downloaded ?? false,
-        baseRevision: current?.baseRevision ?? null,
-        baseTime: current?.baseTime ?? null,
+        baseRevision: options.base ? options.base.revision : (current?.baseRevision ?? null),
+        baseTime: options.base ? now : (current?.baseTime ?? null),
         savedAt: now,
       }
     })
@@ -402,17 +449,30 @@ export class LocalSceneStore<E extends SceneElement = SceneElement> {
       }
       return { items }
     })
+    this.newestCheckpointAt = Math.max(this.newestCheckpointAt ?? 0, checkpoint.createdAt)
     return checkpoint
   }
 
   /** Adds a checkpoint of `previous` when the newest one is older than the interval. */
   async maybeCheckpoint(previous: BoardScene<E>, reason: SaveReason): Promise<void> {
     if (previous.elements.length === 0 && reason === 'edit') return
-    const list = await this.options.backend.get<CheckpointList<E>>('checkpoints', this.key)
-    const newest = list?.items[0]
-    const due = !newest || this.clock.now() - newest.createdAt >= CHECKPOINT_INTERVAL_MS
-    if (due || reason === 'restore' || reason === 'import')
-      await this.addCheckpoint(previous, reason === 'edit' ? 'edit' : reason)
+    // Called on every local-only edit (about every frame while drawing): reading the checkpoint
+    // list each time (up to 50 whole scenes) dominated drawing on big local boards (item 11). The
+    // newest checkpoint's time is remembered; another tab's checkpoint can at worst add one more.
+    const recent = this.newestCheckpointAt !== null && this.clock.now() - this.newestCheckpointAt < CHECKPOINT_INTERVAL_MS
+    if (recent && reason === 'edit') return
+    if (this.checkpointing && reason === 'edit') return this.checkpointing
+    const before = this.checkpointing
+    this.checkpointing = (async () => {
+      await before?.catch(() => {})
+      const list = await this.options.backend.get<CheckpointList<E>>('checkpoints', this.key)
+      const newest = list?.items[0]
+      this.newestCheckpointAt = newest?.createdAt ?? null
+      const due = !newest || this.clock.now() - newest.createdAt >= CHECKPOINT_INTERVAL_MS
+      if (due || reason === 'restore' || reason === 'import')
+        await this.addCheckpoint(previous, reason === 'edit' ? 'edit' : reason)
+    })().finally(() => (this.checkpointing = null))
+    return this.checkpointing
   }
 
   async listCheckpoints(): Promise<LocalCheckpoint<E>[]> {

@@ -76,6 +76,64 @@ export function contentSignature(element: SceneElement): string {
   return canonicalStringify(copy)
 }
 
+const TRANSPORT_FIELD_SET: ReadonlySet<string> = new Set(TRANSPORT_FIELDS)
+
+/**
+ * Fast positive check that two elements have the same content (transport fields ignored): true
+ * only when equal `contentSignature`s are certain. Copies of one element share their nested values,
+ * so this is usually a shallow pass with no strings built; `false` means "compare signatures".
+ * Building two canonical signatures per element was the first-edit cost on big boards (item 11).
+ */
+export function surelySameContent(a: SceneElement, b: SceneElement): boolean {
+  if (a === b) return true
+  const ra = a as unknown as Record<string, unknown>
+  const rb = b as unknown as Record<string, unknown>
+  let counted = 0
+  for (const key in ra) {
+    if (TRANSPORT_FIELD_SET.has(key)) continue
+    const va = ra[key]
+    if (va === undefined) continue
+    if (!plainEqual(va, rb[key])) return false
+    counted++
+  }
+  for (const key in rb) {
+    if (TRANSPORT_FIELD_SET.has(key) || rb[key] === undefined) continue
+    if (--counted < 0) return false
+  }
+  return counted === 0
+}
+
+function plainEqual(a: unknown, b: unknown, depth = 0): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 8) return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i]
+      const y = b[i]
+      if (x === undefined || y === undefined) return false // JSON turns these into null: let signatures decide
+      if (!plainEqual(x, y, depth + 1)) return false
+    }
+    return true
+  }
+  if (Array.isArray(b) || !isPlainObject(a) || !isPlainObject(b)) return false
+  const ra = a as Record<string, unknown>
+  const rb = b as Record<string, unknown>
+  let counted = 0
+  for (const key in ra) {
+    if (ra[key] === undefined) continue
+    if (!plainEqual(ra[key], rb[key], depth + 1)) return false
+    counted++
+  }
+  for (const key in rb) if (rb[key] !== undefined && --counted < 0) return false
+  return counted === 0
+}
+
+function isPlainObject(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
 // ---- Version index (persisted-version tracking) ----
 
 export type VersionIndex = ReadonlyMap<string, VersionStamp>
@@ -239,8 +297,7 @@ export class VersionGuard {
         return element
       }
       if (known.element === element) return element
-      const signature = this.signature(element)
-      if (signature === this.knownSignature(known)) {
+      if (surelySameContent(element, known.element) || this.signature(element) === this.knownSignature(known)) {
         // Same content: compare by identity next time (the caller reuses unchanged objects).
         if (element.version === known.version && element.versionNonce === known.versionNonce) known.element = element
         return element
@@ -249,6 +306,7 @@ export class VersionGuard {
       // newer remote copy reached the canvas), not a user edit: never bump it above the newer
       // copy, or it would resurrect deleted elements. LWW keeps the newer copy.
       if (element.version < known.version) return element
+      const signature = this.signature(element)
       const next = {
         ...element,
         version: Math.max(element.version, known.version) + 1,
@@ -298,19 +356,27 @@ export class VersionGuard {
  * mutating them.
  */
 export class ElementSnapshotter {
-  private readonly copies = new WeakMap<object, { stamp: string; copy: SceneElement }>()
+  /** The copy carries the stamp it was taken at (no per-frame stamp strings: big boards, item 11). */
+  private readonly copies = new WeakMap<object, SceneElement>()
 
   snapshot<E extends SceneElement>(elements: readonly E[]): E[] {
-    return elements.map((element) => this.one(element))
+    const out = new Array<E>(elements.length)
+    for (let i = 0; i < elements.length; i++) out[i] = this.one(elements[i])
+    return out
   }
 
   one<E extends SceneElement>(element: E): E {
-    const stamp = `${element.version}:${element.versionNonce}:${element.updated ?? ''}`
-    const cached = this.copies.get(element)
-    if (cached && cached.stamp === stamp) return cached.copy as E
-    const copy = { ...element }
-    this.copies.set(element, { stamp, copy })
-    return copy
+    const copy = this.copies.get(element)
+    if (
+      copy &&
+      copy.version === element.version &&
+      copy.versionNonce === element.versionNonce &&
+      copy.updated === element.updated
+    )
+      return copy as E
+    const next = { ...element }
+    this.copies.set(element, next)
+    return next
   }
 }
 

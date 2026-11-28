@@ -421,3 +421,124 @@ test('a CAS denial whose re-read still shows the old head (stale server read) is
   store.dispose()
   other.dispose()
 })
+
+// ---- Contention (backlog items 12, 13) ----
+
+/** Holds `putObject` for scene objects of `boardId` until released; counts them. */
+function gatePuts(backend: MemoryCloudBackend) {
+  const put = backend.putObject.bind(backend)
+  const gate = { held: [] as Array<() => void>, puts: [] as string[], enabled: true }
+  backend.putObject = async (path: string, bytes: Uint8Array) => {
+    gate.puts.push(path)
+    if (gate.enabled && path.includes('/scenes/')) await new Promise<void>((resolve) => gate.held.push(resolve))
+    return put(path, bytes)
+  }
+  return gate
+}
+
+const watch = (backend: MemoryCloudBackend, id: string, store: CloudSceneStore<El>) =>
+  backend.watchHead(id, (head) => store.notifyHead(head))
+
+test('a newer head announced during the upload: no commit attempt for it, the upload is deleted, edits merge onto the new head', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  const unwatch = watch(backend, id, a)
+  const gate = gatePuts(backend)
+  const saved = a.enqueue(scene([el('from-a', 1, 1)]), { immediate: true })
+  await waitFor(() => gate.held.length === 1, 2000, 'a uploading')
+  const abandoned = gate.puts[0]
+  gate.enabled = false
+  await b.enqueue(scene([el('from-b', 1, 1)]), { immediate: true }) // b wins revision 1
+  const commitsBefore = backend.calls.commit
+  await saved
+  gate.held.splice(0).forEach((release) => release()) // the abandoned upload lands late
+  await waitFor(() => !backend.objects.has(abandoned), 2000, 'abandoned upload deleted')
+  assert.equal(backend.calls.commit - commitsBefore, 1, 'one commit: never a CAS for the stale upload')
+  assert.equal(backend.heads.get(id)!.revision, 2)
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.equal(backend.sceneObjectCount(id), 2, 'only committed objects remain (revision 1 kept as a version by the fake)')
+  unwatch()
+  a.dispose()
+  b.dispose()
+})
+
+test('edits already in the newer head (a peer committed what it saw live) are not uploaded again', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  const unwatch = watch(backend, id, a)
+  const gate = gatePuts(backend)
+  const shared = el('shared', 2, 5)
+  const saved = a.enqueue(scene([shared]), { immediate: true })
+  await waitFor(() => gate.held.length === 1, 2000, 'a uploading')
+  gate.enabled = false
+  await b.enqueue(scene([{ ...shared }]), { immediate: true })
+  const puts = gate.puts.length
+  await saved
+  gate.held.splice(0).forEach((release) => release())
+  assert.equal(gate.puts.length, puts, 'no second upload: the head already has the content')
+  assert.equal(backend.heads.get(id)!.revision, 1)
+  assert.equal(a.hasPending, false)
+  unwatch()
+  a.dispose()
+  b.dispose()
+})
+
+test('a commit that failed before applying leaves no orphan once its revision is taken by our retry (B17 kept)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  backend.failCommits = 1 // unavailable before applying: outcome unknown to the client
+  await waitForSave(store, scene([el('a', 1, 1)]))
+  assert.equal(backend.heads.get(id)!.revision, 1)
+  await waitFor(() => backend.sceneObjectCount(id) === 1, 2000, 'lost attempt deleted')
+  assert.equal(backend.objects.has(backend.heads.get(id)!.objectPath), true)
+  // A lost reply whose commit applied is still recognised and never deleted (B17).
+  backend.loseReplies = 1
+  await waitForSave(store, scene([el('a', 2, 2)]))
+  assert.equal(backend.heads.get(id)!.revision, 2)
+  assert.equal(backend.objects.has(backend.heads.get(id)!.objectPath), true)
+  store.dispose()
+})
+
+async function waitForSave(store: CloudSceneStore<El>, value: BoardScene<El>) {
+  store.enqueue(value, { immediate: true })
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'saved')
+}
+
+test('an upload finished after the session was disposed is deleted, never committed (B08)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await store.load()
+  const gate = gatePuts(backend)
+  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  await waitFor(() => gate.held.length === 1, 2000, 'uploading')
+  store.dispose()
+  gate.held.splice(0).forEach((release) => release())
+  await waitFor(() => backend.calls.delete === 1, 2000, 'own upload deleted')
+  assert.equal(backend.calls.commit, 0)
+  assert.equal(backend.sceneObjectCount(id), 0)
+})
+
+test('writers that lost a CAS race retry with full jitter, and still converge', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const delays: number[] = []
+  const clock = { ...systemClock, setTimeout: (fn: () => void, ms: number) => (delays.push(ms), systemClock.setTimeout(fn, ms)) }
+  const stores = Array.from({ length: 4 }, () =>
+    new CloudSceneStore<El>({ boardId: id, backend, ...fast, conflictBaseMs: 40, clock }),
+  )
+  await Promise.all(stores.map((s) => s.load()))
+  await Promise.all(stores.map((s, i) => s.enqueue(scene([el(`w${i}`, 1, 1)]), { immediate: true })))
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['w0', 'w1', 'w2', 'w3'])
+  const jitters = delays.filter((ms) => ms <= 40 * 8 && ms !== 0)
+  assert.ok(new Set(jitters).size > 1 || jitters.length <= 1, `jittered retries ${jitters}`)
+  stores.forEach((s) => s.dispose())
+})

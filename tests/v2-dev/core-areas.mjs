@@ -724,7 +724,16 @@ async function concurrencyOne(ctx, n, secs) {
   const commitMs = (await Promise.all(pages.map((p) => L.events(p)))).flat().filter((e) => e.k === 'commit').map((e) => e.t1 - e.t0)
   res.commitMs = { p50: Math.round(L.percentile(commitMs, 50)), p95: Math.round(L.percentile(commitMs, 95)), n: commitMs.length }
   res.headWrites = hs.head.revision - head0.revision
+  res.commitsPerMin = +((res.headWrites / res.editPhaseS) * 60).toFixed(1)
   res.storageObjectsDelta = (await L.adminObjects(boardId)).length - objects0
+  // Scene objects neither the head nor a version references (orphans; the trigger's own deletes of
+  // replaced objects take about a second, so wait a little first).
+  await sleep(8000)
+  {
+    const head = await L.adminHead(boardId)
+    const referenced = new Set([head.objectPath, ...(await L.adminVersions(boardId)).map((v) => v.objectPath)])
+    res.orphanObjects = (await L.adminObjects(boardId)).filter((o) => !referenced.has(o.name)).length
+  }
   res.versionsCreated = (await L.adminVersions(boardId)).length - versions0
   res.gzKB = L.kb(hs.gzBytes)
   for (const p of pages) await p.browserContext().close().catch(() => {})

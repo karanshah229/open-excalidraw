@@ -20,7 +20,8 @@ import { fakeExcalidraw, manualFrames, refsFor, type FakeExcalidrawOptions } fro
 
 let n = 0
 const board = () => `wire-${++n}`
-const fast = { debounceMs: 10, conflictBaseMs: 1, retryBaseMs: 10, retryMaxMs: 30 }
+// No minimum interval between saves: these tests wait for consecutive commits (cadence is tested in cloud-scene-store).
+const fast = { debounceMs: 10, minIntervalMs: 0, conflictBaseMs: 1, retryBaseMs: 10, retryMaxMs: 30 }
 
 async function setup(
   options: {
@@ -387,5 +388,59 @@ test('load normalisation of colliding keys is not saved with the first edit', as
   assert.equal(edited.version, 2)
   assert.equal(edited.index, q.index)
   assert.notEqual(edited.index, 'a1')
+  ctx.session.dispose()
+})
+
+/** Counts `new Map(array)` / `new Set(array)` over at least `min` entries while `run` runs. */
+function countBigCollections(min: number, run: () => void): number {
+  const OriginalMap = globalThis.Map
+  const OriginalSet = globalThis.Set
+  let count = 0
+  const big = (iterable: any) => Array.isArray(iterable) && iterable.length >= min
+  globalThis.Map = class extends OriginalMap<any, any> {
+    constructor(iterable?: any) {
+      super(iterable)
+      if (big(iterable)) count++
+    }
+  } as MapConstructor
+  globalThis.Set = class extends OriginalSet<any> {
+    constructor(iterable?: any) {
+      super(iterable)
+      if (big(iterable)) count++
+    }
+  } as SetConstructor
+  try {
+    run()
+  } finally {
+    globalThis.Map = OriginalMap
+    globalThis.Set = OriginalSet
+  }
+  return count
+}
+
+test('drawing on a big board: onChange builds no map over the whole scene per frame; vanished elements still become tombstones (B01)', async () => {
+  const ctx = await setup()
+  ctx.refs.userHasInteractedRef.current = true
+  const board = Array.from({ length: 3000 }, (_, i) => el(`e${i}`, 1, 1, { x: i, index: `a${String(i).padStart(5, '0')}` }))
+  ctx.excalidraw.setElements(board)
+  change(ctx)
+  const stroke: any = el('stroke', 1, 1, { index: 'b0' })
+  const big = countBigCollections(1000, () => {
+    for (let frame = 1; frame <= 20; frame++) {
+      stroke.version = frame
+      stroke.versionNonce = frame
+      stroke.x = frame
+      ctx.excalidraw.setElements([...board, stroke])
+      change(ctx)
+    }
+  })
+  assert.equal(big, 0, 'adapter and session do per-frame work without whole-scene maps')
+  // A programmatic replace that drops an element still tombstones it (the slow path).
+  ctx.excalidraw.setElements([...board.slice(1), stroke])
+  change(ctx)
+  await ctx.session.flush()
+  const head = await headElements(ctx.cloud, ctx.boardId)
+  assert.equal(head.find((e: any) => e.id === 'e0')?.isDeleted, true)
+  assert.equal(head.find((e: any) => e.id === 'stroke')?.version, 20)
   ctx.session.dispose()
 })

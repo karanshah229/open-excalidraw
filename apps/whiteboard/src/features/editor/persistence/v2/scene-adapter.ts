@@ -86,11 +86,16 @@ export function isGestureActive(appState: Record<string, any> | null | undefined
  */
 export function orderByFractionalIndex<E extends { id: string; index?: unknown }>(elements: E[]): E[] {
   if (!elements.every((element) => typeof element.index === 'string')) return elements
-  return [...elements].sort((a, b) => {
+  const compare = (a: E, b: E) => {
     const ai = a.index as string
     const bi = b.index as string
     return ai < bi ? -1 : ai > bi ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-  })
+  }
+  // Usually already in order (the canvas plus a few appended remote elements): one linear check
+  // instead of an O(n log n) sort of the whole scene per remote update (big boards, item 11).
+  let sorted = true
+  for (let i = 1; i < elements.length && sorted; i++) sorted = compare(elements[i - 1], elements[i]) <= 0
+  return sorted ? [...elements] : [...elements].sort(compare)
 }
 
 /**
@@ -156,8 +161,13 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
   /** Elements whose canvas key is a local re-index (see `LocalKey`), by id. */
   const localKeys = new Map<string, LocalKey>()
 
+  /**
+   * Updated in place: a frame costs one lookup per element instead of a new map over the whole
+   * scene (big boards, backlog item 11). Rebuilt only when ids vanished or repeat.
+   */
   const remember = (elements: readonly any[]) => {
-    known = new Map(elements.map((element) => [element.id, element]))
+    for (const element of elements) if (known.get(element.id) !== element) known.set(element.id, element)
+    if (known.size !== elements.length) known = new Map(elements.map((element) => [element.id, element]))
   }
 
   /**
@@ -221,10 +231,14 @@ export function createV2SceneAdapter(refs: V2SceneRefs, getDeps: () => V2SceneDe
   /** Elements known before but missing now (reset, programmatic replace) are deleted, not forgotten (B01). */
   const tombstoneVanished = (elements: readonly any[]): any[] => {
     if (!refs.userHasInteractedRef.current) return [...elements]
-    const present = new Set(elements.map((element) => element.id))
+    // Nothing vanished when every known id is still present (the usual frame): no set over the scene.
+    let present = 0
+    for (const element of elements) if (known.has(element.id)) present++
+    if (present === known.size) return [...elements]
+    const ids = new Set(elements.map((element) => element.id))
     const tombstones: any[] = []
     for (const [id, element] of known)
-      if (!present.has(id) && !element.isDeleted)
+      if (!ids.has(id) && !element.isDeleted)
         tombstones.push({
           ...element,
           isDeleted: true,

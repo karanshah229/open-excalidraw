@@ -250,3 +250,41 @@ test('VersionGuard.normalize costs what changed, not the scene size (dev stress 
   assert.equal(bumped.length, 1)
   assert.equal(bumped[0].version, 2)
 })
+
+test('off-thread scene decode: chunked result equals decodeSceneObject; scene errors stay SceneFormatError', async () => {
+  const { encodeSceneObject, decodeSceneObject: decode, SceneFormatError } = await import(
+    '../../apps/whiteboard/src/features/board-core/format'
+  )
+  const decoder = await import('../../apps/whiteboard/src/features/board-core/scene-decode')
+  // Run the real worker module in-process: `self` is a fake worker scope.
+  const scope: any = {}
+  ;(globalThis as any).self = scope
+  await import('../../apps/whiteboard/src/features/board-core/scene-decode.worker')
+  delete (globalThis as any).self
+  let terminated = 0
+  class InProcessWorker {
+    onmessage: ((event: { data: unknown }) => void) | null = null
+    onerror: unknown = null
+    postMessage(data: unknown) {
+      scope.postMessage = (message: unknown) => setTimeout(() => this.onmessage?.({ data: message }))
+      void scope.onmessage({ data })
+    }
+    terminate() {
+      terminated++
+    }
+  }
+  decoder.setSceneDecodeWorkerFactory(() => new InProcessWorker() as unknown as Worker)
+  try {
+    const elements = Array.from({ length: 5000 }, (_, i) =>
+      el(`e${i}`, 1, 1, { points: Array.from({ length: 30 }, (_, k) => [k * Math.random(), k]) }),
+    )
+    const bytes = await encodeSceneObject({ formatVersion: 2, elements, appState: { theme: 'dark' }, files: {}, fileIds: [] })
+    assert.ok(bytes.byteLength >= decoder.OFF_THREAD_DECODE_MIN_BYTES, `${bytes.byteLength} bytes is off-thread size`)
+    assert.deepEqual(await decoder.decodeSceneObjectOffThread(bytes), await decode(bytes))
+    assert.equal(terminated, 1)
+    const broken = new Uint8Array(decoder.OFF_THREAD_DECODE_MIN_BYTES + 10)
+    await assert.rejects(decoder.decodeSceneObjectOffThread(broken), (error: Error) => error instanceof SceneFormatError)
+  } finally {
+    decoder.setSceneDecodeWorkerFactory(null)
+  }
+})

@@ -29,7 +29,6 @@ import {
   ALWAYS_KEEP_PREVIOUS_REASONS,
   SAVE_DEBOUNCE_MS,
   SCENE_FORMAT_VERSION,
-  decodeSceneObject,
   packSceneObject,
   fileObjectPath,
   pickPersistedAppState,
@@ -42,6 +41,7 @@ import {
   type SceneObject,
 } from './format'
 import { canonicalStringify, mergeElements, pruneTombstones, referencedFileIds } from './merge'
+import { decodeSceneObjectOffThread } from './scene-decode'
 import {
   BoardContextChangedError,
   ValueStore,
@@ -97,7 +97,7 @@ export async function readCurrentObject<E extends SceneElement>(
   for (let attempt = 0; ; attempt++) {
     try {
       const bytes = await backend.getObject(head.objectPath)
-      return { head, object: (await decodeSceneObject(bytes)) as SceneObject<E> }
+      return { head, object: (await decodeSceneObjectOffThread(bytes)) as SceneObject<E> }
     } catch (error) {
       if (classifyError(error) !== 'not-found' || attempt >= 5) throw error
       // First a cheap read; if it still shows the missing object (it can be answered by a lagging
@@ -217,6 +217,10 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   /** Objects whose commit outcome is unknown (reply lost, B17); never deleted by us. */
   private readonly unconfirmed = new Map<string, SceneObject<E>>()
   private readonly uidAtStart: string | null
+  /** Newest head revision known (listener, adoption, commit), possibly not adopted yet. */
+  private seenRevision = 0
+  /** Saves waiting for their upload, told when a newer head is announced. */
+  private readonly headWaiters = new Set<() => void>()
 
   constructor(private readonly options: CloudSceneStoreOptions<E>) {
     this.clock = options.clock ?? systemClock
@@ -290,6 +294,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   /** Feed from a head listener (onSnapshot). Newer heads are adopted serially. */
   notifyHead(head: SceneHead | null): void {
     if (!head || (this.head && head.revision <= this.head.revision)) return
+    const newer = head.revision > this.seenRevision
+    if (newer) this.seenRevision = head.revision
     this.adoptChain = this.adoptChain
       .then(() => this.adoptHead(head))
       .catch((error) => {
@@ -297,6 +303,75 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
         if (classifyError(error) === 'invalid') this.publish({ phase: 'conflict', error: errorMessage(error) })
         else console.warn('[board-core] head refresh failed', error)
       })
+    // A save racing this head stops waiting for its upload (see saveOnce); adoption is chained above.
+    if (newer) for (const waiter of [...this.headWaiters]) waiter()
+  }
+
+  /** A head newer than `baseRevision` is known: a commit on that base would lose the CAS. */
+  private superseded(baseRevision: number | null): boolean {
+    return this.seenRevision > (baseRevision ?? 0) || (this.head?.revision ?? null) !== baseRevision
+  }
+
+  /**
+   * Resolves true when the upload finished, false as soon as a newer head is known (the CAS would
+   * fail): the save then merges onto that head instead of spending a commit round trip, a backoff
+   * and a re-download on a certain conflict (backlog item 12).
+   */
+  private uploadUnlessSuperseded(put: Promise<void>, baseRevision: number | null): Promise<boolean> {
+    return new Promise<boolean>((resolve, reject) => {
+      const onHead = () => {
+        if (!this.superseded(baseRevision)) return
+        this.headWaiters.delete(onHead)
+        resolve(false)
+      }
+      this.headWaiters.add(onHead)
+      put.then(
+        () => {
+          this.headWaiters.delete(onHead)
+          resolve(true)
+        },
+        (error) => {
+          this.headWaiters.delete(onHead)
+          reject(error)
+        },
+      )
+    })
+  }
+
+  /** Waits for the newer head to be adopted (listener chain, else a server read). */
+  private async catchUp(): Promise<void> {
+    await this.adoptChain
+    this.checkContext()
+    if ((this.head?.revision ?? 0) >= this.seenRevision) return
+    await this.refreshFromServer()
+    this.checkContext()
+    // The announced head could not be adopted (download failed, or a lagging read): stop treating
+    // it as known and let the CAS arbitrate, rather than looping on an announcement.
+    if ((this.head?.revision ?? 0) < this.seenRevision) this.seenRevision = this.head?.revision ?? 0
+  }
+
+  /**
+   * Best-effort removal of our own upload that no commit references (rules allow it for the
+   * uploader within 10 minutes, never the head's object). Never for a commit whose outcome is
+   * unknown (B17): only abandoned, lost-CAS, or provably superseded attempts (backlog item 13).
+   */
+  private deleteOwnUpload(path: string): void {
+    if (this.options.backend.uid() !== this.uidAtStart) return // never act under another user (B08)
+    void this.options.backend.deleteObject(path).catch(() => {})
+  }
+
+  /**
+   * Objects from attempts whose commit reply was lost (B17) are provably unreferenced once
+   * revision N is known to be another object, N being the revision they were written for: the
+   * CAS admits one object per revision. Older or unknown ones are left to the daily sweep (they may
+   * have been committed and kept as a version).
+   */
+  private dropLostAttempts(head: SceneHead): void {
+    for (const path of this.unconfirmed.keys()) {
+      if (path === head.objectPath || objectRevision(path) !== head.revision) continue
+      this.unconfirmed.delete(path)
+      this.deleteOwnUpload(path)
+    }
   }
 
   private async adoptHead(candidate: SceneHead, known?: SceneObject<E>): Promise<void> {
@@ -321,6 +396,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     // The commit reply may have adopted this head while files were hydrating.
     if (this.head && head.revision <= this.head.revision && this.hasBase) return
     this.head = head
+    if (head.revision > this.seenRevision) this.seenRevision = head.revision
     this.baseObject = object
     this.baseFiles = { ...this.baseFiles, ...files }
     this.hasBase = true
@@ -328,6 +404,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     // the base, but it is not a remote change. Its content came from this tab's view, so replaying
     // it to the editor would only open a remote-apply window that swallows the next edit.
     const own = cached !== undefined
+    this.dropLostAttempts(head)
     if (own) this.unconfirmed.clear()
     this.publish({})
     if (!own) this.options.onRemoteHead?.({ head, scene: this.baseScene() })
@@ -504,52 +581,91 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     try {
       if (!this.hasBase) await this.refreshFromServer() // B10: never save without a downloaded base
       const maxRetries = this.options.maxConflictRetries ?? 6
-      for (let attempt = 0; ; attempt++) {
+      let conflicts = 0
+      let superseded = 0
+      for (;;) {
         this.checkContext()
         const baseRevision = this.head?.revision ?? null
         const object = this.composeObject(snapshot)
+        // Also after adopting a newer head: our edits may already be in it (a peer committed what
+        // it saw live), so nothing is uploaded at all.
         if (!snapshot.force && this.baseObject && sameObjectContent(object, this.baseObject)) {
           this.acknowledge(snapshot, null)
           return
         }
         await this.uploadFiles(snapshot.scene.files, object.fileIds)
         const encoded = await packSceneObject(object)
-        const path = sceneObjectPath(this.boardId, (baseRevision ?? 0) + 1, randomId())
-        await this.options.backend.putObject(path, encoded.bytes, SCENE_CONTENT_TYPE, this.uploadMetadata())
-        this.checkContext()
-        this.unconfirmed.set(path, object)
-        const outcome = await this.commitOrDetectRace(baseRevision, {
-          objectPath: path,
-          sha256: encoded.sha256,
-          sizeBytes: encoded.sizeBytes,
-          elementCount: encoded.elementCount,
-          reason: snapshot.reason,
-          label: snapshot.reason === 'named' ? snapshot.label : null,
-          ownerId: this.binding().ownerId,
-          projectId: this.binding().projectId,
-        })
-        if (outcome.ok || outcome.current?.objectPath === path) {
-          const head = outcome.ok ? outcome.head : outcome.current!
-          this.head = head
-          this.baseObject = object
-          this.unconfirmed.clear()
-          this.acknowledge(snapshot, head)
-          return
+        if (!this.superseded(baseRevision)) {
+          const path = sceneObjectPath(this.boardId, (baseRevision ?? 0) + 1, randomId())
+          const put = this.options.backend.putObject(path, encoded.bytes, SCENE_CONTENT_TYPE, this.uploadMetadata())
+          const uploaded = await this.uploadUnlessSuperseded(put, baseRevision)
+          if (!uploaded) {
+            // A newer head arrived during the upload: this object can never be committed.
+            put.then(() => this.deleteOwnUpload(path)).catch(() => {})
+          } else if (this.disposed || this.options.backend.uid() !== this.uidAtStart || this.superseded(baseRevision)) {
+            this.deleteOwnUpload(path) // never committed (disposed, or the head moved meanwhile)
+          } else {
+            this.unconfirmed.set(path, object)
+            const result = await this.commitAttempt(snapshot, baseRevision, path, encoded)
+            if (result === 'done') return
+            if (++conflicts > maxRetries) throw new ConflictRetriesExhaustedError()
+            // Full jitter: writers that lost the same race do not all retry in step.
+            await this.sleep(fullJitter(conflicts - 1, this.options.conflictBaseMs ?? 250, 4000, this.clock.random))
+            continue
+          }
         }
-        // Conflict: this attempt's object is unreferenced, so delete it (best effort).
-        // Objects from attempts whose reply was lost stay: the head may reference them.
-        this.unconfirmed.delete(path)
-        void this.options.backend.deleteObject(path).catch(() => {})
-        if (attempt >= maxRetries) throw new ConflictRetriesExhaustedError()
-        if (outcome.current) await this.adoptHead(outcome.current)
-        else await this.refreshFromServer()
-        await this.sleep(backoffDelay(attempt, this.options.conflictBaseMs ?? 60, 2000, this.clock.random))
+        // Superseded before or during the upload: merge onto the newer head and try again.
+        if (++superseded > 2 * maxRetries) throw new ConflictRetriesExhaustedError()
+        this.checkContext()
+        await this.catchUp()
       }
     } catch (error) {
       this.handleSaveError(error)
     } finally {
       this.lastSaveMs = this.clock.now() - startedAt
     }
+  }
+
+  /**
+   * CAS of an uploaded object. 'done': committed (also a lost reply recognised by its path, B17).
+   * 'conflict': another writer won; our upload is deleted and the newer head adopted.
+   */
+  private async commitAttempt(
+    snapshot: PendingSave<E>,
+    baseRevision: number | null,
+    path: string,
+    encoded: { sha256: string; sizeBytes: number; elementCount: number },
+  ): Promise<'done' | 'conflict'> {
+    const object = this.unconfirmed.get(path)!
+    const outcome = await this.commitOrDetectRace(baseRevision, {
+      objectPath: path,
+      sha256: encoded.sha256,
+      sizeBytes: encoded.sizeBytes,
+      elementCount: encoded.elementCount,
+      reason: snapshot.reason,
+      label: snapshot.reason === 'named' ? snapshot.label : null,
+      ownerId: this.binding().ownerId,
+      projectId: this.binding().projectId,
+    })
+    if (outcome.ok || outcome.current?.objectPath === path) {
+      const head = outcome.ok ? outcome.head : outcome.current!
+      this.head = head
+      if (head.revision > this.seenRevision) this.seenRevision = head.revision
+      this.baseObject = object
+      this.dropLostAttempts(head)
+      this.unconfirmed.clear()
+      this.acknowledge(snapshot, head)
+      return 'done'
+    }
+    // Conflict: this attempt's object is unreferenced, so delete it (best effort).
+    // Objects from attempts whose reply was lost stay: the head may reference them.
+    this.unconfirmed.delete(path)
+    this.deleteOwnUpload(path)
+    if (outcome.current) {
+      if (outcome.current.revision > this.seenRevision) this.seenRevision = outcome.current.revision
+      await this.adoptHead(outcome.current)
+    } else await this.refreshFromServer()
+    return 'conflict'
   }
 
   /**
@@ -739,6 +855,17 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       hasBase: this.hasBase,
     })
   }
+}
+
+/** The revision a scene object was written for (`{revision}-{uuid}.json.gz`), or null. */
+function objectRevision(path: string): number | null {
+  const match = /\/scenes\/([1-9][0-9]{0,14})-[^/]+$/.exec(path)
+  return match ? Number(match[1]) : null
+}
+
+/** Full-jitter backoff: uniform in [0, min(max, base * 2^attempt)]. */
+function fullJitter(attempt: number, baseMs: number, maxMs: number, random: () => number): number {
+  return Math.round(random() * Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt)))
 }
 
 function emptyObject<E extends SceneElement>(): SceneObject<E> {

@@ -30,7 +30,7 @@ import {
   type CloudState,
   type InitialCloudHead,
 } from './cloud-scene-store'
-import { SceneContentTracker } from './dirty'
+import { IncrementalDirtySet, SceneContentTracker } from './dirty'
 import {
   PEER_PERSIST_FALLBACK_MS,
   PEER_PERSIST_JITTER_MS,
@@ -42,6 +42,7 @@ import {
 import { createCloudHistory, createLocalHistory, type HistoryHost, type HistorySaveOptions } from './history-client'
 import { LiveRoomController, type ActivitySource, type RoomIdentity } from './live-room'
 import {
+  LOCAL_WRITE_DEBOUNCE_MS,
   LocalSceneStore,
   LocalWriteScheduler,
   mergeScenes,
@@ -53,7 +54,6 @@ import {
   VersionGuard,
   buildVersionIndex,
   copyElements,
-  mergeElements,
   rebaseStaleLocal,
   winsOver,
 } from './merge'
@@ -69,6 +69,7 @@ import {
   type Clock,
   type Connectivity,
 } from './runtime'
+import { ViewIndex } from './view-index'
 
 export interface V2BoardSessionOptions<E extends SceneElement> {
   boardId: string
@@ -131,6 +132,9 @@ const EMPTY_SCENE: BoardScene = { elements: [], appState: {}, files: {} }
  */
 export const MAX_SEED_ELEMENTS = 200
 
+/** The scene downloaded on open is stored on the device this long after the load (after first render). */
+export const LOAD_CLOUD_WRITE_DELAY_MS = 2000
+
 const NOT_LOADED_MESSAGE = 'The board could not be loaded from the cloud yet. Changes are kept on this device.'
 
 /** Online, but the head or its scene could not be downloaded: the session has no base (B10). */
@@ -171,7 +175,12 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private readonly guard = new VersionGuard()
   private readonly tracker = new SceneContentTracker()
   private role: BoardRole
+  /** `view.elements` is always `viewIndex.elements` (setView, or the incremental updates). */
   private view: BoardScene<E> = EMPTY_SCENE as BoardScene<E>
+  /** The view's elements by id, maintained per change (big boards, backlog item 11). */
+  private readonly viewIndex = new ViewIndex<E>()
+  /** Dirty ids of the view vs the cloud base, maintained per change. */
+  private readonly viewDirty = new IncrementalDirtySet(this.tracker)
   /** appState of the last head merged into the view. */
   private persistedAppState: PersistedAppState = {}
   private readOnly: ReadOnlyReason | null = null
@@ -187,6 +196,12 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private readonly localWriter: LocalWriteScheduler
   private peerTimer: unknown = null
   private recovering: Promise<void> | null = null
+  /** A commit the device record has not recorded as its base yet (written with the next local write). */
+  private persistedRevision: { revision: number | null } | null = null
+  /** The newest accepted cloud scene not yet stored on the device (see scheduleCloudSceneWrite). */
+  private cloudSceneWrite: { scene: BoardScene<E>; revision: number | null } | null = null
+  private cloudSceneTimer: unknown = null
+  private cloudSceneWriting: Promise<void> | null = null
 
   constructor(private readonly options: V2BoardSessionOptions<E>) {
     this.boardId = options.boardId
@@ -203,11 +218,18 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       ...options.localWriteOptions,
       clock: this.clock,
       write: async () => {
+        if (this.cloudSceneWriting) await this.cloudSceneWriting // device writes stay in order
+        // A cloud scene still waiting is part of the view (applyRemote/load merged it): this write
+        // stores it too, as the record's new base.
+        const waiting = this.takeWaitingCloudScene()
+        const persisted = newerBase(this.persistedRevision, waiting && { revision: waiting.revision })
         try {
           const record = await this.local.writeLocalEdit(this.view, {
             isDirty: (scene) => this.isDirty(scene),
-            downloaded: this.readOnly !== 'not-downloaded',
+            downloaded: persisted ? true : this.readOnly !== 'not-downloaded',
+            base: persisted ?? undefined,
           })
+          if (persisted && newerBase(this.persistedRevision, persisted) === persisted) this.persistedRevision = null
           this.localPending = record.pending
         } catch (error) {
           console.error('[board-core] local save failed', error)
@@ -237,12 +259,13 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
           // Our own committed appState is now the persisted baseline, so a later remote
           // head's appState (e.g. a collaborator's background change) is adopted.
           this.persistedAppState = { ...object.appState }
-          void this.local
-            .markPersisted(object, head?.revision ?? null, (scene) => this.isDirty(scene))
-            .then((record) => {
-              this.localPending = Boolean(record?.pending)
-              this.refreshStatus()
-            })
+          // The device record learns the new base with the next coalesced local write instead of a
+          // read and rewrite of the whole record per commit (big boards, backlog item 11). That write
+          // recomputes `pending` from the record merged with the view (B07); the status follows the
+          // view right away.
+          this.persistedRevision = { revision: head?.revision ?? null }
+          this.localPending = this.isDirty(this.view)
+          this.queueLocalWrite()
           if (this.liveRoom) void this.liveRoom.cleanupPersisted(buildVersionIndex(object.elements))
           this.refreshStatus()
         },
@@ -301,7 +324,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     const record = await this.local.read()
     if (this.options.mode === 'local-only') return this.loadLocalOnly(record)
 
-    if (record) this.view = record.scene
+    if (record) this.setView(record.scene)
     let source: LoadedBoard<E>['source'] = record ? 'local' : 'empty'
     try {
       const snapshot = await this.cloud!.load(await this.options.initialHead?.())
@@ -335,10 +358,11 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       }
       this.guard.observe(cloudScene.elements)
       this.guard.observe(scene.elements)
-      this.view = scene
+      this.setView(scene)
       this.persistedAppState = { ...cloudScene.appState }
       if (snapshot.head) source = 'cloud'
-      await this.local.writeCloudScene(cloudScene, snapshot.head?.revision ?? null, (s) => this.isDirty(s)) // B11
+      // B11, after the first render: storing a big scene costs about a second of main thread.
+      this.scheduleCloudSceneWrite(cloudScene, snapshot.head?.revision ?? null, LOAD_CLOUD_WRITE_DELAY_MS)
       if (pending) this.persistView('edit')
     } catch (error) {
       const kind = classifyError(error)
@@ -358,7 +382,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       if (kind === 'denied') this.readOnly = 'blocked'
       else if (kind === 'invalid') this.readOnly = 'invalid-scene'
       else if (!record?.downloaded) this.readOnly = 'not-downloaded' // B10
-      if (!record?.downloaded && kind !== 'denied') this.view = EMPTY_SCENE as BoardScene<E>
+      if (!record?.downloaded && kind !== 'denied') this.setView(EMPTY_SCENE as BoardScene<E>)
       this.guard.observe(this.view.elements)
       console.warn('[board-core] cloud load failed; using the local copy', errorMessage(error))
     }
@@ -389,7 +413,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         await this.local.writeLocalEdit(scene, { isDirty: () => false, downloaded: true })
       }
     }
-    this.view = scene ?? (EMPTY_SCENE as BoardScene<E>)
+    this.setView(scene ?? (EMPTY_SCENE as BoardScene<E>))
     this.guard.observe(this.view.elements)
     this.loaded = true
     this.refreshStatus()
@@ -439,12 +463,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (!this.liveRoom || this.readOnly) return
     try {
       const records = await this.liveRoom.recoverRecords(read ?? undefined)
-      const newer = records.filter((element) =>
-        winsOver(
-          element,
-          this.view.elements.find((e) => e.id === element.id),
-        ),
-      )
+      const newer = records.filter((element) => winsOver(element, this.viewIndex.get(element.id)))
       if (newer.length) this.applyRemote('room', { elements: newer, appState: {}, files: {} })
     } catch (error) {
       console.warn('[board-core] room recovery read failed', error)
@@ -459,7 +478,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       return { accepted: false, bumped: [] }
     const { elements, bumped } = this.guard.normalize(this.snapshots.snapshot(scene.elements), this.clock.now())
     const previous = this.view
-    const changed = changedElements(elements, previous.elements)
+    // The view becomes mergeElements(elements, view) at one lookup per element, without rebuilding.
+    const changed = this.viewIndex.applyLocal(elements)
     const appState = pickPersistedAppState(scene.appState as Record<string, unknown>)
     const appStateChanged = !shallowEqual(
       appState as Record<string, unknown>,
@@ -468,13 +488,18 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     const newFiles = Object.keys(scene.files).some(
       (id) => !previous.files[id] || (!previous.files[id].dataURL && scene.files[id].dataURL),
     )
-    if (!changed.length && !appStateChanged && !newFiles) return { accepted: false, bumped: [] } // echo / no-op (B34)
+    if (!changed.length && !appStateChanged && !newFiles) {
+      // Echo / no-op (B34). The index may now hold equal-stamp copies; the view follows it.
+      if (this.viewIndex.elements !== previous.elements) this.view = { ...previous, elements: this.viewIndex.elements }
+      return { accepted: false, bumped: [] }
+    }
 
     this.view = {
-      elements: mergeElements(elements, previous.elements),
+      elements: this.viewIndex.elements,
       appState,
       files: mergeFiles(previous.files, scene.files),
     }
+    this.noteViewChanged(changed)
     if (bumped.length) this.emitRemote({ source: 'local-bump', elements: bumped })
     this.liveRoom?.broadcast(changed) // B37: same versions as the save
     if (this.options.mode === 'local-only') {
@@ -512,12 +537,91 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
 
   private isDirty(scene: BoardScene<E>): boolean {
     if (!this.cloud) return false
+    if (scene === this.view)
+      return (
+        this.viewDirty.any(scene.elements, this.cloud.baseElements) ||
+        this.tracker.isAppStateDirty(scene.appState, this.cloud.baseAppState)
+      )
     return this.tracker.isDirty(scene, this.cloud.baseElements, this.cloud.baseAppState)
+  }
+
+  /** Replaces the whole view (load, local-only open). */
+  private setView(scene: BoardScene<E>): void {
+    this.viewIndex.reset(scene.elements)
+    this.view = { ...scene, elements: this.viewIndex.elements }
+    this.viewDirty.invalidate()
+  }
+
+  /** The view's copies of these ids changed: only they are re-checked against the base. */
+  private noteViewChanged(elements: readonly E[]): void {
+    if (!this.cloud || !elements.length) return
+    const current: E[] = []
+    for (const element of elements) {
+      const copy = this.viewIndex.get(element.id)
+      if (copy) current.push(copy)
+    }
+    this.viewDirty.update(current, this.cloud.baseElements)
   }
 
   /** The view changed: write it to the device soon (coalesced, see LocalWriteScheduler). */
   private queueLocalWrite(): void {
     this.localWriter.request()
+  }
+
+  /**
+   * Stores an accepted cloud scene on the device (B11), coalesced: only the newest head waiting is
+   * written, `delayMs` later (each store rewrites the whole record: about a second of main thread
+   * at 50,000 elements, so not on the open path and not once per head under collaboration). Local
+   * writes, flush and dispose write a waiting scene first, so the order of device writes is kept.
+   */
+  private scheduleCloudSceneWrite(scene: BoardScene<E>, revision: number | null, delayMs: number): void {
+    this.cloudSceneWrite = { scene, revision }
+    if (this.cloudSceneWriting || this.cloudSceneTimer != null) return
+    this.cloudSceneTimer = this.clock.setTimeout(() => {
+      this.cloudSceneTimer = null
+      void this.writeCloudSceneNow()
+    }, delayMs)
+  }
+
+  private takeWaitingCloudScene(): { scene: BoardScene<E>; revision: number | null } | null {
+    const waiting = this.cloudSceneWrite
+    this.cloudSceneWrite = null
+    if (this.cloudSceneTimer != null) {
+      this.clock.clearTimeout(this.cloudSceneTimer)
+      this.cloudSceneTimer = null
+    }
+    return waiting
+  }
+
+  /** flush/dispose: a waiting cloud scene goes to the device now (with the view if a write is queued). */
+  private flushDeviceWrites(): Promise<void> {
+    if (this.localWriter.busy) return this.localWriter.flush()
+    return this.writeCloudSceneNow()
+  }
+
+  private writeCloudSceneNow(): Promise<void> {
+    if (this.cloudSceneTimer != null) {
+      this.clock.clearTimeout(this.cloudSceneTimer)
+      this.cloudSceneTimer = null
+    }
+    if (this.cloudSceneWriting) return this.cloudSceneWriting
+    if (!this.cloudSceneWrite) return Promise.resolve()
+    this.cloudSceneWriting = (async () => {
+      while (this.cloudSceneWrite) {
+        const { scene, revision } = this.cloudSceneWrite
+        this.cloudSceneWrite = null
+        try {
+          const record = await this.local.writeCloudScene(scene, revision, (s) => this.isDirty(s))
+          this.localPending = record.pending
+        } catch (error) {
+          console.error('[board-core] local save of the cloud scene failed', error)
+        }
+        this.refreshStatus()
+      }
+    })().finally(() => {
+      this.cloudSceneWriting = null
+    })
+    return this.cloudSceneWriting
   }
 
   /** Used by history: apply a full scene (restore/checkpoint) and save it now. */
@@ -527,12 +631,15 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     // The restore result is also handed to the editor, which may mutate those objects.
     const elements = copyElements(scene.elements)
     this.guard.observe(elements)
+    // Scene elements that won over the view's copies and differ from them.
+    const changed = this.viewIndex.applyLocal(elements).filter((element) => this.viewIndex.get(element.id) === element)
     this.view = {
-      elements: mergeElements(elements, previous.elements),
+      elements: this.viewIndex.elements,
       appState: { ...scene.appState },
       files: mergeFiles(previous.files, scene.files),
     }
-    this.liveRoom?.broadcast(changedElements(this.view.elements, previous.elements))
+    this.noteViewChanged(changed)
+    this.liveRoom?.broadcast(changed)
     if (this.options.mode === 'local-only') {
       if (options.reason !== 'named') void this.local.maybeCheckpoint(previous, options.reason)
       this.queueLocalWrite()
@@ -546,8 +653,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private applyRemote(source: 'head' | 'room', scene: BoardScene<E>, revision?: number, reason?: SaveReason): void {
     if (this.disposed || !this.loaded) return // during load(), load itself merges the head
     this.guard.observe(scene.elements)
-    const current = new Map(this.view.elements.map((element) => [element.id, element]))
-    const winners = scene.elements.filter((element) => winsOver(element, current.get(element.id)))
+    const winners = scene.elements.filter((element) => winsOver(element, this.viewIndex.get(element.id)))
     const files: Record<string, SceneFile> = {}
     for (const [id, file] of Object.entries(scene.files))
       if (file.dataURL && !this.view.files[id]?.dataURL) files[id] = file
@@ -557,18 +663,14 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       if (!this.appStateChangedSince(this.persistedAppState)) appState = scene.appState
       this.persistedAppState = { ...scene.appState }
     }
+    this.viewIndex.applyRemote(scene.elements) // mergeElements(view, incoming), at the cost of incoming
     this.view = {
-      elements: mergeElements(this.view.elements, scene.elements),
+      elements: this.viewIndex.elements,
       appState: appState ? { ...appState } : this.view.appState,
       files: mergeFiles(this.view.files, files),
     }
-    if (source === 'head')
-      void this.local
-        .writeCloudScene(scene, revision ?? null, (s) => this.isDirty(s))
-        .then((record) => {
-          this.localPending = record.pending // B11
-          this.refreshStatus()
-        })
+    this.noteViewChanged(winners)
+    if (source === 'head') this.scheduleCloudSceneWrite(scene, revision ?? null, LOCAL_WRITE_DEBOUNCE_MS) // B11
     else {
       // Pending (close warning, status) follows the view now, not the coalesced device write: a
       // peer's live edit not yet in the head is unsaved here until someone persists it.
@@ -695,7 +797,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- public API ----
 
   async flush(): Promise<void> {
-    await Promise.all([this.localWriter.flush(), this.cloud?.hasPending ? this.cloud.flush() : undefined])
+    await Promise.all([this.flushDeviceWrites(), this.cloud?.hasPending ? this.cloud.flush() : undefined])
   }
 
   async reconcile(): Promise<void> {
@@ -722,7 +824,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.disposed) return
     // Edits this session accepted are written to this device (its own uid/board key) right away,
     // so they are saved on the next open; nothing new is accepted.
-    void this.localWriter.flush()
+    void this.flushDeviceWrites()
     this.localWriter.close()
     this.disposed = true
     if (this.peerTimer != null) this.clock.clearTimeout(this.peerTimer)
@@ -781,13 +883,13 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   }
 }
 
-/** Elements whose stamp differs from the copy in `previous` (or are new). */
-function changedElements<E extends SceneElement>(elements: readonly E[], previous: readonly E[]): E[] {
-  const byId = new Map(previous.map((element) => [element.id, element]))
-  return elements.filter((element) => {
-    const old = byId.get(element.id)
-    return !old || old.version !== element.version || old.versionNonce !== element.versionNonce
-  })
+/** The newer of two recorded bases (a null revision is the oldest). */
+function newerBase(
+  a: { revision: number | null } | null,
+  b: { revision: number | null } | null,
+): { revision: number | null } | null {
+  if (!a || !b) return a ?? b
+  return (b.revision ?? 0) > (a.revision ?? 0) ? b : a
 }
 
 /** Union of file maps; a descriptor without bytes never replaces one with bytes (B85). */
