@@ -11,7 +11,7 @@ import { CreateBoardModal } from './create-board-modal'
 import { DeleteBoardModal } from './delete-board-modal'
 import { ShareModal } from '../../components/share-modal'
 import { GroupHeader, type SortOrder, WorkspaceFilters } from './workspace-filters'
-import { workspaceApi, type WorkspaceBoard } from './workspace-api'
+import { SHARED_WITH_ME_PROJECT_ID, workspaceApi, type WorkspaceBoard } from './workspace-api'
 import { useAuth } from '../../lib/auth-context'
 import { type VisibleProject } from '../sharing/project-service'
 import { ProjectMenu, ProjectActionModal, type ProjectAction } from './project-actions'
@@ -312,22 +312,26 @@ export function WorkspaceHome() {
                       : undefined
                   }
                   badge={
-                    project.ownerId !== user?.uid
-                      ? project.role === 'editor'
-                        ? 'Shared · Editor'
-                        : 'Shared'
-                      : project.isShared
-                        ? 'Shared by you'
-                        : undefined
+                    project.id === SHARED_WITH_ME_PROJECT_ID
+                      ? undefined
+                      : project.ownerId !== user?.uid
+                        ? project.role === 'editor'
+                          ? 'Shared · Editor'
+                          : 'Shared'
+                        : project.isShared
+                          ? 'Shared by you'
+                          : undefined
                   }
                   actions={
-                    <ProjectMenu
-                      project={project}
-                      canManage={project.ownerId === user?.uid || project.role === 'editor'}
-                      onAction={(action) => {
-                        void handleProjectAction(project, action)
-                      }}
-                    />
+                    project.id === SHARED_WITH_ME_PROJECT_ID ? undefined : (
+                      <ProjectMenu
+                        project={project}
+                        canManage={project.ownerId === user?.uid || project.role === 'editor'}
+                        onAction={(action) => {
+                          void handleProjectAction(project, action)
+                        }}
+                      />
+                    )
                   }
                   isOpen={isGroupOpen}
                   onToggle={() => toggleGroup(project.id)}

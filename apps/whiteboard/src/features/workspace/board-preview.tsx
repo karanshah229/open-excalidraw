@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/auth-context'
 import { useTheme } from '../../lib/theme-context'
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import { sceneReader } from '../scenes/scene-reader'
+import { withSlideLabels } from '../slides/slide-model'
 import type { WorkspaceBoard } from './workspace-api'
 
 const statusCopy = {
@@ -17,7 +18,7 @@ const statusCopy = {
   conflict: 'Conflict',
 } as const
 
-const PREVIEW_CACHE_VERSION = 'v5'
+const PREVIEW_CACHE_VERSION = 'v6'
 const previewSvgCache = new Map<string, string>()
 
 function isColorDark(hexColor: string | undefined): boolean {
@@ -117,7 +118,8 @@ export const BoardPreview = memo(function BoardPreview({
     let isMounted = true
 
     exportToSvg({
-      elements: elements as any,
+      // Slides are labelled "Slide N" like the editor, not with the default frame title "Frame".
+      elements: withSlideLabels(elements as any[]) as any,
       appState: {
         exportBackground: false,
         exportWithDarkMode: isDark,

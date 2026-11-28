@@ -93,3 +93,16 @@ export function activeSlideAfterChange(previous: readonly Slide[], next: readonl
   }
   return next[0].id
 }
+
+/**
+ * Static exports (workspace thumbnails) label frames with `frame.name ?? 'Frame'`; the editor
+ * labels slides through `getFrameLabel={slideLabel}`. Copies of slide frames named like the
+ * editor and the Slides panel ("Slide N") make exports match. Other elements are returned as is.
+ */
+export function withSlideLabels<E extends ExcalidrawElement>(elements: readonly E[]): E[] {
+  const numbers = new Map(getSlides(elements).map((slide, index) => [slide.id, index + 1]))
+  if (!numbers.size) return [...elements]
+  return elements.map((element) =>
+    numbers.has(element.id) ? ({ ...element, name: `Slide ${numbers.get(element.id)}` } as E) : element,
+  )
+}

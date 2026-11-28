@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Eye, Loader2 } from 'lucide-react'
+import { liveEditorCap } from './live-editor-cap'
 
 const floatingBannerStyle: CSSProperties = {
   position: 'absolute',
@@ -29,17 +30,23 @@ export function EditorBanners({
   isSpectator,
   isTransitioningCollab,
   isRefreshingAfterReconnect,
+  editorCap = liveEditorCap(),
 }: {
   isSpectator: boolean
   isTransitioningCollab: boolean
   isRefreshingAfterReconnect: boolean
+  /** The session's live editor cap (defaults to the cap this build resolves). */
+  editorCap?: number
 }) {
+  // A spectator is ranked after the first `editorCap` editing sessions, so every editor seat is taken.
   return (
     <>
       {isSpectator && (
         <div className="spectator-mode-banner animate-fade-in" role="alert" style={spectatorStyle}>
           <Eye size={13} style={spectatorIconStyle} />
-          <span>Viewing mode (Room at editor capacity: 10/10)</span>
+          <span>
+            Viewing mode (Room at editor capacity: {editorCap}/{editorCap})
+          </span>
         </div>
       )}
       {isTransitioningCollab && (

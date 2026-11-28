@@ -11,6 +11,25 @@ export type WorkspaceBoard = Board & {
   isPrivate?: boolean
   role?: 'owner' | 'editor' | 'viewer' | 'presentation'
 }
+/** The workspace group that holds boards shared with the user directly (not through a project). */
+export const SHARED_WITH_ME_PROJECT_ID = 'shared-with-me'
+function sharedWithMeProject(boards: readonly { createdAt: string; updatedAt: string }[]): VisibleProject {
+  const dates = boards
+    .flatMap((board) => [board.createdAt, board.updatedAt])
+    .filter(Boolean)
+    .sort()
+  return {
+    id: SHARED_WITH_ME_PROJECT_ID,
+    name: 'Shared with me',
+    // Owned by nobody: no project actions, never offered as a target for new boards.
+    ownerId: '',
+    members: [],
+    createdAt: dates[0] ?? new Date(0).toISOString(),
+    updatedAt: dates.at(-1) ?? new Date(0).toISOString(),
+    role: 'viewer',
+    isShared: true,
+  }
+}
 export const workspaceStore = new RxDbWorkspaceStore()
 const workspaceRequests = new Map<string, Promise<{ projects: VisibleProject[]; boards: WorkspaceBoard[] }>>()
 
@@ -357,7 +376,7 @@ export const workspaceApi = {
       // Independent metadata sources start together; no board drawings are fetched for policies.
       const [shared, preferences] = await Promise.all([
         db && navigator.onLine
-          ? projectService.list(projectId, Boolean(uid))
+          ? projectService.list(projectId, Boolean(uid), Boolean(uid) && !projectId)
           : Promise.resolve({ projects: [], boards: [] }),
         db && uid && navigator.onLine
           ? getDocs(collection(db, 'users', uid, 'projectPreferences'))
@@ -434,6 +453,18 @@ export const workspaceApi = {
         projects.push(project)
         boards.push(
           ...shared.boards.filter((board) => board.projectId === project.id).map((board) => ({ ...board, project })),
+        )
+      }
+      // Boards shared with this user directly (not through their project) are grouped under one
+      // "Shared with me" section; the invitation grants no access to the parent project.
+      const direct = ('directBoards' in shared ? shared.directBoards : undefined)?.filter(
+        (board) => !boards.some((known) => known.id === board.id),
+      )
+      if (direct?.length) {
+        const group = sharedWithMeProject(direct)
+        projects.push(group)
+        boards.push(
+          ...direct.map(({ project: _parent, ...board }) => ({ ...board, projectId: group.id, project: group })),
         )
       }
       return { projects, boards }

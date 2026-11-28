@@ -178,6 +178,30 @@ export function SlidesPanel({
   }
 
   const container = containerRef.current?.querySelector<HTMLElement>('.excalidraw')
+  // Excalidraw closes an undocked sidebar on any pointerdown outside it, and drawing a slide
+  // happens on the canvas: the panel closed under the slide just drawn. While the Slides tab is
+  // open, pointerdowns that draw with the frame tool or pick the Slide tool count as inside
+  // (`data-prevent-outside-click`, honoured by Excalidraw's outside-click check for this event only).
+  useEffect(() => {
+    if (!open || !container) return
+    const keepOpen = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (!target || !container.contains(target)) return
+      const drawingFrame =
+        apiRef.current?.getAppState().activeTool.type === 'frame' && target.closest('.excalidraw__canvas')
+      const pickingSlideTool = target.closest('.App-toolbar__extra-tools-trigger, [data-testid="toolbar-slide"]')
+      if (!drawingFrame && !pickingSlideTool) return
+      container.setAttribute('data-prevent-outside-click', '')
+      window.setTimeout(() => container.removeAttribute('data-prevent-outside-click'))
+    }
+    window.addEventListener('pointerdown', keepOpen, true)
+    window.addEventListener('touchstart', keepOpen, true)
+    return () => {
+      window.removeEventListener('pointerdown', keepOpen, true)
+      window.removeEventListener('touchstart', keepOpen, true)
+      container.removeAttribute('data-prevent-outside-click')
+    }
+  }, [open, container, apiRef])
   if (!container) return null
 
   return (

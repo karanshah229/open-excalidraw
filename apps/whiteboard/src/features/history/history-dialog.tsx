@@ -4,7 +4,7 @@ import { Calendar, Loader2, X } from 'lucide-react'
 import { useTheme } from '../../lib/theme-context'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../components/ui/accordion'
 import { Excalidraw, MainMenu, restoreElements } from '@excalidraw/excalidraw'
-import { getSlides } from '../slides/slide-model'
+import { getSlides, slideLabel } from '../slides/slide-model'
 import { groupHistory, mergeHistoryPages, type HistoryEntry, type HistorySnapshot, type HistorySource } from './history-model'
 import './history-dialog.css'
 type Props = {
@@ -34,6 +34,7 @@ function SnapshotPreview({ snapshot }: { snapshot: HistorySnapshot }) {
           theme={resolvedTheme}
           viewModeEnabled
           zenModeEnabled
+          getFrameLabel={slideLabel}
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, clearCanvas: false, changeViewBackgroundColor: false, toggleTheme: false } }}
         >
           <MainMenu>

@@ -1156,6 +1156,214 @@ await scenario('projectboard', 'createProjectBoard writes no legacy head; the bo
   }
 })
 
+// ---- editor and workspace UI (track G, 2026-11-28) -------------------------------------------
+await scenario('capbanner', 'the spectator banner shows the real live editor cap, not a fixed 10/10', async () => {
+  const CAP_KEY = 'board-core:max-live-editors'
+  const pages = []
+  try {
+    const first = await newPage(browser, 'capbanner-owner', pageErrors)
+    pages.push(first)
+    track('capbanner-owner', first)
+    await signIn(first, await signUpUser('capbanner-owner'))
+    await first.evaluate((key) => localStorage.setItem(key, '1'), CAP_KEY)
+    const { boardId: capBoard } = await createBoard(first, 'Cap banner board')
+    await openBoard(first, capBoard)
+    await shareAsLinkEditor(first, capBoard, 'editor')
+    await first.waitForFunction(() => window.__boardCoreV2?.roomMode === 'solo', { timeout: 20000 })
+    step('capbanner: second joins beyond a cap of 1')
+    const second = await newPage(browser, 'capbanner-second', pageErrors)
+    pages.push(second)
+    track('capbanner-second', second)
+    await second.goto(`${base}/boards/${capBoard}`, { waitUntil: 'domcontentloaded' })
+    await second.evaluate((key) => localStorage.setItem(key, '1'), CAP_KEY)
+    await second.reload({ waitUntil: 'domcontentloaded' })
+    await waitForCanvas(second)
+    await second.waitForFunction(() => window.__boardCoreV2?.spectator === true, { timeout: 30000 })
+    await second.waitForSelector('.spectator-mode-banner', { timeout: 10000 })
+    const text = await second.$eval('.spectator-mode-banner', (node) => node.textContent)
+    assert.match(text, /editor capacity: 1\/1/, `banner text: ${text}`)
+    await screenshot(second, out, 'g-capbanner')
+  } finally {
+    for (const page of pages) await page.browserContext().close()
+    untrack('capbanner-owner')
+    untrack('capbanner-second')
+  }
+})
+
+await scenario('slidelabels', 'workspace thumbnails and history previews label slides "Slide N", not "Frame"', async () => {
+  const page = await newPage(browser, 'slidelabels', pageErrors)
+  track('slidelabels', page)
+  try {
+    await signIn(page, await signUpUser('slidelabels'))
+    const { boardId: slideBoard } = await createBoard(page, 'Slide labels board')
+    await openBoard(page, slideBoard)
+    const [firstSlide] = await addElements(page, [{ type: 'frame', slide: true, x: 0, y: 0, width: 400, height: 300 }])
+    await addElements(page, [
+      { type: 'frame', slide: true, x: 500, y: 0, width: 400, height: 300 },
+      { x: 40, y: 40, width: 120, height: 80, backgroundColor: '#a5d8ff', frameId: firstSlide },
+    ])
+    await waitForSynced(page)
+    step('slidelabels: history preview')
+    await page
+      .waitForFunction(
+        async () => (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.length > 0,
+        { timeout: 90_000, polling: 1000 },
+      )
+      .catch(() => {})
+    await openHistory(page)
+    await page.waitForSelector('[data-version-id]', { timeout: 20000 })
+    await page.click('[data-version-id]')
+    await page.waitForSelector('[data-testid="history-preview-canvas"] .excalidraw', { timeout: 20000 })
+    // Frame titles are DOM labels over the preview canvas.
+    await page.waitForFunction(
+      () => {
+        const preview = document.querySelector('[data-testid="history-preview-canvas"]')
+        const labels = [...(preview?.querySelectorAll('[id*="-frame-name-"]') ?? [])].map((n) =>
+          n.textContent.trim(),
+        )
+        return labels.includes('Slide 1') && labels.includes('Slide 2') && !labels.includes('Frame')
+      },
+      { timeout: 20000 },
+    )
+    await screenshot(page, out, 'g-history-slide-labels')
+    await page.keyboard.press('Escape')
+    step('slidelabels: workspace thumbnail')
+    await page.goto(base, { waitUntil: 'domcontentloaded' })
+    const svg = `.board-card[data-board-id="${slideBoard}"] .board-preview-svg svg`
+    await page.waitForSelector(svg, { timeout: 30000 })
+    const labels = await page.$eval(svg, (node) => [...node.querySelectorAll('text')].map((t) => t.textContent))
+    assert.ok(labels.includes('Slide 1') && labels.includes('Slide 2'), `thumbnail labels: ${labels.join(', ')}`)
+    assert.ok(!labels.includes('Frame'), `thumbnail labels: ${labels.join(', ')}`)
+    await page.$eval(`.board-card[data-board-id="${slideBoard}"]`, (node) => node.scrollIntoView({ block: 'center' }))
+    await screenshot(page, out, 'g-thumbnail-slide-labels')
+  } finally {
+    await page.browserContext().close()
+    untrack('slidelabels')
+  }
+})
+
+await scenario('slidespanel', 'the Slides panel stays open while slides are drawn on the canvas', async () => {
+  const page = await newPage(browser, 'slidespanel', pageErrors)
+  track('slidespanel', page)
+  const slideCount = () =>
+    page.evaluate(async () => {
+      const { getSlides } = await import('/src/features/slides/slide-model.ts')
+      return getSlides(window.__excalidrawAPI.getSceneElements()).length
+    })
+  const panelOpen = () => page.evaluate(() => Boolean(document.querySelector('#slides-panel')))
+  const drag = async (x, y) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 220, y + 150, { steps: 8 })
+    await page.mouse.up()
+  }
+  try {
+    await signIn(page, await signUpUser('slidespanel'))
+    const { boardId: panelBoard } = await createBoard(page, 'Slides panel board')
+    await openBoard(page, panelBoard)
+    await page.bringToFront()
+    await page.click('.board-panel-button.slides-toggle')
+    await page.waitForSelector('#slides-panel .slides-create', { timeout: 10000 })
+    step('slidespanel: Create slide, then draw it')
+    await page.click('#slides-panel .slides-create')
+    await drag(250, 250)
+    await page.waitForFunction(
+      async () => {
+        const { getSlides } = await import('/src/features/slides/slide-model.ts')
+        return getSlides(window.__excalidrawAPI.getSceneElements()).length === 1
+      },
+      { timeout: 10000 },
+    )
+    await sleep(300)
+    assert.equal(await panelOpen(), true, 'the panel is open after drawing the first slide')
+    await page.waitForSelector('#slides-panel .slide-card', { timeout: 10000 })
+    await screenshot(page, out, 'g-slides-panel-after-first')
+    step('slidespanel: pick the Slide tool from the toolbar, then draw')
+    // With a frame selected, the Slide tool converts it instead of starting a new one.
+    await page.evaluate(() => window.__excalidrawAPI.updateScene({ appState: { selectedElementIds: {} } }))
+    await page.click('.App-toolbar__extra-tools-trigger')
+    await page.waitForSelector('[data-testid="toolbar-slide"]', { timeout: 5000 })
+    await page.click('[data-testid="toolbar-slide"]')
+    await page.waitForFunction(() => window.__excalidrawAPI.getAppState().activeTool.type === 'frame', {
+      timeout: 5000,
+    })
+    assert.equal(await panelOpen(), true, 'picking the Slide tool keeps the panel open')
+    await drag(250, 500)
+    await page.waitForFunction(
+      async () => {
+        const { getSlides } = await import('/src/features/slides/slide-model.ts')
+        return getSlides(window.__excalidrawAPI.getSceneElements()).length === 2
+      },
+      { timeout: 10000 },
+    )
+    await sleep(300)
+    assert.equal(await panelOpen(), true, 'the panel is open after drawing the second slide')
+    assert.equal(await page.$$eval('#slides-panel .slide-card', (cards) => cards.length), 2)
+    assert.equal(await slideCount(), 2)
+    await screenshot(page, out, 'g-slides-panel-open')
+  } finally {
+    await page.browserContext().close()
+    untrack('slidespanel')
+  }
+})
+
+// Direct-board listing needs a verified email (listSharedProjects); emulator sign-ups have none.
+if (target === 'dev')
+  await scenario('directshare', 'a board shared directly (not its project) appears under "Shared with me"', async () => {
+    const pages = []
+    try {
+      const sharer = await newPage(browser, 'direct-owner', pageErrors)
+      pages.push(sharer)
+      track('direct-owner', sharer)
+      await signIn(sharer, await signUpUser('direct-owner'))
+      const invitee = await signUpUser('direct-invitee')
+      const { boardId: directBoard } = await createBoard(sharer, 'Directly shared board')
+      await openBoard(sharer, directBoard)
+      await addElements(sharer, [{ x: 0, y: 0, width: 200, height: 120, backgroundColor: '#ffec99' }])
+      await waitForSynced(sharer)
+      await sharer.evaluate(
+        async ({ id, email }) => {
+          const { sharingService } = await import('/src/features/sharing/sharing-service.ts')
+          const config = await sharingService.getShareConfig(id)
+          await sharingService.saveShareConfig({
+            ...config,
+            invitedEmails: [email],
+            collaborators: { [email]: { email, role: 'editor', addedAt: new Date().toISOString() } },
+          })
+        },
+        { id: directBoard, email: invitee.email },
+      )
+      step('directshare: invitee workspace')
+      const viewer = await newPage(browser, 'direct-invitee', pageErrors)
+      pages.push(viewer)
+      track('direct-invitee', viewer)
+      await signIn(viewer, invitee)
+      await viewer.goto(base, { waitUntil: 'domcontentloaded' })
+      const card = `.board-card[data-board-id="${directBoard}"]`
+      await viewer.waitForSelector(card, { timeout: 40000 })
+      const groups = await viewer.$$eval('.board-group', (sections) =>
+        sections.map((section) => ({
+          title: section.querySelector('.group-header-title strong')?.textContent,
+          boards: [...section.querySelectorAll('.board-card')].map((node) => node.getAttribute('data-board-id')),
+          menu: Boolean(section.querySelector('.group-header > :not(.group-header-toggle)')),
+        })),
+      )
+      const shared = groups.find((group) => group.title === 'Shared with me')
+      assert.ok(shared?.boards.includes(directBoard), `groups: ${JSON.stringify(groups)}`)
+      assert.equal(shared.menu, false, 'the "Shared with me" group has no project actions')
+      await viewer.waitForSelector(`${card} .board-preview-svg svg`, { timeout: 30000 })
+      await screenshot(viewer, out, 'g-shared-with-me')
+      step('directshare: invitee opens it')
+      await viewer.click(card)
+      await waitForCanvas(viewer)
+      await waitForLiveCount(viewer, 1, 30000)
+    } finally {
+      for (const page of pages) await page.browserContext().close()
+      untrack('direct-owner')
+      untrack('direct-invitee')
+    }
+  })
+
 await browser.close()
 const relevantErrors = pageErrors.filter((e) => !/ResizeObserver|ws:\/\/127\.0\.0\.1:9999/.test(e.error))
 await writeFile(resolve(out, 'results.json'), JSON.stringify({ base, target, results, pageErrors: relevantErrors }, null, 2))
