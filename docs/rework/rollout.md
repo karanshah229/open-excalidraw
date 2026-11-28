@@ -182,11 +182,11 @@ pnpm exec firebase deploy --only functions --project $P --force
 
 Status: verified on dev (103 boards, 2 projects).
 
-`functions/lib/backfill-board-access.js` has no `--project` flag and no production guard. It takes the project from `GCLOUD_PROJECT`, so set it explicitly, and never run it with that variable unset.
+`functions/lib/backfill-board-access.js` takes the project from `GCLOUD_PROJECT` (it refuses to run when unset) and refuses production without `--i-understand-production`.
 
 ```sh
-GCLOUD_PROJECT=$P GOOGLE_CLOUD_PROJECT=$P node functions/lib/backfill-board-access.js --views-only
-# PowerShell: $env:GCLOUD_PROJECT='open-excalidraw-b2ab4'; $env:GOOGLE_CLOUD_PROJECT=$env:GCLOUD_PROJECT; node functions/lib/backfill-board-access.js --views-only
+GCLOUD_PROJECT=$P GOOGLE_CLOUD_PROJECT=$P node functions/lib/backfill-board-access.js --views-only --i-understand-production
+# PowerShell: $env:GCLOUD_PROJECT='open-excalidraw-b2ab4'; $env:GOOGLE_CLOUD_PROJECT=$env:GCLOUD_PROJECT; node functions/lib/backfill-board-access.js --views-only --i-understand-production
 ```
 
 - **Expected:** `Synced share views for <n> boards and <m> projects`, exit 0.

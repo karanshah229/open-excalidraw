@@ -26,8 +26,23 @@ export async function backfillShareViews(db = getFirestore()) {
   return { boards, projects }
 }
 
+const PRODUCTION_PROJECT = 'open-excalidraw-b2ab4'
+
+/**
+ * The target project comes from GCLOUD_PROJECT / GOOGLE_CLOUD_PROJECT (Admin SDK default). Refuse
+ * to guess, and refuse production without an explicit flag (same convention as scripts/v2/*).
+ */
+function assertTarget() {
+  const project = process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT
+  if (!project) throw new Error('Set GCLOUD_PROJECT (and GOOGLE_CLOUD_PROJECT) to the target project explicitly.')
+  if (project === PRODUCTION_PROJECT && !process.argv.includes('--i-understand-production'))
+    throw new Error(`Refusing to run against production (${PRODUCTION_PROJECT}) without --i-understand-production.`)
+  console.log(`backfill-board-access: project=${project}${process.argv.includes('--views-only') ? ' (views only)' : ''}`)
+}
+
 /** Upgrade mirrors and bind legacy board shares to their verified private parent. */
 async function run() {
+  assertTarget()
   const db = getFirestore()
   if (process.argv.includes('--views-only')) {
     await backfillShareViews(db)
