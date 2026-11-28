@@ -437,6 +437,14 @@ if (only.has('squat')) {
       updatedAt: nowIso(),
     }),
   )
+  // Claims (functions/src/v2/project-claims.ts): the create trigger gave Q to its owner; clients cannot see the registry.
+  const claimQ = await waitFor('project claim of Q', async () => (await adminGet(`projectClaims/${Q}`))?.ownerId, { timeout: 30_000 }).catch(() => null)
+  L.assert('squat', 'projectClaims of the victim project belongs to the victim', claimQ?.value === owner.uid, { ms: claimQ?.ms })
+  await L.check('squat', 'stranger', 'read projectClaims of victim project', 'deny', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectClaims', Q)))
+  await L.check('squat', 'owner', 'read own projectClaims', 'deny', () => fbFs.getDocFromServer(fsDoc(owner, 'projectClaims', Q)))
+  await L.check('squat', 'stranger', 'write projectClaims of victim project', 'deny', () =>
+    fbFs.setDoc(fsDoc(attacker, 'projectClaims', Q), { ownerId: attacker.uid, projectId: Q }),
+  )
   const squat = await L.check('squat', 'stranger', 'manageProject share (anyone_with_link editor) on victim project id', 'deny', () =>
     attacker.call('manageProject', { projectId: Q, action: 'share', policy: { generalAccess: 'anyone_with_link', generalRole: 'editor', collaborators: {}, invitedEmails: [] }, expectedRevision: 0 }),
   )
@@ -473,6 +481,42 @@ if (only.has('squat')) {
     await L.check('squat', 'owner', 'victim reads own head after attacker delete', 'allow', () => readHeadAs(owner, secret))
     await L.check('squat', 'linkViewer', 'link viewer reads LV after attacker delete', 'allow', () => readHeadAs(A.linkViewer, boardLV.boardId))
   }
+
+  // 4. Residual squatting (backlog #2): a project with no shared or saved boards whose id leaked.
+  //    The claim made at creation keeps it the owner's: the attacker can neither share nor delete
+  //    it, and the owner still can afterwards.
+  const R = await createProject(owner, 'Sec never-used project')
+  const claimR = await waitFor('project claim of R', async () => (await adminGet(`projectClaims/${R}`))?.ownerId, { timeout: 30_000 }).catch(() => null)
+  L.assert('squat', 'create trigger claims a new project for its owner', claimR?.value === owner.uid, { ms: claimR?.ms })
+  await L.check('squat', 'stranger', 'create own project doc with never-used victim project id', ['allow', 'deny'], () =>
+    fbFs.setDoc(fsDoc(attacker, 'users', attacker.uid, 'projects', R), {
+      id: R,
+      name: 'squat',
+      ownerId: attacker.uid,
+      members: [{ principalId: attacker.uid, role: 'owner' }],
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }),
+  )
+  await sleep(3000)
+  L.assert('squat', 'claim of R unchanged after the attacker project doc', (await adminGet(`projectClaims/${R}`))?.ownerId === owner.uid)
+  await L.check('squat', 'stranger', 'manageProject share on never-used victim project id', 'deny', () =>
+    attacker.call('manageProject', { projectId: R, action: 'share', policy: { generalAccess: 'anyone_with_link', generalRole: 'editor', collaborators: {}, invitedEmails: [] }, expectedRevision: 0 }),
+  )
+  await L.check('squat', 'stranger', 'manageProject delete on never-used victim project id', 'deny', () => attacker.call('manageProject', { projectId: R, action: 'delete' }))
+  await L.check('squat', 'stranger', 'createProjectBoard in never-used victim project id', 'deny', () => attacker.call('createProjectBoard', { projectId: R, boardId: uuid(), name: 'x' }))
+  L.assert('squat', 'no project policy for R after the attacker calls', (await adminGet(`projectShares/${R}`)) === null)
+  await L.check('squat', 'owner', 'owner shares R after the attacker attempts', 'allow', () =>
+    owner.call('manageProject', { projectId: R, action: 'share', policy: { generalAccess: 'restricted', generalRole: 'viewer', collaborators: {}, invitedEmails: [] }, expectedRevision: 0 }),
+  )
+  L.assert('squat', 'project policy of R is owned by the owner', (await adminGet(`projectShares/${R}`))?.ownerId === owner.uid)
+  await L.check('squat', 'owner', 'owner deletes R after the attacker attempts', 'allow', () => owner.call('manageProject', { projectId: R, action: 'delete' }))
+
+  // 5. F5: a missing project policy is readable only by the project owner.
+  const S = await createProject(owner, 'Sec F5 project')
+  await L.check('squat', 'owner', 'get missing projectShares of own project', 'allow', () => fbFs.getDocFromServer(fsDoc(owner, 'projectShares', S)))
+  await L.check('squat', 'stranger', 'get missing projectShares of victim project', 'deny', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', S)))
+  await L.check('squat', 'stranger', 'get projectShares of an unknown id', 'deny', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', uuid())))
 }
 
 L.write()

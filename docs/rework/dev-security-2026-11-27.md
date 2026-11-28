@@ -30,6 +30,38 @@ How the failures break down:
 | F4 | Low | `image/*` uploads include `image/svg+xml` |
 | F5 | Info | `projectShares/{id}` reads of a missing document are allowed to anyone |
 
+### Status (2026-11-28)
+
+| ID | Status | Where |
+|---|---|---|
+| F1 | Fixed in two steps. Access: since e625b70 a project policy applies to a board only when the board owner owns it (Firestore, RTDB, Storage, functions). Management: since backlog item 2, a server-written claim registry decides who owns a project id, so the residual squat below is closed too | `functions/src/v2/project-claims.ts`, `functions/src/project-access.ts` (`manageProject`, `createProjectBoard`), `firestore.rules` (`projectClaims`) |
+| F2 | Fixed in e625b70 (`storageAccess/{boardId}`) | `functions/src/v2/storage-access.ts` |
+| F3 | Track A (deletion purge) | |
+| F4 | Kept SVG, narrowed everything else (see below) | `storage.rules` (`imageType`) |
+| F5 | Fixed for `projectShares`; one accepted residual through `projectShareViews` (see below) | `firestore.rules` |
+
+**Residual F1 squat (closed).** After e625b70, `manageProject` still let a stranger publish the policy of a project id that no board used yet; the real owner then got "Only the project owner can manage this project" on share and delete. Now:
+
+- `projectClaims/{projectId}` = `{ownerId, projectId, source, claimedAt}`. Only Cloud Functions write it; clients can neither read nor write it.
+- **First owner wins.** The trigger `claimProjectOnCreate` (on `users/{uid}/projects/{projectId}` create) claims the id for that owner. An id becomes public only after this document exists: board documents require their live parent project, and board ids and project ids are disclosed through `boardShares`, created after that.
+- `manageProject` (share, rename, delete) requires the caller to hold the claim. `createProjectBoard` requires the policy owner to hold it.
+- If the trigger has not run yet, or the project predates claims, these callables claim on first use, but only when the claim is unambiguous: the caller's private project exists, no `projectShares` document owned by someone else exists, and no other owner's `boardShares` or `sceneHeads` use the id.
+- A `projectShares` document owned by someone other than the claim owner (a squatter policy published before claims existed) is replaced on the owner's next manage call. Its access revision keeps increasing, so the RTDB mirror accepts the new policy.
+- `manageBoardAccess` does not require the claim. A board policy only covers its owner's own board, and the case below must keep working.
+- Claims are never moved or removed by functions. A deleted project keeps its claim, so nobody else can reuse the id.
+- **Backfill.** `scripts/v2/backfill-project-claims.mjs` (dry run by default, `--apply`, production guard) claims every existing id. The winner is the owner whose private project document was created first. Contested ids are reported for review. Run it with `--apply` **before** deploying the functions, so no lazy claim lands on an ambiguous legacy id first, and once more after the deploy.
+
+**When the id leaked before the owner created the project.** The attacker's document is first, so the attacker wins the claim. The owner's boards are unaffected: access rules ignore foreign project policies. The owner can still share boards one by one. The owner cannot share, rename or delete the project ("Only the project owner can manage this project"). This requires the owner's random UUID to leak from their device before the project syncs. The fix is an operator reassignment (edit the claim) or moving the boards to a new project.
+
+**F4 decision.** SVG stays allowed. Excalidraw inserts and pastes SVG images (`IMAGE_MIME_TYPES`), and the client uploads `file.mimeType`, so blocking SVG would make every inserted SVG fail to upload: the image would be missing for collaborators and after a reload. The stored script cannot reach the app:
+
+- the app never renders a stored image from the Storage origin: it fetches the bytes (`getBytes`) and shows them through a data URL in an `<img>` or the canvas, where SVG scripts do not run;
+- opening an object URL directly runs on `firebasestorage.googleapis.com`, not the app's origin.
+
+The rule now accepts exactly Excalidraw's image types (svg, png, jpeg, gif, webp, bmp, x-icon, avif, jfif) instead of `image/.*`. Optional further hardening needs a client change in `firebase-cloud-backend.ts`: upload SVG with `Content-Disposition: attachment`, then require it in the rule.
+
+**F5 decision.** `projectShares/{id}` get of a missing document is now allowed only to an account that has a private project with that id (the owner, before the first share). Everyone else is denied whether the document exists or not. The client reads the full document only as an owner, or when the view is missing, and its non-owner callers already treat a denial as "no policy". One residual is accepted: `projectShareViews/{id}` still answers "not found" when there is no policy and "denied" for a restricted one. Board readers resolve inheritance from that view, and denying a missing view would turn every invitee's project listener into an error. With claims, knowing that a project has a policy cannot be used to squat. `boardShares` / `boardShareViews` keep the same pattern by design.
+
 ### F1: project-id squatting (critical)
 
 **Steps.** All of these were observed on dev through the deployed rules and callables (`security-dev.mjs --only=squat`).
@@ -91,6 +123,8 @@ Board deletion (`manageBoardAccess delete`) revokes access at once (head, room a
 Project deletion behaves the same way. No trigger removes the content, and `cleanupV2Scenes` keeps walking deleted boards' heads forever (open question 7 in [v2-backend.md](v2-backend.md#open-questions)). This is acceptable as a soft delete, but there is no purge path, which means storage cost and retention exposure.
 
 ### F4 and F5 (low and info)
+
+Decisions and fixes (2026-11-28): see [Status](#status-2026-11-28).
 
 - **F4.** `storage.rules:91` accepts `image/.*`, so editors can store `image/svg+xml` with script. Served from `firebasestorage.googleapis.com`, it cannot reach the app's origin, so the impact is low. Consider an allowlist (png, jpeg, gif, webp).
 - **F5.** `allow get: if !exists(projectShares/{id}) || owner` lets anyone learn whether a project has a policy.

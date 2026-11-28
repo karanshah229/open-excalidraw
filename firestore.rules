@@ -55,7 +55,11 @@ service cloud.firestore {
     // them. Rules and functions still authorize invitees from these documents.
     // Everyone else with access reads the PII-free *ShareViews below.
     match /projectShares/{projectId} {
-      allow get: if !exists(/databases/$(database)/documents/projectShares/$(projectId)) || owner(resource.data);
+      // A missing policy is readable only by an account with a private project of this id (its
+      // owner, before the first share); everyone else is denied whether or not it exists (F5).
+      allow get: if resource == null
+        ? signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)/projects/$(projectId))
+        : owner(resource.data);
       allow list: if owner(resource.data);
       allow write: if false;
     }
@@ -157,6 +161,11 @@ service cloud.firestore {
     // Effective board access for storage.rules, written only by Cloud Functions (storage-access.ts).
     // Holds invitee emails, so no client may read it; Storage rules read it through IAM.
     match /storageAccess/{boardId} {
+      allow read, write: if false;
+    }
+    // Which account owns a project id (first owner wins), written only by Cloud Functions
+    // (functions/src/v2/project-claims.ts). The sharing callables enforce it; no client reads it.
+    match /projectClaims/{projectId} {
       allow read, write: if false;
     }
     match /sceneHeads/{boardId} {

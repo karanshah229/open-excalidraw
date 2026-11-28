@@ -45,7 +45,16 @@ service firebase.storage {
         && canEdit(access(boardId));
     }
 
-    // Immutable image bytes: boards/{boardId}/files/{fileId} (Excalidraw file id, <= 10 MiB, image/*).
+    // Exactly Excalidraw's image MIME types (IMAGE_MIME_TYPES; the client uploads file.mimeType).
+    // SVG stays allowed: Excalidraw inserts SVG images, and the app renders stored images from
+    // their bytes through a data URL (no script runs); a direct visit to the object runs on the
+    // Storage origin, never the app's (finding F4).
+    function imageType(contentType) {
+      return contentType in ['image/svg+xml', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp',
+        'image/x-icon', 'image/avif', 'image/jfif'];
+    }
+
+    // Immutable image bytes: boards/{boardId}/files/{fileId} (Excalidraw file id, <= 10 MiB, image type above).
     match /boards/{boardId}/files/{fileId} {
       // Existence check (getMetadata) of a MISSING file, so a client can skip the upload of a file
       // that is already there without a denied round trip. Only the board's readers learn it.
@@ -54,7 +63,7 @@ service firebase.storage {
       allow create: if request.auth != null && resource == null
         && fileId.matches('^[A-Za-z0-9_-]{1,160}$')
         && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*')
+        && imageType(request.resource.contentType)
         && canEdit(access(boardId));
       allow update, delete: if false;
     }
