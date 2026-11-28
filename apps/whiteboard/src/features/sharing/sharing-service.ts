@@ -72,6 +72,37 @@ type SharePolicyKind = 'board' | 'project'
 const policyCollection: Record<SharePolicyKind, string> = { board: 'boardShares', project: 'projectShares' }
 const policyViewCollection: Record<SharePolicyKind, string> = { board: 'boardShareViews', project: 'projectShareViews' }
 
+type SettledRead = { snapshot: any; error: unknown }
+const settle = (read: Promise<any>): Promise<SettledRead> =>
+  read.then(
+    (snapshot) => ({ snapshot, error: null }),
+    (error: unknown) => ({ snapshot: null, error }),
+  )
+const verifiedEmail = (user: { emailVerified?: boolean; email?: string | null } | null | undefined) =>
+  user?.emailVerified ? user.email?.trim().toLowerCase() : undefined
+
+/**
+ * The owner-only policy document. `undefined`: fall back to the view (the full read was denied or
+ * empty while a view exists); `null`: no policy at all.
+ */
+async function ownerPolicy(pending: Promise<SettledRead>, viewExists: boolean) {
+  const read = await pending
+  if (read.error && !viewExists) throw read.error
+  if (!read.error && read.snapshot?.exists()) return read.snapshot.data() as Record<string, any>
+  return viewExists ? undefined : null
+}
+
+/** The email-free view plus the caller's own member record, in the `BoardShareConfig` shape. */
+function viewWithOwnMembership(data: Record<string, any> | undefined, member: any, email: string | undefined) {
+  const record = member?.exists() ? (member.data() as { role?: ShareRole; addedAt?: string }) : undefined
+  const own = record && email ? { email, role: record.role ?? 'viewer', addedAt: record.addedAt ?? '' } : undefined
+  return {
+    ...data,
+    invitedEmails: own ? [own.email] : [],
+    collaborators: own ? { [own.email]: own } : {},
+  }
+}
+
 /**
  * Reads a sharing policy without exposing other people's emails.
  *
@@ -97,35 +128,22 @@ export async function readSharePolicy(
   const db = getFirestoreDb()
   if (!db) return null
   const user = getFirebaseAuth()?.currentUser
-  const email = user?.emailVerified ? user.email?.trim().toLowerCase() : undefined
-  const readFull = () =>
-    getDocWithTimeout<any>(doc(db, policyCollection[kind], id)).then(
-      (snapshot) => ({ snapshot, error: null as unknown }),
-      (error: unknown) => ({ snapshot: null as any, error }),
-    )
+  const email = verifiedEmail(user)
+  const readFull = () => settle(getDocWithTimeout<any>(doc(db, policyCollection[kind], id)))
   const early = options.expectOwner ? readFull() : null
   const [view, member] = await Promise.all([
     getDocWithTimeout<any>(doc(db, policyViewCollection[kind], id)),
     email ? getDoc(doc(db, policyViewCollection[kind], id, 'members', email)).catch(() => null) : Promise.resolve(null),
   ])
-  options.onView?.(view.exists() ? (view.data() ?? null) : null)
-  if (!view.exists() || (user?.uid && view.data()?.ownerId === user.uid)) {
-    // Owners read the full policy. A missing view means it was not backfilled
-    // yet; the authoritative document then answers (owner-only once rules hide it).
-    const read = await (early ?? readFull())
-    if (read.error && !view.exists()) throw read.error
-    const full = read.error ? null : read.snapshot
-    if (full?.exists()) return full.data()
-    if (!view.exists()) return null
+  const viewExists = view.exists()
+  options.onView?.(viewExists ? (view.data() ?? null) : null)
+  // Owners read the full policy. A missing view means it was not backfilled yet; the
+  // authoritative document then answers (owner-only once rules hide it).
+  if (!viewExists || (user?.uid && view.data()?.ownerId === user.uid)) {
+    const full = await ownerPolicy(early ?? readFull(), viewExists)
+    if (full !== undefined) return full
   }
-  const data = view.data()
-  const record = member?.exists() ? (member.data() as { role?: ShareRole; addedAt?: string }) : undefined
-  return {
-    ...data,
-    invitedEmails: record && email ? [email] : [],
-    collaborators:
-      record && email ? { [email]: { email, role: record.role ?? 'viewer', addedAt: record.addedAt ?? '' } } : {},
-  }
+  return viewWithOwnMembership(view.data(), member, email)
 }
 
 const policyCache = new Map<string, BoardShareConfig>()
@@ -362,17 +380,35 @@ export const sharingService = {
 const isPermissionDenied = (error: any) =>
   error?.code === 'permission-denied' || error?.code === 'functions/permission-denied'
 
+/** The board policy, `'restricted'` when the caller may not read it, null when there is none. */
+async function readBoardPolicy(boardId: string): Promise<BoardShareConfig | 'restricted' | null> {
+  try {
+    const policy = await readSharePolicy('board', boardId)
+    return policy ? (workspaceValue(policy) as BoardShareConfig) : null
+  } catch (error) {
+    if (isPermissionDenied(error)) return 'restricted'
+    throw error
+  }
+}
+
+type ParentPolicy = ProjectPolicy & { ownerId?: string; pending?: boolean; deletedAt?: unknown }
+
+/** Fills in the parent project's policy and the caller's inherited and effective roles. */
+async function resolveRoles(config: BoardShareConfig) {
+  const parent = config.projectId
+    ? ((await readSharePolicy('project', config.projectId).catch(() => null)) as ParentPolicy | null)
+    : null
+  config.projectPolicy = parent ?? undefined
+  const inheritedRole = config.inheritProjectAccess === false ? null : policyRole(parent ?? undefined)
+  config.projectRole = inheritedRole
+  config.effectiveRole = strongestRole(policyRole(config), inheritedRole)
+}
+
 async function readSharedBoard(boardId: string, knownFiles: BoardScene['files']): Promise<SharedBoardResult> {
   if (!getFirestoreDb()) return { status: 'not-found' }
   const requestUser = policyUser()
-  let config: BoardShareConfig | null
-  try {
-    const policy = await readSharePolicy('board', boardId)
-    config = policy ? (workspaceValue(policy) as BoardShareConfig) : null
-  } catch (error) {
-    if (isPermissionDenied(error)) return { status: 'restricted' }
-    throw error
-  }
+  const config = await readBoardPolicy(boardId)
+  if (config === 'restricted') return { status: 'restricted' }
   if (!config) return { status: 'not-found' }
 
   // Start the scene read while the project policy is fetched. Rules enforce
@@ -382,16 +418,7 @@ async function readSharedBoard(boardId: string, knownFiles: BoardScene['files'])
     (loaded) => ({ ok: true as const, loaded }),
     (error: unknown) => ({ ok: false as const, error }),
   )
-
-  let parent: (ProjectPolicy & { ownerId?: string; pending?: boolean; deletedAt?: unknown }) | undefined
-  if (config.projectId) {
-    const policy = await readSharePolicy('project', config.projectId).catch(() => null)
-    if (policy) parent = policy as typeof parent
-  }
-  config.projectPolicy = parent
-  const inheritedRole = config.inheritProjectAccess !== false ? policyRole(parent) : null
-  config.projectRole = inheritedRole
-  config.effectiveRole = strongestRole(policyRole(config), inheritedRole)
+  await resolveRoles(config)
   if (!config.effectiveRole) return { status: 'restricted' }
   sharingService.rememberShareConfig(config, requestUser)
 
@@ -400,13 +427,14 @@ async function readSharedBoard(boardId: string, knownFiles: BoardScene['files'])
     if (isPermissionDenied(read.error)) return { status: 'restricted' }
     throw read.error
   }
-  config.scene = read.loaded
+  const loaded = read.loaded
+  config.scene = loaded
     ? {
-        elements: read.loaded.scene.elements as unknown as BoardScene['elements'],
-        appState: { ...read.loaded.scene.appState } as BoardScene['appState'],
-        files: read.loaded.scene.files as BoardScene['files'],
+        elements: loaded.scene.elements as unknown as BoardScene['elements'],
+        appState: { ...loaded.scene.appState } as BoardScene['appState'],
+        files: loaded.scene.files as BoardScene['files'],
       }
     : undefined
-  config.sceneRevisionId = read.loaded ? `v2:${read.loaded.head.revision}` : undefined
+  config.sceneRevisionId = loaded ? `v2:${loaded.head.revision}` : undefined
   return { status: 'allowed', config }
 }

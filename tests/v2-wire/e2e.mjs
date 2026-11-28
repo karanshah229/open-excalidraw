@@ -620,7 +620,7 @@ untrack('guest')
 // ---- readers -------------------------------------------------------------------------------
 await scenario('thumb', 'workspace thumbnail renders a v2 board', async () => {
   await owner.goto(base, { waitUntil: 'domcontentloaded' })
-  await owner.waitForSelector(`.board-card[data-board-id="${boardId}"] .board-preview-svg svg`, { timeout: 30000 })
+  await owner.waitForSelector(`.board-card[data-board-id="${boardId}"] .board-preview-canvas[data-thumbnail]`, { timeout: 30000 })
   await screenshot(owner, out, '4-thumbnail')
 })
 
@@ -1235,9 +1235,9 @@ await scenario('slidelabels', 'workspace thumbnails and history previews label s
     await page.keyboard.press('Escape')
     step('slidelabels: workspace thumbnail')
     await page.goto(base, { waitUntil: 'domcontentloaded' })
-    const svg = `.board-card[data-board-id="${slideBoard}"] .board-preview-svg svg`
-    await page.waitForSelector(svg, { timeout: 30000 })
-    const labels = await page.$eval(svg, (node) => [...node.querySelectorAll('text')].map((t) => t.textContent))
+    const thumb = `.board-card[data-board-id="${slideBoard}"] .board-preview-canvas[data-thumbnail]`
+    await page.waitForSelector(thumb, { timeout: 30000 })
+    const labels = await page.$eval(thumb, (node) => (node.dataset.frameLabels ?? '').split('\n'))
     assert.ok(labels.includes('Slide 1') && labels.includes('Slide 2'), `thumbnail labels: ${labels.join(', ')}`)
     assert.ok(!labels.includes('Frame'), `thumbnail labels: ${labels.join(', ')}`)
     await page.$eval(`.board-card[data-board-id="${slideBoard}"]`, (node) => node.scrollIntoView({ block: 'center' }))
@@ -1357,7 +1357,7 @@ if (target === 'dev')
       const shared = groups.find((group) => group.title === 'Shared with me')
       assert.ok(shared?.boards.includes(directBoard), `groups: ${JSON.stringify(groups)}`)
       assert.equal(shared.menu, false, 'the "Shared with me" group has no project actions')
-      await viewer.waitForSelector(`${card} .board-preview-svg svg`, { timeout: 30000 })
+      await viewer.waitForSelector(`${card} .board-preview-canvas[data-thumbnail]`, { timeout: 30000 })
       await screenshot(viewer, out, 'g-shared-with-me')
       step('directshare: invitee opens it')
       await viewer.click(card)

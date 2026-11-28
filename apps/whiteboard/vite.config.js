@@ -121,6 +121,72 @@ function firebasePreconnectPlugin() {
         },
     };
 }
+/**
+ * First paint never waits for the app's JavaScript: index.html paints its loading screen (and the
+ * workspace page's static header), and the built entry `<script type="module">` becomes a
+ * `modulepreload` (fetched at once) plus a starter that runs it once the first contentful paint happened. A module
+ * script found by the parser often runs before Chrome paints anything, which would put the whole
+ * bundle on the path to first paint. The stylesheet stays in `<head>`, so the app never renders
+ * unstyled. Build only: the dev server serves modules straight from source.
+ */
+function paintBeforeScriptsPlugin() {
+    return {
+        name: 'paint-before-scripts',
+        apply: 'build',
+        transformIndexHtml: {
+            order: 'post',
+            handler(html) {
+                const entry = /<script type="module" crossorigin src="([^"]+)"><\/script>/.exec(html);
+                if (!entry)
+                    return html;
+                const starter = `;(function(){function afterPaint(cb){var done=0;function run(){if(!done){done=1;cb()}}if(document.visibilityState==='hidden')return run();try{new PerformanceObserver(function(l,o){if(l.getEntriesByName('first-contentful-paint').length){o.disconnect();setTimeout(run)}}).observe({type:'paint',buffered:true})}catch(e){}setTimeout(run,1500)}afterPaint(function(){var s=document.createElement('script');s.type='module';s.crossOrigin='';s.src=${JSON.stringify(entry[1])};document.head.appendChild(s)})})()`;
+                return html
+                    .replace(entry[0], `<link rel="modulepreload" crossorigin href="${entry[1]}">`)
+                    .replace('</body>', `  <script>${starter}</script>\n  </body>`);
+            },
+        },
+    };
+}
+
+/**
+ * The editor route chunk and its imports are not part of the app shell. A board URL starts
+ * fetching them once the first contentful paint happened (`modulepreload`, so they never hold up first paint); any other page prefetches them at idle priority
+ * after it loaded, so opening a board later only has to evaluate them.
+ */
+function editorChunkHintsPlugin() {
+    return {
+        name: 'editor-chunk-hints',
+        apply: 'build',
+        transformIndexHtml: {
+            order: 'post',
+            handler(html, ctx) {
+                const bundle = ctx.bundle;
+                if (!bundle)
+                    return html;
+                const chunks = Object.values(bundle).filter((item) => item.type === 'chunk');
+                const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+                const entry = chunks.find((chunk) => chunk.isEntry);
+                const editor = chunks.find((chunk) => chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/src/routes/board-editor.tsx'));
+                if (!entry || !editor)
+                    return html;
+                const collect = (fileName, into) => {
+                    if (into.has(fileName))
+                        return;
+                    into.add(fileName);
+                    for (const next of byFile.get(fileName)?.imports ?? [])
+                        collect(next, into);
+                };
+                const shell = new Set();
+                collect(entry.fileName, shell);
+                const needed = new Set();
+                collect(editor.fileName, needed);
+                const files = [...needed].filter((file) => !shell.has(file)).map((file) => `/${file}`);
+                const script = `;(function(){function afterPaint(cb){var done=0;function run(){if(!done){done=1;cb()}}if(document.visibilityState==='hidden')return run();try{new PerformanceObserver(function(l,o){if(l.getEntriesByName('first-contentful-paint').length){o.disconnect();setTimeout(run)}}).observe({type:'paint',buffered:true})}catch(e){}setTimeout(run,1500)}var f=${JSON.stringify(files)};function add(rel){f.forEach(function(h){var l=document.createElement('link');l.rel=rel;l.href=h;l.crossOrigin='';document.head.appendChild(l)})}if(location.pathname.indexOf('/boards/')===0)afterPaint(function(){add('modulepreload')});else addEventListener('load',function(){(window.requestIdleCallback||setTimeout)(function(){add('prefetch')})})})()`;
+                return html.replace('</head>', `  <script>${script}</script>\n  </head>`);
+            },
+        },
+    };
+}
 export default defineConfig(({ mode }) => {
     const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env };
     if (mode === 'production') {
@@ -135,5 +201,5 @@ export default defineConfig(({ mode }) => {
             throw new Error(`Production build is missing Firebase configuration: ${missing.join(', ')}`);
         }
     }
-    return { plugins: [mcpServerControlPlugin(), firebasePreconnectPlugin()] };
+    return { plugins: [mcpServerControlPlugin(), firebasePreconnectPlugin(), paintBeforeScriptsPlugin(), editorChunkHintsPlugin()] };
 });

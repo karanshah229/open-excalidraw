@@ -14,6 +14,8 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { PresentationView } from './presentation'
+import { registerWhiteboardFonts } from '../features/fonts/whiteboard-fonts'
+import { FontLoadingFeedback } from '../features/fonts/font-loading-feedback'
 import { BoardLoading } from '../components/board-loading'
 import { useTheme } from '../lib/theme-context'
 import { useAuth } from '../lib/auth-context'
@@ -36,6 +38,9 @@ import {
   BoardLoadFailedScreen,
   BoardNotFoundScreen,
 } from '../features/editor/components/board-status-screens'
+
+// The app shell does not load the editor library; register the custom fonts before any board renders.
+registerWhiteboardFonts()
 
 export function BoardEditor() {
   const { boardId } = useParams({ from: '/boards/$boardId' })
@@ -102,6 +107,7 @@ export function BoardEditor() {
   const withDialogs = (content: ReactNode) => (
     <>
       {content}
+      <FontLoadingFeedback />
       <BoardDialogs
         boardId={boardId}
         persistence={persistence}

@@ -9,6 +9,39 @@ import { SignInScreen } from './components/sign-in-screen'
 import { AuthProvider, useAuth } from './lib/auth-context'
 import { GlobalLoadingProvider, WorkspaceLoading } from './components/workspace-loading'
 import { workspaceApi } from './features/workspace/workspace-api'
+import { WorkspaceIntro } from './features/workspace/workspace-home'
+
+function BrandLogo({ showName }: { showName: boolean }) {
+  return (
+    <Link to="/" className="brand-logo" title="OpenExcalidraw" aria-label="OpenExcalidraw">
+      <span className="brand-icon">
+        <PanelsTopLeft size={16} />
+      </span>
+      {showName && <span className="brand-name">OpenExcalidraw</span>}
+    </Link>
+  )
+}
+
+/**
+ * The workspace page of a returning user while the sign-in is restored: the header and heading are
+ * static, so index.html paints them before the app loads (`data-shell`), and the app keeps showing
+ * them, with the list loading below, until the workspace is ready.
+ */
+function WorkspaceShell() {
+  return (
+    <>
+      <header className="app-header">
+        <div className="app-header-left">
+          <BrandLogo showName />
+        </div>
+      </header>
+      <main className="workspace-shell">
+        <WorkspaceIntro project={undefined} canCreate={false} />
+        <WorkspaceLoading inline />
+      </main>
+    </>
+  )
+}
 
 export function AppShell() {
   return (
@@ -51,6 +84,11 @@ function AuthenticatedApp() {
       .catch((error) => console.error('Workspace activation failed:', error))
   }, [user, isPresentation])
 
+  const workspaceShell =
+    location.pathname === '/' &&
+    !new URLSearchParams(location.searchStr).has('projectId') &&
+    document.documentElement.dataset.shell === 'workspace'
+  if (isLoading && workspaceShell) return <WorkspaceShell />
   if (isLoading)
     return (
       <WorkspaceLoading
@@ -78,12 +116,7 @@ function AuthenticatedApp() {
       {!isPresentation && (
         <header className="app-header">
           <div className="app-header-left">
-            <Link to="/" className="brand-logo" title="OpenExcalidraw" aria-label="OpenExcalidraw">
-              <span className="brand-icon">
-                <PanelsTopLeft size={16} />
-              </span>
-              {showBrandName && <span className="brand-name">OpenExcalidraw</span>}
-            </Link>
+            <BrandLogo showName={showBrandName} />
             <div id="header-nav-slot" />
           </div>
           <div className="app-header-right">

@@ -2,17 +2,22 @@ import { lazy, Suspense } from 'react'
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { AppShell } from './app'
 import { WorkspaceHome } from './features/workspace/workspace-home'
-import { SettingsPage } from './features/settings/settings-page'
 import { BoardLoading } from './components/board-loading'
+import { ensureWhiteboardFonts } from './lib/excalidraw-runtime'
+import { loadBoardEditor } from './routes/board-editor-loader'
 
-const loadBoardEditor = () => import('./routes/board-editor')
 // Opening a board URL: the editor chunk downloads and evaluates while the app restores the signed-in
 // user (the route renders only after that), instead of after it.
 if (typeof window !== 'undefined' && window.location.pathname.startsWith('/boards/'))
   void loadBoardEditor().catch(() => {})
 const BoardEditor = lazy(() => loadBoardEditor().then((module) => ({ default: module.BoardEditor })))
 const PresentationPage = lazy(() =>
-  import('./routes/presentation').then((module) => ({ default: module.PresentationPage })),
+  Promise.all([import('./routes/presentation'), ensureWhiteboardFonts()]).then(([module]) => ({
+    default: module.PresentationPage,
+  })),
+)
+const SettingsPage = lazy(() =>
+  import('./features/settings/settings-page').then((module) => ({ default: module.SettingsPage })),
 )
 const rootRoute = createRootRoute({ component: AppShell })
 
@@ -33,7 +38,15 @@ const projectRoute = createRoute({
   path: '/projects/$projectId',
   component: WorkspaceHome,
 })
-const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage })
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: () => (
+    <Suspense fallback={null}>
+      <SettingsPage />
+    </Suspense>
+  ),
+})
 const boardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/boards/$boardId',

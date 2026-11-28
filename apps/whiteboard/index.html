@@ -50,9 +50,267 @@
         } catch (_) {}
       })()
     </script>
+    <style>
+      /*
+       * First paint: the loading screen below (and the workspace page's static header and heading)
+       * are styled here, before the app's stylesheet arrives. Same rules as styles.css.
+       */
+      :root {
+        --bg-page: #f7f8fb;
+        --bg-surface: #ffffff;
+        --text-primary: #1f2028;
+        --text-secondary: #636673;
+        --border-color: #d9dce5;
+        --accent: #6b63e6;
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        background: var(--bg-page);
+      }
+      [data-theme='dark'] {
+        --bg-page: #111216;
+        --bg-surface: #181920;
+        --text-primary: #f3f4f8;
+        --text-secondary: #9da2b4;
+        --border-color: #2b2d38;
+        --accent: #7c74ee;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg-page);
+        color: var(--text-primary);
+      }
+      .app-header {
+        height: 51px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border-color);
+        background: var(--bg-surface);
+      }
+      .app-header-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand-logo {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        text-decoration: none;
+        color: var(--text-primary);
+      }
+      .brand-icon {
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        background: var(--accent);
+        border-radius: 8px;
+        flex-shrink: 0;
+      }
+      .brand-name {
+        font-size: 14.5px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1;
+      }
+      .workspace-shell {
+        width: min(892px, calc(100% - 48px));
+        margin: 0 auto;
+        padding: 46px 0 80px;
+      }
+      .workspace-intro > p {
+        margin: 0 0 6px;
+        color: #645ee0;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+      }
+      .intro-title {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 24px;
+      }
+      .intro-title h1 {
+        margin: 0;
+        max-width: 580px;
+        letter-spacing: -0.06em;
+        font-size: clamp(34px, 4vw, 43px);
+        line-height: 0.98;
+      }
+      .intro-title span {
+        display: block;
+        max-width: 465px;
+        margin-top: 12px;
+        color: #636673;
+        font-size: 14px;
+        line-height: 1.48;
+      }
+      .ui-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 33px;
+        border: 0;
+        border-radius: 8px;
+        padding: 0 13px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .ui-button--default {
+        color: #fff;
+        background: #6b63e6;
+      }
+      .ui-button:disabled {
+        opacity: 0.6;
+      }
+      @media (max-width: 760px) {
+        .workspace-shell {
+          width: min(100% - 32px, 892px);
+          padding-top: 32px;
+        }
+        .intro-title {
+          align-items: start;
+          flex-direction: column;
+        }
+      }
+      .workspace-startup-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 14px;
+        background: var(--bg-page);
+        color: var(--text-secondary);
+        font-size: 14px;
+      }
+      .workspace-startup-loader p {
+        margin: 0;
+      }
+      .workspace-loader-mark {
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        border: 2px solid var(--border-color);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: workspace-loading-spin 0.8s linear infinite;
+      }
+      @keyframes workspace-loading-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .workspace-startup-loader--inline {
+        position: static;
+        min-height: 160px;
+        background: transparent;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .workspace-loader-mark {
+          animation: none;
+          border-color: var(--accent);
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Same markup as GlobalLoadingProvider's loader: React replaces it on its first render. -->
+      <div class="workspace-startup-loader" role="status" aria-live="polite">
+        <span class="workspace-loader-mark" aria-hidden="true"></span>
+        <p id="startup-loader-message">Loading boards…</p>
+      </div>
+    </div>
+    <script>
+      ;(function () {
+        var path = window.location.pathname
+        var message =
+          path.indexOf('/boards/') === 0
+            ? 'Loading board…'
+            : path.indexOf('/presentations/') === 0
+              ? 'Loading presentation…'
+              : null
+        var node = document.getElementById('startup-loader-message')
+        if (message && node) node.textContent = message
+        // A returning user's workspace page: its header and heading are static, so paint them now
+        // instead of a full-page spinner (the app renders the same markup until the list loads).
+        if (path !== '/' || /[?&]projectId=/.test(window.location.search)) return
+        var icon = function (paths) {
+          return (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            paths +
+            '</svg>'
+          )
+        }
+        var show = function () {
+          // Only while the static loader is still there: never over the running app.
+          if (!document.getElementById('startup-loader-message')) return
+          document.documentElement.setAttribute('data-shell', 'workspace')
+          document.getElementById('root').innerHTML =
+            '<header class="app-header"><div class="app-header-left"><a href="/" class="brand-logo" title="OpenExcalidraw" aria-label="OpenExcalidraw"><span class="brand-icon">' +
+            icon(
+              '<rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 9h18"></path><path d="M9 21V9"></path>',
+            ) +
+            '</span><span class="brand-name">OpenExcalidraw</span></a></div></header>' +
+            '<main class="workspace-shell"><section class="workspace-intro"><p>WORKSPACE</p><div class="intro-title"><div><h1>Your ideas, in one place.</h1>' +
+            '<span>Create and organize boards by project. Every change is saved to your workspace automatically.</span></div>' +
+            '<span class="ui-button ui-button--default" style="opacity: 0.6" aria-hidden="true">' +
+            icon('<path d="M5 12h14"></path><path d="M12 5v14"></path>') +
+            'New board</span></div></section></main>' +
+            '<div class="workspace-startup-loader workspace-startup-loader--inline" role="status" aria-live="polite"><span class="workspace-loader-mark" aria-hidden="true"></span><p id="startup-loader-message">Loading boards…</p></div>'
+        }
+        try {
+          if (localStorage.getItem('agentic-whiteboard:local-workspace') === 'true') return show()
+        } catch (_) {}
+        // Signed in: Firebase Auth keeps the user in this IndexedDB store (read only, never created here).
+        try {
+          var open = indexedDB.open('firebaseLocalStorageDb')
+          open.onupgradeneeded = function () {
+            open.transaction.abort()
+          }
+          open.onsuccess = function () {
+            var db = open.result
+            try {
+              var keys = db
+                .transaction('firebaseLocalStorage', 'readonly')
+                .objectStore('firebaseLocalStorage')
+                .getAllKeys()
+              keys.onsuccess = function () {
+                if (
+                  keys.result.some(function (key) {
+                    return String(key).indexOf('firebase:authUser:') === 0
+                  })
+                )
+                  show()
+                db.close()
+              }
+            } catch (_) {
+              db.close()
+            }
+          }
+        } catch (_) {}
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

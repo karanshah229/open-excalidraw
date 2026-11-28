@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useState, type ReactNode } from 'react'
 
-type LoadingPhase = { message: string; percentage?: number }
+/** `inline`: shown below the page content that is already there instead of over the whole page. */
+type LoadingPhase = { message: string; percentage?: number; inline?: boolean }
 const LoadingContext = createContext<((id: string, phase: LoadingPhase | null) => void) | null>(null)
 
 /** Keep one spinner mounted while authentication, routes and data hand off loading. */
@@ -20,7 +21,12 @@ export function GlobalLoadingProvider({ children }: { children: ReactNode }) {
     <LoadingContext.Provider value={update}>
       {children}
       <div
-        className="workspace-startup-loader"
+        // A new element when switching between the full-page and inline loader: moving one element
+        // would count as a layout shift.
+        key={phase?.inline ? 'inline' : 'page'}
+        className={
+          phase?.inline ? 'workspace-startup-loader workspace-startup-loader--inline' : 'workspace-startup-loader'
+        }
         hidden={!phase}
         role="status"
         aria-live="polite"
@@ -42,16 +48,18 @@ export function GlobalLoadingProvider({ children }: { children: ReactNode }) {
 export function WorkspaceLoading({
   message = 'Loading boards…',
   percentage,
+  inline,
 }: {
   message?: string
   percentage?: number
+  inline?: boolean
 }) {
   const update = useContext(LoadingContext)
   const id = useId()
   if (!update) throw new Error('WorkspaceLoading requires GlobalLoadingProvider')
   useLayoutEffect(() => {
-    update(id, { message, percentage })
-  }, [id, message, percentage, update])
+    update(id, { message, percentage, inline })
+  }, [id, message, percentage, inline, update])
   useLayoutEffect(() => () => update(id, null), [id, update])
   return null
 }

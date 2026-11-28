@@ -1,13 +1,11 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
-import type { BinaryFiles } from '@excalidraw/excalidraw/types'
-import { exportToSvg } from '@excalidraw/excalidraw'
 import { Share2, Trash2, Lock } from 'lucide-react'
 import { useAuth } from '../../lib/auth-context'
 import { useTheme } from '../../lib/theme-context'
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import { sceneReader } from '../scenes/scene-reader'
-import { withSlideLabels } from '../slides/slide-model'
+import { paintThumbnail, thumbnailSource, type Thumbnail } from './board-thumbnail'
 import type { WorkspaceBoard } from './workspace-api'
 
 const statusCopy = {
@@ -17,9 +15,6 @@ const statusCopy = {
   'sync-blocked': 'Project deleted',
   conflict: 'Conflict',
 } as const
-
-const PREVIEW_CACHE_VERSION = 'v6'
-const previewSvgCache = new Map<string, string>()
 
 function isColorDark(hexColor: string | undefined): boolean {
   if (!hexColor || hexColor === 'transparent' || hexColor === 'none') return false
@@ -37,6 +32,122 @@ function isColorDark(hexColor: string | undefined): boolean {
   return brightness < 128
 }
 
+/**
+ * The board's own background for the card. Dark mode keeps the dark card unless the board's
+ * background is itself dark; light mode shows any non-transparent background.
+ */
+function customBackground(scene: BoardScene | undefined, isDark: boolean): string | undefined {
+  const color = scene?.appState?.viewBackgroundColor as string | undefined
+  if (isDark) return isColorDark(color) ? color : undefined
+  return color && color !== 'transparent' && color !== 'none' ? color : undefined
+}
+
+/** The committed head of the board, read once the card scrolls into view. */
+function useCommittedScene(boardId: string, sceneKey: string, containerRef: RefObject<HTMLElement>) {
+  const [remoteScene, setRemoteScene] = useState<{ key: string; scene: BoardScene } | null>(null)
+  useEffect(() => {
+    if (!containerRef.current) return
+    let live = true
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      observer.disconnect()
+      void sceneReader
+        .load(boardId)
+        .then((loaded) => {
+          if (live && loaded) setRemoteScene({ key: sceneKey, scene: loaded.scene })
+        })
+        .catch(() => {
+          /* Keep a neutral placeholder when access or network changes. */
+        })
+    })
+    observer.observe(containerRef.current)
+    return () => {
+      live = false
+      observer.disconnect()
+    }
+  }, [boardId, sceneKey])
+  // The workspace store holds no scene: thumbnails always read the committed head.
+  return remoteScene?.key === sceneKey ? remoteScene.scene : undefined
+}
+
+/** Draws the scene into the card canvas. null: not drawn yet; false: empty board or failed. */
+function useThumbnail(scene: BoardScene | undefined, sceneKey: string, canvasRef: RefObject<HTMLCanvasElement>) {
+  const { resolvedTheme } = useTheme()
+  const [drawn, setDrawn] = useState<Pick<Thumbnail, 'version' | 'frameLabels'> | false | null>(null)
+  useEffect(() => {
+    if (!scene) return
+    let live = true
+    const sceneVersion = scene.elements
+      .map((element: any) => `${element.id}:${element.version}:${element.versionNonce}:${element.isDeleted}`)
+      .join(',')
+    thumbnailSource({ key: `${sceneKey}:${sceneVersion}:${resolvedTheme}`, scene, dark: resolvedTheme === 'dark' })
+      .then((thumbnail) => {
+        if (!live) return
+        if (thumbnail && canvasRef.current) paintThumbnail(canvasRef.current, thumbnail)
+        setDrawn(thumbnail ? { version: thumbnail.version, frameLabels: thumbnail.frameLabels } : false)
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to generate board preview:', error)
+        if (live) setDrawn(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [scene, sceneKey, resolvedTheme])
+  return drawn
+}
+
+function CardActions({
+  board,
+  busy,
+  onDelete,
+  onShare,
+}: {
+  board: WorkspaceBoard
+  busy: boolean
+  onDelete?: (board: WorkspaceBoard) => void
+  onShare?: (board: WorkspaceBoard) => void
+}) {
+  const stop = (event: React.MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  return (
+    <>
+      {onShare ? (
+        <button
+          type="button"
+          className="board-card-share-btn"
+          onClick={(event) => {
+            stop(event)
+            onShare(board)
+          }}
+          disabled={busy}
+          title="Share board"
+          aria-label="Share board"
+        >
+          <Share2 size={14} />
+        </button>
+      ) : null}
+      {onDelete ? (
+        <button
+          type="button"
+          disabled={busy}
+          className="board-card-delete-btn"
+          onClick={(event) => {
+            stop(event)
+            onDelete(board)
+          }}
+          title="Delete board"
+          aria-label="Delete board"
+        >
+          <Trash2 size={16} />
+        </button>
+      ) : null}
+    </>
+  )
+}
+
 export const BoardPreview = memo(function BoardPreview({
   board,
   onDelete,
@@ -52,169 +163,35 @@ export const BoardPreview = memo(function BoardPreview({
   const { resolvedTheme } = useTheme()
   const { user } = useAuth()
   const isOwner = board.project.ownerId === (user?.uid ?? 'local-user')
-  const isDark = resolvedTheme === 'dark'
-
   const containerRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneKey = `${user?.uid ?? 'anonymous'}:${board.id}:${board.updatedAt}:${board.revision}`
-  const [remoteScene, setRemoteScene] = useState<{ key: string; scene: BoardScene } | null>(null)
-  // The workspace store holds no scene: thumbnails always read the committed head.
-  const scene = remoteScene?.key === sceneKey ? remoteScene.scene : undefined
-  useEffect(() => {
-    if (!containerRef.current) return
-    let live = true
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      observer.disconnect()
-      void sceneReader
-        .load(board.id)
-        .then((loaded) => {
-          if (live && loaded) setRemoteScene({ key: sceneKey, scene: loaded.scene })
-        })
-        .catch(() => {
-          /* Keep a neutral placeholder when access or network changes. */
-        })
-    })
-    observer.observe(containerRef.current)
-    return () => {
-      live = false
-      observer.disconnect()
-    }
-  }, [board.id, sceneKey])
-
-  const rawBgColor = scene?.appState?.viewBackgroundColor as string | undefined
-  const isDarkBg = isColorDark(rawBgColor)
-  // In dark mode, preserve dark thumbnail styling; only show custom background if it is genuinely dark.
-  // In light mode, allow custom non-transparent background.
-  const customBgColor = isDark
-    ? isDarkBg
-      ? rawBgColor
-      : undefined
-    : rawBgColor && rawBgColor !== 'transparent' && rawBgColor !== 'none'
-      ? rawBgColor
-      : undefined
-
-  const sceneVersion =
-    scene?.elements
-      .map((element: any) => `${element.id}:${element.version}:${element.versionNonce}:${element.isDeleted}`)
-      .join(',') ?? 'unloaded'
-  const cacheKey = `${PREVIEW_CACHE_VERSION}:${user?.uid ?? 'anonymous'}:${board.id}:${board.updatedAt}:${board.revision}:${sceneVersion}:${resolvedTheme}:${customBgColor ?? 'default'}`
-
-  const [svgHtml, setSvgHtml] = useState<string | null>(() => {
-    return previewSvgCache.get(cacheKey) ?? null
-  })
-
-  useEffect(() => {
-    if (previewSvgCache.has(cacheKey)) {
-      setSvgHtml(previewSvgCache.get(cacheKey)!)
-      return
-    }
-
-    const elements = (scene?.elements ?? []).filter((el: any) => !el.isDeleted)
-    if (elements.length === 0) {
-      setSvgHtml(null)
-      return
-    }
-
-    let isMounted = true
-
-    exportToSvg({
-      // Slides are labelled "Slide N" like the editor, not with the default frame title "Frame".
-      elements: withSlideLabels(elements as any[]) as any,
-      appState: {
-        exportBackground: false,
-        exportWithDarkMode: isDark,
-        theme: resolvedTheme,
-      },
-      files: (scene?.files ?? {}) as BinaryFiles,
-      exportPadding: 16,
-      skipInliningFonts: true,
-      renderEmbeddables: false,
-    })
-      .then((svg: SVGSVGElement) => {
-        if (!isMounted) return
-        svg.querySelector('.style-fonts')?.remove()
-
-        if (isDark) {
-          svg.style.filter = 'invert(93%) hue-rotate(180deg)'
-        }
-
-        const viewBoxAttr = svg.getAttribute('viewBox')
-        let origMinX = 0
-        let origMinY = 0
-        let contentWidth = 0
-        let contentHeight = 0
-
-        if (viewBoxAttr) {
-          const parts = viewBoxAttr.split(/\s+/).map(Number)
-          if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-            origMinX = parts[0]
-            origMinY = parts[1]
-            contentWidth = parts[2]
-            contentHeight = parts[3]
-          }
-        }
-
-        if (!contentWidth) {
-          contentWidth = parseFloat(svg.getAttribute('width') || '0')
-          contentHeight = parseFloat(svg.getAttribute('height') || '0')
-        }
-
-        if (contentWidth > 0 && contentHeight > 0) {
-          // Add width-wise padding (8%, min 24px) so borders are never clipped by the card edges
-          const padX = Math.max(contentWidth * 0.08, 24)
-          const padY = Math.max(contentHeight * 0.08, 16)
-          const targetAspect = 126 / 320
-
-          const vbWidth = contentWidth + padX * 2
-          const vbHeight = vbWidth * targetAspect
-          const vbX = origMinX - padX
-          const vbY = contentHeight < vbHeight ? origMinY - (vbHeight - contentHeight) / 2 : origMinY - padY
-
-          svg.setAttribute('viewBox', `${vbX} ${vbY} ${vbWidth} ${vbHeight}`)
-          svg.setAttribute('preserveAspectRatio', 'xMidYMin slice')
-          svg.removeAttribute('width')
-          svg.removeAttribute('height')
-          svg.style.width = '100%'
-          svg.style.height = '100%'
-          svg.style.display = 'block'
-        }
-
-        const html = svg.outerHTML
-        if (previewSvgCache.size >= 200) previewSvgCache.clear()
-        previewSvgCache.set(cacheKey, html)
-        setSvgHtml(html)
-      })
-      .catch((error: unknown) => {
-        console.error('Failed to generate board preview:', error)
-        if (isMounted) setSvgHtml(null)
-      })
-
-    return () => {
-      isMounted = false
-    }
-  }, [board.id, board.updatedAt, scene, isDark, resolvedTheme, cacheKey])
-
-  const handleDelete = (event: React.MouseEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-    if (onDelete) {
-      onDelete(board)
-    }
-  }
+  const scene = useCommittedScene(board.id, sceneKey, containerRef)
+  const drawn = useThumbnail(scene, sceneKey, canvasRef)
+  const background = customBackground(scene, resolvedTheme === 'dark')
+  const backgroundStyle = background ? { backgroundColor: background } : undefined
 
   return (
     <Link to="/boards/$boardId" params={{ boardId: board.id }} className="board-card" data-board-id={board.id}>
       <div
         ref={containerRef}
         className="board-preview-container"
-        data-has-custom-bg={customBgColor ? 'true' : 'false'}
-        style={customBgColor ? { backgroundColor: customBgColor } : undefined}
+        data-has-custom-bg={background ? 'true' : 'false'}
+        style={backgroundStyle}
       >
-        {svgHtml ? (
-          <div className="board-preview-svg" dangerouslySetInnerHTML={{ __html: svgHtml }} />
-        ) : (
-          <div className="board-preview-empty" style={customBgColor ? { backgroundColor: customBgColor } : undefined}>
-            <span className="board-preview-empty__label">{scene ? 'Empty board' : 'Open to view board'}</span>
+        <canvas
+          ref={canvasRef}
+          className="board-preview-canvas"
+          hidden={!drawn}
+          aria-hidden="true"
+          data-thumbnail={drawn ? drawn.version : undefined}
+          data-frame-labels={drawn ? drawn.frameLabels.join('\n') : undefined}
+        />
+        {!drawn && (
+          <div className="board-preview-empty" style={backgroundStyle}>
+            <span className="board-preview-empty__label">
+              {scene && drawn === false ? 'Empty board' : 'Open to view board'}
+            </span>
           </div>
         )}
         {board.isPrivate && (
@@ -223,34 +200,7 @@ export const BoardPreview = memo(function BoardPreview({
             Private
           </span>
         )}
-        {isOwner && onShare ? (
-          <button
-            type="button"
-            className="board-card-share-btn"
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              onShare(board)
-            }}
-            disabled={busy}
-            title="Share board"
-            aria-label="Share board"
-          >
-            <Share2 size={14} />
-          </button>
-        ) : null}
-        {isOwner && onDelete ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="board-card-delete-btn"
-            onClick={handleDelete}
-            title="Delete board"
-            aria-label="Delete board"
-          >
-            <Trash2 size={16} />
-          </button>
-        ) : null}
+        {isOwner && <CardActions board={board} busy={busy} onDelete={onDelete} onShare={onShare} />}
       </div>
       <div className="board-card__content">
         <div className="board-card-title-row">

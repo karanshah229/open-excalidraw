@@ -447,8 +447,8 @@ try {
     assert.equal(after - before, 1, 'Overlapping refreshes must not duplicate metadata calls')
   })
   await record('Updated drawing refreshes thumbnail immediately after logo navigation', async () => {
-    await owner.waitForSelector(`[data-board-id="${boardId}"] .board-preview-svg`)
-    const before = await owner.$eval(`[data-board-id="${boardId}"] .board-preview-svg`, (node) => node.innerHTML)
+    await owner.waitForSelector(`[data-board-id="${boardId}"] .board-preview-canvas[data-thumbnail]`)
+    const before = await owner.$eval(`[data-board-id="${boardId}"] .board-preview-canvas[data-thumbnail]`, (node) => node.dataset.thumbnail)
     await owner.click(`[data-board-id="${boardId}"]`)
     await owner.waitForFunction(() => Boolean(window.__excalidrawAPI))
     await owner.evaluate(() => {
@@ -466,8 +466,8 @@ try {
     await owner.click('[aria-label="OpenExcalidraw"]')
     await owner.waitForFunction(
       (id, old) => {
-        const node = document.querySelector(`[data-board-id="${id}"] .board-preview-svg`)
-        return node && node.innerHTML !== old
+        const node = document.querySelector(`[data-board-id="${id}"] .board-preview-canvas[data-thumbnail]`)
+        return node && node.dataset.thumbnail !== old
       },
       { timeout: 5000 },
       boardId,
@@ -766,7 +766,7 @@ try {
       false,
       'Changing board metadata must not mark the canvas as locally edited',
     )
-    await viewer.waitForSelector(`[data-board-id="${boardId}"] .board-preview-svg`)
+    await viewer.waitForSelector(`[data-board-id="${boardId}"] .board-preview-canvas[data-thumbnail]`)
   })
   await record('Inherited editors publish live canvas changes; viewers cannot write RTDB deltas', async () => {
     await owner.goto(`${base}/boards/${createdByEditor}`)
