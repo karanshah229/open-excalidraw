@@ -40,9 +40,13 @@ const parent = { ...config, generalAccess: 'anyone_with_link', generalRole: 'edi
 assert.equal(canAccessAsset(config, undefined, false, parent), true)
 assert.equal(canAccessAsset(config, undefined, true, parent), true)
 assert.equal(canAccessAsset({ ...config, inheritProjectAccess: false }, undefined, false, parent), false)
-for (const gate of [{ deletedAt: 'deleted' }, { ownerId: 'foreign-owner' }]) {
-  assert.equal(canAccessAsset(config, owner, false, { ...parent, ...gate }), false)
-}
+assert.equal(canAccessAsset(config, owner, false, { ...parent, deletedAt: 'deleted' }), false)
+// A project policy owned by someone else is not the board's parent (project-id squatting fix,
+// e625b70): it neither blocks the owner nor grants its link access to anyone.
+const foreign = { ...parent, ownerId: 'foreign-owner' }
+assert.equal(canAccessAsset(config, owner, false, foreign), true)
+assert.equal(canAccessAsset(config, undefined, false, foreign), false)
+assert.equal(canAccessAsset(config, undefined, true, foreign), false)
 console.log('PASS: inherited project roles, custom board grants, pending gates, and owner binding')
 
 assert.equal(canAccessAsset({ ...config, pending: true }, owner, true), true)
