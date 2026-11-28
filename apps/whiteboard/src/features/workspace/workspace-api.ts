@@ -48,6 +48,14 @@ const workspaceRequests = new Map<string, Promise<{ projects: VisibleProject[]; 
 let activeUserId: string | null = null
 let activation = 0
 const emitWorkspaceChange = () => window.dispatchEvent(new Event('workspace-changed'))
+/**
+ * Counts `workspace-changed` events. A listing records the count it saw before reading the local
+ * store, so the home page can tell whether a burst of changes is already in the list it has (the
+ * first listing waits for the initial sync, whose own events would otherwise list everything again).
+ */
+let changeVersion = 0
+window.addEventListener('workspace-changed', () => changeVersion++)
+export const workspaceChangeVersion = () => changeVersion
 const archiveKey = (uid: string) => `project-archive:v1:${uid}`
 function archivePreferences(uid: string): Record<string, boolean> {
   try {
@@ -85,6 +93,42 @@ async function awaitFirstDiscovery() {
   const pending = initialDiscovery
   if (!pending || (await workspaceStore.listProjects()).length) return
   await Promise.race([pending, new Promise((resolve) => window.setTimeout(resolve, DISCOVERY_WAIT_MS))])
+}
+/**
+ * Archive preferences (`users/{uid}/projectPreferences`), kept current by one listener while the
+ * workspace page is shown: a listing reads them from memory instead of querying the collection each
+ * time (on load, on every change and on every poll). The page's first listing starts the listener and
+ * the page stops it when it closes (`releaseArchivePreferences`), so board pages never carry it.
+ */
+let preferencesListener: (() => void) | undefined
+let cloudArchives: Record<string, boolean> | null = null
+let preferencesReady: Promise<void> | undefined
+let preferencesSettled: (() => void) | undefined
+/** A listing used the preferences before the first server copy arrived (it waits at most 3 s). */
+let archivesListedEarly = false
+
+/**
+ * The archive flags for a listing. With the listener (`follow`: the workspace page lists), waits for
+ * its first server copy, at most 3 s once (after a timeout, listings use what this device has and the
+ * server copy refreshes them), and returns null: the listing reads `cloudArchives`. Without it (a
+ * listing from elsewhere, such as export), reads the collection once.
+ */
+async function archivePreferencesFromCloud(uid: string, follow: boolean): Promise<Record<string, boolean> | null> {
+  const db = getFirestoreDb()
+  if (!db || uid !== activeUserId) return null
+  if (follow && !preferencesListener) subscribeToArchivePreferences({ db, userId: uid, generation: activation })
+  if (!preferencesListener) {
+    const snapshot = await getDocs(collection(db, 'users', uid, 'projectPreferences'))
+    return Object.fromEntries(snapshot.docs.map((entry) => [entry.id, entry.data().archived === true]))
+  }
+  const pending = preferencesReady
+  if (!pending) return null
+  await Promise.race([pending, new Promise((resolve) => window.setTimeout(resolve, DISCOVERY_WAIT_MS))])
+  if (preferencesReady === pending && preferencesSettled) {
+    archivesListedEarly = true
+    preferencesReady = undefined
+  }
+  return null
 }
 let projectUpdates = Promise.resolve()
 const PROJECT_DELETED_MESSAGE =
@@ -160,6 +204,25 @@ export function workspaceValue(value: unknown): unknown {
     return Object.fromEntries(entries.map(([key, item]) => [key, workspaceValue(item)]))
   }
   return value
+}
+
+/**
+ * Boards and projects created on this device a moment ago (id -> sync not before, ms). The board's
+ * first open writes their missing documents itself (`migrateBoardToV2({ create })`); syncing them
+ * at the same moment makes this device's transaction and the server's contend for the same
+ * documents, and contention retries can hold the new board's first open for seconds. The background
+ * sync leaves them alone for a short while and then merges the same metadata; an explicit flush
+ * (`flushCloud`, `ensureBoardInCloud`) does not wait.
+ */
+const FIRST_SYNC_GRACE_MS = 5_000
+const freshIds = new Map<string, number>()
+const holdFirstSync = (id: string) => freshIds.set(id, Date.now() + FIRST_SYNC_GRACE_MS)
+function isHeld(id: string) {
+  const until = freshIds.get(id)
+  if (until === undefined) return false
+  if (until > Date.now()) return true
+  freshIds.delete(id)
+  return false
 }
 
 function queueSync() {
@@ -296,34 +359,41 @@ async function scheduleRemainingSync() {
   // A save can arrive after this run captured its board list or while its
   // acknowledgement was in flight. A timer consumed by that run must not
   // strand the newer revision in IndexedDB.
-  if (remaining.some((board) => board.syncStatus === 'local-only' && !board.nextSyncAt)) queueSync()
+  if (remaining.some((board) => board.syncStatus === 'local-only' && !board.nextSyncAt && !isHeld(board.id))) queueSync()
+  const held = [...freshIds.values()].filter((until) => until > Date.now())
+  if (held.length) window.setTimeout(queueSync, Math.min(...held) - Date.now())
   const pending = remaining
     .filter((board) => needsUpload(board) && board.nextSyncAt)
     .map((board) => new Date(board.nextSyncAt!).getTime())
   if (pending.length) window.setTimeout(queueSync, Math.max(0, Math.min(...pending) - Date.now()))
 }
 
-async function performWorkspaceSync(userId: string) {
+/** `force`: an explicit flush, which also syncs boards and projects created a moment ago. */
+async function performWorkspaceSync(userId: string, force: boolean) {
   const db = getFirestoreDb()
   if (!db) return
   const run: SyncRun = { db, userId, generation: activation }
   const [projects, boards] = await Promise.all([workspaceStore.listProjects(), workspaceStore.listBoardsForSync()])
   if (isStale(run)) return
   const now = new Date().toISOString()
-  const unsyncedBoards = boards.filter((board) => needsUpload(board) && (!board.nextSyncAt || board.nextSyncAt <= now))
-  const projectIds = new Set([...dirtyProjectIds, ...unsyncedBoards.map((board) => board.projectId)])
+  const due = (board: Board) => !board.nextSyncAt || board.nextSyncAt <= now
+  const unsyncedBoards = boards.filter((board) => needsUpload(board) && due(board) && (force || !isHeld(board.id)))
+  const projectIds = new Set([
+    ...[...dirtyProjectIds].filter((id) => force || !isHeld(id)),
+    ...unsyncedBoards.map((board) => board.projectId),
+  ])
   for (const project of projects.filter((item) => projectIds.has(item.id)))
     if ((await syncProject(run, project)) === 'stop') return
   for (const board of unsyncedBoards) if ((await syncBoard(run, board)) === 'stop') return
   await scheduleRemainingSync()
 }
 
-async function syncWorkspace(userId: string) {
+async function syncWorkspace(userId: string, force = false) {
   if (syncInFlight) {
     await syncInFlight
     return
   }
-  syncInFlight = performWorkspaceSync(userId).finally(() => {
+  syncInFlight = performWorkspaceSync(userId, force).finally(() => {
     syncInFlight = undefined
   })
   await syncInFlight
@@ -457,6 +527,41 @@ function subscribeToRemoteWorkspace(userId: string) {
   )
 }
 
+function subscribeToArchivePreferences(run: SyncRun) {
+  preferencesReady = new Promise<void>((resolve) => (preferencesSettled = resolve))
+  archivesListedEarly = false
+  const settle = () => {
+    preferencesSettled?.()
+    preferencesSettled = undefined
+  }
+  preferencesListener = onSnapshot(
+    collection(run.db, 'users', run.userId, 'projectPreferences'),
+    // Metadata changes too: a device with cached flags learns when the server has confirmed them.
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (isStale(run)) return
+      const next = Object.fromEntries(snapshot.docs.map((entry) => [entry.id, entry.data().archived === true]))
+      const changed = JSON.stringify(next) !== JSON.stringify(cloudArchives ?? {})
+      cloudArchives = next
+      const wasSettled = !preferencesSettled
+      const first = !wasSettled && !snapshot.metadata.fromCache
+      if (first) settle()
+      // Listings wait for the first server copy; it refreshes the list only when one went ahead without it.
+      if (changed && (wasSettled || (first && archivesListedEarly))) emitWorkspaceChange()
+    },
+    settle,
+  )
+}
+
+function stopArchivePreferences() {
+  preferencesListener?.()
+  preferencesListener = undefined
+  preferencesSettled?.()
+  preferencesSettled = undefined
+  preferencesReady = undefined
+  archivesListedEarly = false
+}
+
 window.addEventListener('online', () => queueSync())
 
 type WorkspaceMetadata = Awaited<ReturnType<typeof projectService.list>>
@@ -468,15 +573,15 @@ const defaultProjectPolicy = () => ({
   invitedEmails: [],
 })
 
-/** Sharing metadata and archive preferences (independent sources, read together; no drawings). */
-async function readWorkspaceMetadata(uid: string | null, projectId: string | undefined) {
+/** Sharing metadata, once the archive preferences and the first sync are in (all awaited together; no drawings). */
+async function readWorkspaceMetadata(uid: string | null, projectId: string | undefined, follow: boolean) {
   const db = getFirestoreDb()
   const online = Boolean(db) && navigator.onLine
   const [shared, preferences] = await Promise.all([
     online
       ? projectService.list(projectId, Boolean(uid), Boolean(uid) && !projectId)
       : Promise.resolve({ projects: [], boards: [] } as WorkspaceMetadata),
-    online && uid ? getDocs(collection(db!, 'users', uid, 'projectPreferences')) : Promise.resolve(null),
+    online && uid ? archivePreferencesFromCloud(uid, follow) : null,
     workspaceStore.bootstrap().then(() => (uid ? awaitFirstDiscovery() : undefined)),
   ])
   return { shared, preferences }
@@ -579,7 +684,15 @@ function addSharedProjects(
 }
 
 export const workspaceApi = {
-  listWorkspace(projectId?: string): Promise<{ projects: VisibleProject[]; boards: WorkspaceBoard[] }> {
+  /**
+   * `version`: the `workspaceChangeVersion()` whose changes the listing includes.
+   * `followPreferences`: the workspace page lists; keep the archive flags current with a listener
+   * (until `releaseArchivePreferences`) instead of reading them for each listing.
+   */
+  listWorkspace(
+    projectId?: string,
+    { followPreferences = false }: { followPreferences?: boolean } = {},
+  ): Promise<{ projects: VisibleProject[]; boards: WorkspaceBoard[]; version?: number }> {
     const uid = activeUserId,
       generation = activation
     const key = `${generation}:${uid ?? 'guest'}:${projectId ?? 'all'}`
@@ -587,17 +700,19 @@ export const workspaceApi = {
     if (existing) return existing
     const request = (async () => {
       const isStaleList = () => generation !== activation || uid !== activeUserId
-      const { shared, preferences } = await readWorkspaceMetadata(uid, projectId)
+      const { shared, preferences } = await readWorkspaceMetadata(uid, projectId, followPreferences)
       if (isStaleList()) return { projects: [], boards: [] }
+      // Every change counted so far is in the store (events follow the writes) or in memory.
+      const version = changeVersion
       const archives = archivePreferences(uid ?? 'local-user')
-      for (const preference of preferences?.docs ?? []) archives[preference.id] = preference.data().archived === true
+      if (uid) Object.assign(archives, preferences ?? (preferencesListener ? cloudArchives : null))
       const policies = 'ownedPolicies' in shared ? shared.ownedPolicies : undefined
       const projects = await listOwnedProjects(uid, projectId, policies, archives)
       const groups = await Promise.all(projects.map((project) => workspaceStore.listBoards(project.id)))
       if (isStaleList()) return { projects: [], boards: [] }
       const boards = ownedBoards(projects, groups, policies, uid)
       addSharedProjects(projects, boards, shared, archives)
-      return { projects, boards }
+      return { projects, boards, version }
     })()
     workspaceRequests.set(key, request)
     void request
@@ -607,11 +722,15 @@ export const workspaceApi = {
       .catch(() => {})
     return request
   },
+  /** The workspace page closed: stop following the archive preferences. */
+  releaseArchivePreferences() {
+    stopArchivePreferences()
+  },
   async flushCloud() {
     if (!activeUserId) return
     if (!navigator.onLine) throw new Error('Connect to the internet to update cloud projects and sharing.')
-    await syncWorkspace(activeUserId)
-    await syncWorkspace(activeUserId)
+    await syncWorkspace(activeUserId, true)
+    await syncWorkspace(activeUserId, true)
   },
   /**
    * The first scene head of a board created on this device needs its metadata document in
@@ -693,12 +812,14 @@ export const workspaceApi = {
     // A new board has no policy of its own: its share dialog opens with the default at once. The
     // project's policy is the verified one from the list it was chosen from (a new project has none).
     if (project && activeUserId) rememberBoardPolicy(board, project, activeUserId)
+    holdFirstSync(board.id)
     queueSync()
     return board
   },
   async createProject(name: string) {
     const project = await workspaceStore.createProject(name, activeUserId ?? 'local-user')
     dirtyProjectIds.add(project.id)
+    holdFirstSync(project.id)
     queueSync()
     return project
   },
@@ -768,9 +889,12 @@ export const workspaceApi = {
     syncTimer = undefined
     dirtyProjectIds.clear()
     deletedProjectIds.clear()
+    freshIds.clear()
     liveCloudProjectIds = new Set()
     initialDiscovery = undefined
     discoveryDone = undefined
+    stopArchivePreferences()
+    cloudArchives = null
     activeUserId = null
     setWorkspaceIdentity(null)
     emitWorkspaceChange()

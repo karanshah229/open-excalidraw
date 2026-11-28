@@ -42,6 +42,26 @@ function customBackground(scene: BoardScene | undefined, isDark: boolean): strin
   return color && color !== 'transparent' && color !== 'none' ? color : undefined
 }
 
+/**
+ * Head reads in flight, by scene key (user, board, updatedAt, revision). A board listed under
+ * "Last 7 days" and under its project has two cards that mount together: they share one read
+ * instead of each downloading the head and the scene object. Only reads in flight are shared: the
+ * drawing can change without the key (scenes live in the head), so a card mounted later (another
+ * visit to the page) reads the current head again.
+ */
+const sceneReads = new Map<string, Promise<BoardScene | null>>()
+function readCommittedScene(boardId: string, sceneKey: string): Promise<BoardScene | null> {
+  const pending = sceneReads.get(sceneKey)
+  if (pending) return pending
+  const read = sceneReader.load(boardId).then((loaded) => loaded?.scene ?? null)
+  sceneReads.set(sceneKey, read)
+  const forget = () => {
+    if (sceneReads.get(sceneKey) === read) sceneReads.delete(sceneKey)
+  }
+  read.then(forget, forget)
+  return read
+}
+
 /** The committed head of the board, read once the card scrolls into view. */
 function useCommittedScene(boardId: string, sceneKey: string, containerRef: RefObject<HTMLElement>) {
   const [remoteScene, setRemoteScene] = useState<{ key: string; scene: BoardScene } | null>(null)
@@ -51,10 +71,9 @@ function useCommittedScene(boardId: string, sceneKey: string, containerRef: RefO
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return
       observer.disconnect()
-      void sceneReader
-        .load(boardId)
-        .then((loaded) => {
-          if (live && loaded) setRemoteScene({ key: sceneKey, scene: loaded.scene })
+      void readCommittedScene(boardId, sceneKey)
+        .then((scene) => {
+          if (live && scene) setRemoteScene({ key: sceneKey, scene })
         })
         .catch(() => {
           /* Keep a neutral placeholder when access or network changes. */

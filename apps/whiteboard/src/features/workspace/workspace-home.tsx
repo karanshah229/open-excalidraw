@@ -11,7 +11,7 @@ import { CreateBoardModal } from './create-board-modal'
 import { DeleteBoardModal } from './delete-board-modal'
 import { ShareModal } from '../../components/share-modal'
 import { GroupHeader, type SortOrder, WorkspaceFilters } from './workspace-filters'
-import { SHARED_WITH_ME_PROJECT_ID, workspaceApi, type WorkspaceBoard } from './workspace-api'
+import { SHARED_WITH_ME_PROJECT_ID, workspaceApi, workspaceChangeVersion, type WorkspaceBoard } from './workspace-api'
 import { useAuth } from '../../lib/auth-context'
 import { type VisibleProject } from '../sharing/project-service'
 import { ProjectMenu, ProjectActionModal, type ProjectAction } from './project-actions'
@@ -19,23 +19,34 @@ import { DownloadBoardsModal } from './download-boards-modal'
 import { WorkspaceEmptyState } from './workspace-empty-state'
 
 const workspaceQueryKey = ['workspace'] as const
-type WorkspaceData = { projects: VisibleProject[]; boards: WorkspaceBoard[] }
+type WorkspaceData = { projects: VisibleProject[]; boards: WorkspaceBoard[]; version?: number }
 type Ownership = 'all' | 'owned' | 'shared'
 type BoardHandlers = { onDelete: (board: WorkspaceBoard) => void; onShare: (board: WorkspaceBoard) => void }
 const RECENT_MS = 7 * 86_400_000
 /** Workspace changes arrive in bursts (sign-in, one event per synced project and board). */
 const REFRESH_COALESCE_MS = 250
 
-/** One list refresh per burst of local workspace changes. */
+/**
+ * One list refresh per burst of local workspace changes, and none when the shown list already
+ * includes them (the first listing waits for the initial sync, which raises these events itself).
+ */
 function useWorkspaceChangeRefresh(queryClient: QueryClient) {
   useEffect(() => {
     let timer: number | undefined
+    const check = () => {
+      const queries = queryClient.getQueryCache().findAll({ queryKey: workspaceQueryKey, type: 'active' })
+      // A listing in flight may have read the store before the change: decide once it is done.
+      if (queries.some((query) => query.state.fetchStatus === 'fetching')) {
+        timer = window.setTimeout(check, REFRESH_COALESCE_MS)
+        return
+      }
+      const version = workspaceChangeVersion()
+      if (queries.some((query) => (query.state.data as WorkspaceData | undefined)?.version !== version))
+        void queryClient.invalidateQueries({ queryKey: workspaceQueryKey })
+    }
     const refresh = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(
-        () => void queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
-        REFRESH_COALESCE_MS,
-      )
+      timer = window.setTimeout(check, REFRESH_COALESCE_MS)
     }
     window.addEventListener('workspace-changed', refresh)
     return () => {
@@ -412,10 +423,12 @@ export function WorkspaceHome() {
     setProjectIds(queryProjectId ? new Set([queryProjectId]) : new Set())
   }, [queryProjectId])
   useWorkspaceChangeRefresh(queryClient)
+  // The page's listings follow the archive preferences with a listener; stop it when the page closes.
+  useEffect(() => () => workspaceApi.releaseArchivePreferences(), [])
 
   const workspace = useQuery({
     queryKey: [...workspaceQueryKey, user?.uid ?? 'guest', queryProjectId ?? 'all'],
-    queryFn: () => workspaceApi.listWorkspace(queryProjectId),
+    queryFn: () => workspaceApi.listWorkspace(queryProjectId, { followPreferences: true }),
     staleTime: 5_000,
     refetchOnMount: 'always',
     refetchInterval: 10_000,
