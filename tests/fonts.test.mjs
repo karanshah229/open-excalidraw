@@ -1,5 +1,6 @@
 import { chromePath, modifierKey, importFile, tempPath } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
@@ -31,6 +32,7 @@ const names = [
   'Playfair Display',
   'Fira Code',
 ]
+let productionDir = null
 let server = await createServer({ root, mode: 'e2e', server: { host: '127.0.0.1', port, strictPort: true } })
 await server.listen()
 const browser = await puppeteer.launch({
@@ -418,8 +420,16 @@ try {
   await server.close()
   // A Firebase-free production bundle (mode e2e), like slides-production; the default production
   // mode refuses to build without Firebase configuration.
-  await build({ root, mode: 'e2e', logLevel: 'warn' })
-  const production = await preview({ root, mode: 'e2e', preview: { host: '127.0.0.1', port, strictPort: true } })
+  // Into a private temp dir: apps/whiteboard/dist may hold another stage's build (or a deploy's).
+  productionDir = await mkdtemp(tempPath('fonts-e2e-dist-'))
+  const outDir = { outDir: productionDir, emptyOutDir: true }
+  await build({ root, mode: 'e2e', logLevel: 'warn', build: outDir })
+  const production = await preview({
+    root,
+    mode: 'e2e',
+    build: outDir,
+    preview: { host: '127.0.0.1', port, strictPort: true },
+  })
   server = { close: () => new Promise((resolve) => production.httpServer.close(resolve)) }
   fontRequests.length = 0
   pendingFontRequests.length = 0
@@ -480,4 +490,5 @@ try {
   await browser.close()
   if (server.close) await server.close()
   else await new Promise((resolve) => server.httpServer.close(resolve))
+  if (productionDir) await rm(productionDir, { recursive: true, force: true })
 }

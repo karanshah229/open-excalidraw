@@ -2,6 +2,10 @@
 
 Defaults to read-only. Use --apply only after the gateway and restrictive rules
 are live. Never prints or saves a token or token-bearing URL.
+
+The production project (open-excalidraw-b2ab4) is refused, even read-only, unless
+--i-understand-production is also given; --apply additionally needs
+ALLOW_PRODUCTION_WRITES=I_UNDERSTAND in the environment (any project).
 """
 import argparse
 import json
@@ -15,7 +19,14 @@ from datetime import datetime, timezone
 parser = argparse.ArgumentParser()
 parser.add_argument('--project', required=True, choices=['open-excalidraw-dev-2', 'open-excalidraw-b2ab4'])
 parser.add_argument('--apply', action='store_true')
+parser.add_argument('--i-understand-production', action='store_true',
+                    help='required, in addition to --project, to touch the production project at all')
 args = parser.parse_args()
+PRODUCTION_PROJECT = 'open-excalidraw-b2ab4'
+# Checked before any credential or network use.
+if args.project == PRODUCTION_PROJECT and not args.i_understand_production:
+    raise SystemExit('Refusing to run against production (' + PRODUCTION_PROJECT
+                     + ') without --i-understand-production.')
 # --apply rewrites live object metadata. Never from `pnpm test` or CI.
 if args.apply and os.environ.get('ALLOW_PRODUCTION_WRITES') != 'I_UNDERSTAND':
     raise SystemExit('Refusing --apply: set ALLOW_PRODUCTION_WRITES=I_UNDERSTAND to modify live storage.')

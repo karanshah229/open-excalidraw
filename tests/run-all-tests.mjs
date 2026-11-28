@@ -87,6 +87,8 @@ if (imageCloud) {
   // This fixture asserts a Firebase-free local production build. Build it in
   // e2e mode here instead of reusing the configured production bundle above.
   await run('slides-production', 'pnpm', ['test:slides:prod'])
+  // Fonts: dev server (e2e mode, Vite 5199) and a Firebase-free production bundle built into a temp dir.
+  await run('fonts', process.execPath, ['tests/fonts.test.mjs'])
 
   // Firebase's .env.local overrides demo parameters. Use an isolated compiled
   // Functions source so a developer's live settings cannot change test policy.

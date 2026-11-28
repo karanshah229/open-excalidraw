@@ -121,7 +121,7 @@ jobs:
           - suite: local-and-images
             timeout: 45
             command: >-
-              E2E_TEST_STAGES=history-local,images-local-persistence,images-local-formats,images-production-bundle-formats,images-cloud
+              E2E_TEST_STAGES=history-local,fonts,images-local-persistence,images-local-formats,images-production-bundle-formats,images-cloud
               node tests/run-all-tests.mjs
           - suite: security-probes
             timeout: 30
