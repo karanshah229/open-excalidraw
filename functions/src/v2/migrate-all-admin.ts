@@ -6,7 +6,8 @@
  * Boards are discovered from legacy chunked heads (`boardScenes`) and, optionally, from private
  * board documents (`users/{uid}/projects/{pid}/boards/{boardId}`) that still embed a scene.
  */
-import { FieldPath, getFirestore } from 'firebase-admin/firestore'
+import { FieldPath, getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
+import { ownerBoardOf, pagedQuery } from './iterate.js'
 import { migrateBoard, type MigrationResult } from './migrate.js'
 
 export type MigrateAllOptions = {
@@ -23,54 +24,65 @@ export type MigrateAllEntry =
   | { boardId: string; status: 'migrated' | 'already-v2' | 'would-migrate'; result?: MigrationResult }
   | { boardId: string; status: 'failed'; error: string }
 
-export async function migrateAllBoardsToV2(options: MigrateAllOptions = {}) {
-  const db = getFirestore()
-  const limit = options.limit ?? Number.MAX_SAFE_INTEGER
-  const entries: MigrateAllEntry[] = []
-  const seen = new Set<string>()
-  const record = (entry: MigrateAllEntry) => {
-    entries.push(entry)
-    options.onProgress?.(entry)
+/** The batch so far: entries, boards seen, and the limit. */
+class MigrationBatch {
+  readonly entries: MigrateAllEntry[] = []
+  private readonly seen = new Set<string>()
+
+  constructor(private readonly options: MigrateAllOptions) {}
+
+  get full(): boolean {
+    return this.entries.length >= (this.options.limit ?? Number.MAX_SAFE_INTEGER)
   }
-  const migrateOne = async (boardId: string, ownerId: string, projectId: string | null) => {
-    if (seen.has(boardId) || entries.length >= limit) return
-    seen.add(boardId)
+
+  private record(entry: MigrateAllEntry) {
+    this.entries.push(entry)
+    this.options.onProgress?.(entry)
+  }
+
+  private async status(boardId: string, ownerId: string, projectId: string | null): Promise<MigrateAllEntry> {
+    if ((await getFirestore().doc(`sceneHeads/${boardId}`).get()).exists) return { boardId, status: 'already-v2' }
+    if (this.options.dryRun) return { boardId, status: 'would-migrate' }
+    const result = await migrateBoard(boardId, { actor: { uid: ownerId }, projectId, skipAuthorization: true })
+    return { boardId, status: result.migrated ? 'migrated' : 'already-v2', result }
+  }
+
+  /** Migrates one board once; one failing board never stops the batch. */
+  async migrate(boardId: string, ownerId: string, projectId: string | null): Promise<void> {
+    if (this.seen.has(boardId) || this.full) return
+    this.seen.add(boardId)
     try {
-      if ((await db.doc(`sceneHeads/${boardId}`).get()).exists) return record({ boardId, status: 'already-v2' })
-      if (options.dryRun) return record({ boardId, status: 'would-migrate' })
-      const result = await migrateBoard(boardId, { actor: { uid: ownerId }, projectId, skipAuthorization: true })
-      record({ boardId, status: result.migrated ? 'migrated' : 'already-v2', result })
+      this.record(await this.status(boardId, ownerId, projectId))
     } catch (error) {
-      // One failing board never stops the batch.
-      record({ boardId, status: 'failed', error: String(error) })
+      this.record({ boardId, status: 'failed', error: String(error) })
     }
   }
+}
 
-  let cursor = options.startAfter ?? null
-  for (;;) {
-    let query = db.collection('boardScenes').orderBy(FieldPath.documentId()).limit(100)
-    if (cursor) query = query.startAfter(cursor)
-    const page = await query.get()
-    for (const doc of page.docs) {
-      const data = doc.data()
-      if (typeof data.ownerId === 'string') await migrateOne(doc.id, data.ownerId, data.projectId ?? null)
-      if (entries.length >= limit) return { entries, nextCursor: doc.id }
-    }
-    if (page.size < 100) break
-    cursor = page.docs[page.docs.length - 1].id
-  }
+const hasEmbeddedScene = (doc: QueryDocumentSnapshot) => {
+  const elements = doc.get('scene.elements')
+  return Array.isArray(elements) && elements.length > 0
+}
 
-  if (options.includeEmbeddedBoards) {
-    const boards = await db.collectionGroup('boards').get()
-    for (const doc of boards.docs) {
-      const project = doc.ref.parent.parent
-      const user = project?.parent.parent
-      if (!project || !user || project.parent.id !== 'projects' || user.parent.id !== 'users') continue
-      const elements = doc.get('scene.elements')
-      if (!Array.isArray(elements) || elements.length === 0) continue
-      await migrateOne(doc.id, user.id, project.id)
-      if (entries.length >= limit) break
-    }
+async function migrateEmbeddedBoards(batch: MigrationBatch): Promise<void> {
+  const boards = await getFirestore().collectionGroup('boards').get()
+  for (const doc of boards.docs.filter(hasEmbeddedScene)) {
+    const owner = ownerBoardOf(doc.ref)
+    if (owner) await batch.migrate(doc.id, owner.ownerId, owner.projectId)
+    if (batch.full) return
   }
-  return { entries, nextCursor: null as string | null }
+}
+
+export async function migrateAllBoardsToV2(
+  options: MigrateAllOptions = {},
+): Promise<{ entries: MigrateAllEntry[]; nextCursor: string | null }> {
+  const batch = new MigrationBatch(options)
+  const legacyHeads = getFirestore().collection('boardScenes').orderBy(FieldPath.documentId())
+  for await (const doc of pagedQuery(legacyHeads, 100, options.startAfter)) {
+    const data = doc.data()
+    if (typeof data.ownerId === 'string') await batch.migrate(doc.id, data.ownerId, data.projectId ?? null)
+    if (batch.full) return { entries: batch.entries, nextCursor: doc.id }
+  }
+  if (options.includeEmbeddedBoards) await migrateEmbeddedBoards(batch)
+  return { entries: batch.entries, nextCursor: null }
 }

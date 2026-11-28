@@ -1,43 +1,42 @@
-import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { boardRole } from './access-role.js';
+import { blocksAccess, boardRole } from './access-role.js';
+import { readData } from './v2/versions.js';
 function denied() {
     throw new HttpsError('permission-denied', 'Current board editing access is required.');
 }
-const live = (value) => value && !value.deletedAt && value.active !== false;
+const live = (value) => Boolean(value && !value.deletedAt && value.active !== false);
+const boundTo = (share, binding) => share.ownerId === binding.ownerId && (share.projectId ?? null) === binding.projectId;
+/**
+ * The owner's project and board metadata must be live; returns the owner's own project policy (the
+ * board's parent; project ids are client-chosen, so a policy owned by someone else is ignored).
+ */
+async function liveParentPolicy(read, boardId, binding, actor) {
+    const projectPath = `users/${binding.ownerId}/projects/${binding.projectId}`;
+    const parent = await read(projectPath);
+    const board = await read(`${projectPath}/boards/${boardId}`);
+    const policy = await read(`projectShares/${binding.projectId}`);
+    const own = policy?.ownerId === binding.ownerId ? policy : undefined;
+    if (!live(parent) || parent.ownerId !== binding.ownerId || !live(board))
+        denied();
+    if (own && blocksAccess(own, actor.uid))
+        denied();
+    return own;
+}
 /**
  * Board access for v2 callables (migration, rename): the board's live metadata, the share binding
  * and role. `editing` requires owner or editor. Reads join `tx` when given.
  */
 export async function authorizeScene(boardId, binding, actor, tx, editing = true) {
-    const db = getFirestore();
-    const read = async (path) => {
-        const ref = db.doc(path);
-        return (tx ? await tx.get(ref) : await ref.get()).data();
-    };
+    const read = (path) => readData(path, tx);
     const share = await read(`boardShares/${boardId}`);
-    if (share && (share.ownerId !== binding.ownerId || (share.projectId ?? null) !== binding.projectId || !live(share)))
+    if (share && (!boundTo(share, binding) || !live(share)))
         denied();
-    let parentPolicy;
-    if (binding.projectId) {
-        const parent = await read(`users/${binding.ownerId}/projects/${binding.projectId}`);
-        const board = await read(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`);
-        parentPolicy = await read(`projectShares/${binding.projectId}`);
-        // Only the owner's own project policy is the parent (project ids are client-chosen).
-        if (parentPolicy && parentPolicy.ownerId !== binding.ownerId)
-            parentPolicy = undefined;
-        if (!parent || !live(parent) || parent.ownerId !== binding.ownerId || !live(board))
-            denied();
-        if (parentPolicy && (!live(parentPolicy) || (parentPolicy.pending && actor.uid !== binding.ownerId)))
-            denied();
-    }
-    else if (!share)
+    const { projectId } = binding;
+    if (!projectId && !share)
         denied();
-    const role = share
-        ? boardRole(share, actor.uid, actor.email, parentPolicy)
-        : actor.uid === binding.ownerId
-            ? 'owner'
-            : null;
+    const parentPolicy = projectId ? await liveParentPolicy(read, boardId, { ...binding, projectId }, actor) : undefined;
+    const ownerRole = actor.uid === binding.ownerId ? 'owner' : null;
+    const role = share ? boardRole(share, actor.uid, actor.email, parentPolicy) : ownerRole;
     if (!role || (editing && role !== 'owner' && role !== 'editor'))
         denied();
 }

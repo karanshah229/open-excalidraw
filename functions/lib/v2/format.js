@@ -143,17 +143,13 @@ export const roomSessionsPath = (boardId) => `${roomPath(boardId)}/sessions`;
 export const roomElementsPath = (boardId) => `${roomPath(boardId)}/elements`;
 export const roomPresencePath = (boardId) => `${roomPath(boardId)}/presence`;
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** Code-unit order, the order of a plain `sort()` on strings. */
+export const compareCodeUnits = (a, b) => (a < b ? -1 : Number(a > b));
+const isSceneElement = (value) => isPlainObject(value) && typeof value.id === 'string' && value.id !== '';
 /** Every file id the scene references: keys of `files` plus `fileId` of image elements (deleted too). */
 export function collectFileIds(elements, files = {}) {
-    const ids = new Set();
-    for (const key of Object.keys(files))
-        if (isFileId(key))
-            ids.add(key);
-    for (const element of elements) {
-        if (isPlainObject(element) && typeof element.fileId === 'string' && isFileId(element.fileId))
-            ids.add(element.fileId);
-    }
-    return [...ids].sort();
+    const elementFileIds = elements.map((element) => (isPlainObject(element) ? element.fileId : undefined));
+    return [...new Set([...Object.keys(files), ...elementFileIds].filter(isFileId))].sort(compareCodeUnits);
 }
 /** Strip byte-carrying fields; the object stores metadata only. */
 export function toFileMetadata(id, value) {
@@ -166,7 +162,7 @@ export function createSceneObject(input) {
     for (const [id, value] of Object.entries(input.files ?? {}))
         files[id] = toFileMetadata(id, value);
     const elements = input.elements.map((element) => {
-        if (!isPlainObject(element) || typeof element.id !== 'string' || !element.id)
+        if (!isSceneElement(element))
             throw new Error('Every scene element needs a string id.');
         return element;
     });
@@ -177,6 +173,19 @@ export function createSceneObject(input) {
         files,
         fileIds: collectFileIds(elements, files),
     };
+}
+/** Throws unless every element has a unique string id and numeric version/versionNonce. */
+function validateElements(elements) {
+    const seen = new Set();
+    for (const element of elements) {
+        if (!isSceneElement(element))
+            throw new Error('Every scene element needs a string id.');
+        if (!Number.isFinite(element.version) || !Number.isFinite(element.versionNonce))
+            throw new Error(`Element ${element.id} has no numeric version/versionNonce.`);
+        if (seen.has(element.id))
+            throw new Error(`Duplicate element id ${element.id}.`);
+        seen.add(element.id);
+    }
 }
 export function validateSceneObject(value) {
     if (!isPlainObject(value) || value.formatVersion !== FORMAT_VERSION)
@@ -189,16 +198,7 @@ export function validateSceneObject(value) {
         throw new Error('Scene object files must be an object.');
     if (!Array.isArray(value.fileIds) || !value.fileIds.every(isFileId))
         throw new Error('Scene object fileIds must be an array of file ids.');
-    const seen = new Set();
-    for (const element of value.elements) {
-        if (!isPlainObject(element) || typeof element.id !== 'string' || !element.id)
-            throw new Error('Every scene element needs a string id.');
-        if (!Number.isFinite(element.version) || !Number.isFinite(element.versionNonce))
-            throw new Error(`Element ${element.id} has no numeric version/versionNonce.`);
-        if (seen.has(element.id))
-            throw new Error(`Duplicate element id ${element.id}.`);
-        seen.add(element.id);
-    }
+    validateElements(value.elements);
     return value;
 }
 /** JSON → gzip. Byte output may differ from browser CompressionStream; both decode either. */
@@ -221,7 +221,7 @@ export function canonicalStringify(value) {
         if (!isPlainObject(item))
             return item;
         return Object.fromEntries(Object.keys(item)
-            .sort()
+            .sort(compareCodeUnits)
             .filter((key) => item[key] !== undefined)
             .map((key) => [key, normalise(item[key])]));
     };
@@ -236,9 +236,6 @@ export function isExpiredTombstone(element, nowMs) {
         return false;
     const updated = element.updated;
     return typeof updated === 'number' && Number.isFinite(updated) && nowMs - updated > TOMBSTONE_HORIZON_MS;
-}
-export function dropExpiredTombstones(elements, nowMs) {
-    return elements.filter((element) => !isExpiredTombstone(element, nowMs));
 }
 /** Expiry for an automatic version, or null for a named one. */
 export function versionExpiresAtMs(createdAtMs, named) {

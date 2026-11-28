@@ -8,6 +8,7 @@
  */
 import { getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { verifiedEmailOf } from '../access-role.js'
 import { authorizeScene } from '../scene-access.js'
 import { isBoardId } from './format.js'
 import { enforceAppCheck, syncAccessFunctionRegion } from './params.js'
@@ -23,11 +24,7 @@ export const renameBoardV2 = onCall(
     if (!isBoardId(boardId)) throw new HttpsError('invalid-argument', 'Invalid board identifier.')
     if (typeof name !== 'string' || !name.trim() || name.length > MAX_BOARD_NAME_LENGTH)
       throw new HttpsError('invalid-argument', 'Board name must contain 1 to 500 characters.')
-    const actor = {
-      uid: request.auth.uid,
-      email:
-        request.auth.token.email_verified === true ? String(request.auth.token.email ?? '').toLowerCase() : undefined,
-    }
+    const actor = { uid: request.auth.uid, email: verifiedEmailOf(request.auth.token) }
     const db = getFirestore()
     return db.runTransaction(async (tx) => {
       const head = readHead((await tx.get(headRef(boardId))).data())

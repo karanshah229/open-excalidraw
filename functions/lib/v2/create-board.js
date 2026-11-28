@@ -39,13 +39,36 @@ export function parseFirstOpenMetadata(raw, ids, uid) {
         throw new HttpsError('invalid-argument', 'The board metadata does not match this board.');
     if ('scene' in board || 'sceneId' in board)
         throw new HttpsError('invalid-argument', 'Board metadata never carries a scene.');
-    let project = null;
-    if (raw.project != null) {
-        project = metadataObject(raw.project, 'project');
-        if (project.id !== ids.projectId || project.ownerId !== uid || project.deletedAt != null)
-            throw new HttpsError('invalid-argument', 'The project metadata does not match this project.');
+    return { project: projectMetadata(raw.project, ids.projectId, uid), board };
+}
+/** The optional project metadata of a `create` payload: the caller's own, live project. */
+function projectMetadata(raw, projectId, uid) {
+    if (raw == null)
+        return null;
+    const project = metadataObject(raw, 'project');
+    if (project.id !== projectId || project.ownerId !== uid || project.deletedAt != null)
+        throw new HttpsError('invalid-argument', 'The project metadata does not match this project.');
+    return project;
+}
+/**
+ * privateParentLive: throws `failed-precondition` unless the caller's project is live, or missing
+ * with metadata to create it now. Returns the project metadata to create, or null.
+ */
+function projectToCreate(project, projectShare, uid, metadata) {
+    // The owner's own project policy must not be deleted (a policy someone else claimed under this
+    // project id neither grants nor blocks).
+    if (projectShare?.ownerId === uid && projectShare.deletedAt != null)
+        throw new HttpsError('failed-precondition', 'This project was deleted.');
+    if (!project) {
+        if (!metadata.project)
+            throw new HttpsError('failed-precondition', 'The project is not in the cloud yet.');
+        return metadata.project;
     }
-    return { project, board };
+    if (project.deletedAt != null)
+        throw new HttpsError('failed-precondition', 'This project was deleted.');
+    if (project.ownerId !== uid)
+        throw new HttpsError('failed-precondition', 'The project metadata needs a repair first.');
+    return null;
 }
 /**
  * Writes the caller's project (if missing) and board metadata (if missing) in one transaction.
@@ -72,23 +95,10 @@ export async function ensureFirstOpenMetadata(boardId, projectId, uid, metadata)
             return { status: 'present', docs };
         if (boardShare.exists || legacy.exists || head.exists)
             return { status: 'skipped', docs };
-        // privateParentLive: the owner's own project policy must not be deleted (a policy someone else
-        // claimed under this project id neither grants nor blocks).
-        const share = projectShare.data();
-        if (share?.ownerId === uid && share.deletedAt != null)
-            throw new HttpsError('failed-precondition', 'This project was deleted.');
-        if (project.exists) {
-            const current = project.data();
-            if (current.deletedAt != null)
-                throw new HttpsError('failed-precondition', 'This project was deleted.');
-            if (current.ownerId !== uid)
-                throw new HttpsError('failed-precondition', 'The project metadata needs a repair first.');
-        }
-        else {
-            if (!metadata.project)
-                throw new HttpsError('failed-precondition', 'The project is not in the cloud yet.');
-            tx.create(projectRef, metadata.project);
-            docs.set(projectRef.path, metadata.project);
+        const newProject = projectToCreate(project.data(), projectShare.data(), uid, metadata);
+        if (newProject) {
+            tx.create(projectRef, newProject);
+            docs.set(projectRef.path, newProject);
         }
         tx.create(boardRef, metadata.board);
         docs.set(boardRef.path, metadata.board);

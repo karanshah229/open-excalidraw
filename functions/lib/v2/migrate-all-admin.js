@@ -7,64 +7,69 @@
  * board documents (`users/{uid}/projects/{pid}/boards/{boardId}`) that still embed a scene.
  */
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
+import { ownerBoardOf, pagedQuery } from './iterate.js';
 import { migrateBoard } from './migrate.js';
-export async function migrateAllBoardsToV2(options = {}) {
-    const db = getFirestore();
-    const limit = options.limit ?? Number.MAX_SAFE_INTEGER;
-    const entries = [];
-    const seen = new Set();
-    const record = (entry) => {
-        entries.push(entry);
-        options.onProgress?.(entry);
-    };
-    const migrateOne = async (boardId, ownerId, projectId) => {
-        if (seen.has(boardId) || entries.length >= limit)
+/** The batch so far: entries, boards seen, and the limit. */
+class MigrationBatch {
+    options;
+    entries = [];
+    seen = new Set();
+    constructor(options) {
+        this.options = options;
+    }
+    get full() {
+        return this.entries.length >= (this.options.limit ?? Number.MAX_SAFE_INTEGER);
+    }
+    record(entry) {
+        this.entries.push(entry);
+        this.options.onProgress?.(entry);
+    }
+    async status(boardId, ownerId, projectId) {
+        if ((await getFirestore().doc(`sceneHeads/${boardId}`).get()).exists)
+            return { boardId, status: 'already-v2' };
+        if (this.options.dryRun)
+            return { boardId, status: 'would-migrate' };
+        const result = await migrateBoard(boardId, { actor: { uid: ownerId }, projectId, skipAuthorization: true });
+        return { boardId, status: result.migrated ? 'migrated' : 'already-v2', result };
+    }
+    /** Migrates one board once; one failing board never stops the batch. */
+    async migrate(boardId, ownerId, projectId) {
+        if (this.seen.has(boardId) || this.full)
             return;
-        seen.add(boardId);
+        this.seen.add(boardId);
         try {
-            if ((await db.doc(`sceneHeads/${boardId}`).get()).exists)
-                return record({ boardId, status: 'already-v2' });
-            if (options.dryRun)
-                return record({ boardId, status: 'would-migrate' });
-            const result = await migrateBoard(boardId, { actor: { uid: ownerId }, projectId, skipAuthorization: true });
-            record({ boardId, status: result.migrated ? 'migrated' : 'already-v2', result });
+            this.record(await this.status(boardId, ownerId, projectId));
         }
         catch (error) {
-            // One failing board never stops the batch.
-            record({ boardId, status: 'failed', error: String(error) });
-        }
-    };
-    let cursor = options.startAfter ?? null;
-    for (;;) {
-        let query = db.collection('boardScenes').orderBy(FieldPath.documentId()).limit(100);
-        if (cursor)
-            query = query.startAfter(cursor);
-        const page = await query.get();
-        for (const doc of page.docs) {
-            const data = doc.data();
-            if (typeof data.ownerId === 'string')
-                await migrateOne(doc.id, data.ownerId, data.projectId ?? null);
-            if (entries.length >= limit)
-                return { entries, nextCursor: doc.id };
-        }
-        if (page.size < 100)
-            break;
-        cursor = page.docs[page.docs.length - 1].id;
-    }
-    if (options.includeEmbeddedBoards) {
-        const boards = await db.collectionGroup('boards').get();
-        for (const doc of boards.docs) {
-            const project = doc.ref.parent.parent;
-            const user = project?.parent.parent;
-            if (!project || !user || project.parent.id !== 'projects' || user.parent.id !== 'users')
-                continue;
-            const elements = doc.get('scene.elements');
-            if (!Array.isArray(elements) || elements.length === 0)
-                continue;
-            await migrateOne(doc.id, user.id, project.id);
-            if (entries.length >= limit)
-                break;
+            this.record({ boardId, status: 'failed', error: String(error) });
         }
     }
-    return { entries, nextCursor: null };
+}
+const hasEmbeddedScene = (doc) => {
+    const elements = doc.get('scene.elements');
+    return Array.isArray(elements) && elements.length > 0;
+};
+async function migrateEmbeddedBoards(batch) {
+    const boards = await getFirestore().collectionGroup('boards').get();
+    for (const doc of boards.docs.filter(hasEmbeddedScene)) {
+        const owner = ownerBoardOf(doc.ref);
+        if (owner)
+            await batch.migrate(doc.id, owner.ownerId, owner.projectId);
+        if (batch.full)
+            return;
+    }
+}
+export async function migrateAllBoardsToV2(options = {}) {
+    const batch = new MigrationBatch(options);
+    const legacyHeads = getFirestore().collection('boardScenes').orderBy(FieldPath.documentId());
+    for await (const doc of pagedQuery(legacyHeads, 100, options.startAfter)) {
+        const data = doc.data();
+        if (typeof data.ownerId === 'string')
+            await batch.migrate(doc.id, data.ownerId, data.projectId ?? null);
+        if (batch.full)
+            return { entries: batch.entries, nextCursor: doc.id };
+    }
+    if (options.includeEmbeddedBoards)
+        await migrateEmbeddedBoards(batch);
+    return { entries: batch.entries, nextCursor: null };
 }

@@ -22,30 +22,32 @@
  * the operator backfill (scripts/v2/migrate-all.mjs).
  */
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { compareCodeUnits } from './format.js';
+import { inBatches, ownerBoardOf } from './iterate.js';
 export const STORAGE_ACCESS_COLLECTION = 'storageAccess';
 const emailsOf = (policy) => Array.isArray(policy?.invitedEmails) ? policy.invitedEmails.filter((e) => typeof e === 'string') : [];
 const editorsOf = (policy) => emailsOf(policy).filter((email) => policy?.collaborators?.[email]?.role === 'editor');
 const deleted = (value) => Boolean(value?.deletedAt) || value?.active === false;
+const uniqueSorted = (list) => [...new Set(list)].sort(compareCodeUnits);
+/** The owner's project and board metadata are live (always, for a board without a project). */
+const metadataLive = ({ ownerId, projectId }, projectMeta, boardMeta) => projectId == null || (Boolean(projectMeta) && !projectMeta.deletedAt && projectMeta.ownerId === ownerId && boardMeta?.active === true);
 /** Pure computation (unit-tested). Returns null when the board has no binding at all. */
 export function computeStorageAccess(input) {
-    const { binding, share, projectMeta, boardMeta } = input;
+    const { binding, share } = input;
     if (!binding?.ownerId)
         return null;
     const { ownerId, projectId } = binding;
     // Only the board owner's own project policy counts (a project id can be claimed by anyone).
     const parent = input.projectShare?.ownerId === ownerId ? input.projectShare : undefined;
-    const metadataLive = projectId == null ||
-        (Boolean(projectMeta) &&
-            !projectMeta.deletedAt &&
-            projectMeta.ownerId === ownerId &&
-            Boolean(boardMeta) &&
-            boardMeta.active === true);
     const shareBound = !share || (share.ownerId === ownerId && (share.projectId ?? null) === projectId);
-    const live = metadataLive && shareBound && !deleted(share) && !parent?.deletedAt && (Boolean(share) || projectId != null);
+    const live = metadataLive(binding, input.projectMeta, input.boardMeta) &&
+        shareBound &&
+        !deleted(share) &&
+        !parent?.deletedAt &&
+        (Boolean(share) || projectId != null);
     const shared = live && Boolean(share) && !share.pending && !parent?.pending;
     const inherit = shared && share.inheritProjectAccess !== false && Boolean(parent);
-    const policies = shared ? [share, ...(inherit ? [parent] : [])] : [];
-    const unique = (list) => [...new Set(list)].sort();
+    const policies = [...(shared ? [share] : []), ...(inherit ? [parent] : [])];
     return {
         ownerId,
         projectId,
@@ -53,8 +55,8 @@ export function computeStorageAccess(input) {
         shared,
         publicRead: policies.some((policy) => policy?.generalAccess === 'anyone_with_link'),
         publicWrite: policies.some((policy) => policy?.generalAccess === 'anyone_with_link' && policy?.generalRole === 'editor'),
-        readerEmails: unique(policies.flatMap(emailsOf)),
-        editorEmails: unique(policies.flatMap(editorsOf)),
+        readerEmails: uniqueSorted(policies.flatMap(emailsOf)),
+        editorEmails: uniqueSorted(policies.flatMap(editorsOf)),
     };
 }
 function sameAccess(left, right) {
@@ -62,6 +64,7 @@ function sameAccess(left, right) {
         return false;
     return Object.keys(right).every((key) => JSON.stringify(left[key] ?? null) === JSON.stringify(right[key] ?? null));
 }
+const bindingOf = (data) => data?.ownerId ? { ownerId: String(data.ownerId), projectId: data.projectId ? String(data.projectId) : null } : null;
 /**
  * Recomputes `storageAccess/{boardId}` from the current sources in one transaction. `hint` is the
  * binding of the metadata document that triggered the call; it is used only for a board that has
@@ -76,8 +79,7 @@ export async function refreshStorageAccess(boardId, hint) {
             tx.get(db.doc(`boardShares/${boardId}`)),
             tx.get(accessRef),
         ]);
-        const fromDoc = (data) => data?.ownerId ? { ownerId: String(data.ownerId), projectId: data.projectId ? String(data.projectId) : null } : null;
-        const binding = fromDoc(head.data()) ?? fromDoc(share.data()) ?? fromDoc(existing.data()) ?? hint ?? null;
+        const binding = bindingOf(head.data()) ?? bindingOf(share.data()) ?? bindingOf(existing.data()) ?? hint ?? null;
         const [projectMeta, boardMeta, projectShare] = binding?.projectId
             ? await Promise.all([
                 tx.get(db.doc(`users/${binding.ownerId}/projects/${binding.projectId}`)),
@@ -123,37 +125,30 @@ export async function backfillStorageAccess(options = {}) {
         }
     };
     const heads = await db.collection('sceneHeads').select('ownerId').get();
-    for (let index = 0; index < heads.docs.length; index += 10)
-        await Promise.all(heads.docs.slice(index, index + 10).map((head) => one(head.id)));
+    await inBatches(heads.docs, 10, (head) => one(head.id));
     const boards = await db.collectionGroup('boards').select().get();
     for (const board of boards.docs) {
-        const project = board.ref.parent.parent;
-        const user = project?.parent.parent;
-        if (!project || !user || project.parent.id !== 'projects' || user.parent.id !== 'users')
-            continue;
-        await one(board.id, { ownerId: user.id, projectId: project.id });
+        const owner = ownerBoardOf(board.ref);
+        if (owner)
+            await one(board.id, owner);
     }
     return { boards: seen.size, failed };
 }
 /** Refreshes every board of a project (project metadata or project policy changed). */
 export async function refreshProjectStorageAccess(projectId, ownerIds) {
     const db = getFirestore();
-    const boardIds = new Map();
-    for (const ownerId of new Set(ownerIds)) {
-        if (!ownerId)
-            continue;
+    const owners = [...new Set(ownerIds)].filter(Boolean);
+    const ownBoards = await Promise.all(owners.map(async (ownerId) => {
         const boards = await db.collection(`users/${ownerId}/projects/${projectId}/boards`).select().get();
-        for (const board of boards.docs)
-            boardIds.set(board.id, { ownerId, projectId });
-    }
+        return boards.docs.map((board) => [board.id, { ownerId, projectId }]);
+    }));
+    const boardIds = new Map(ownBoards.flat());
     // Boards whose policy names the project (including boards of other owners: their access does not
     // change, but refreshing is harmless and keeps one code path).
     const shares = await db.collection('boardShares').where('projectId', '==', projectId).select('ownerId').get();
     for (const share of shares.docs)
         if (!boardIds.has(share.id))
             boardIds.set(share.id, { ownerId: String(share.data().ownerId ?? ''), projectId });
-    const ids = [...boardIds.entries()];
-    for (let index = 0; index < ids.length; index += 10)
-        await Promise.all(ids.slice(index, index + 10).map(([boardId, hint]) => refreshStorageAccess(boardId, hint)));
-    return ids.length;
+    await inBatches([...boardIds.entries()], 10, ([boardId, hint]) => refreshStorageAccess(boardId, hint));
+    return boardIds.size;
 }

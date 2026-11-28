@@ -1,4 +1,4 @@
-import { boardRole } from './access-role.js'
+import { boardRole, verifiedEmailOf } from './access-role.js'
 export type AssetIdentity = { uid: string; token: Record<string, unknown> } | undefined
 
 /** Missing flags are legacy active records; tombstones never grant image access. */
@@ -13,11 +13,7 @@ export function canAccessAsset(
   write: boolean,
   parent?: Record<string, any>,
 ): boolean {
-  const email =
-    identity?.token.email_verified === true && typeof identity.token.email === 'string'
-      ? identity.token.email.toLowerCase()
-      : undefined
-  const role = boardRole(config, identity?.uid, email, parent)
+  const role = boardRole(config, identity?.uid, verifiedEmailOf(identity?.token), parent)
   return Boolean(role && (!write || role === 'owner' || role === 'editor'))
 }
 export function canReadSpeakerNotes(
@@ -27,10 +23,7 @@ export function canReadSpeakerNotes(
 ): boolean {
   if (canAccessAsset(config, identity, true, parent)) return true
   if (!canAccessAsset(config, identity, false, parent)) return false
-  const email =
-    identity?.token.email_verified === true && typeof identity.token.email === 'string'
-      ? identity.token.email.toLowerCase()
-      : undefined
+  const email = verifiedEmailOf(identity?.token)
   const grants = (policy: Record<string, any>) =>
     (policy.generalAccess === 'anyone_with_link' && policy.generalRole === 'presentation') ||
     (email && policy.invitedEmails?.includes(email) && policy.collaborators?.[email]?.role === 'presentation')

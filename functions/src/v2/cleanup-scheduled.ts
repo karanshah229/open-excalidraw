@@ -12,6 +12,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { FieldPath, getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { cleanupBoard, DEFAULT_BOARD_LIMITS, type BoardCleanupLimits, type BoardCleanupResult } from './cleanup-board.js'
 import { SCENE_HEADS_COLLECTION } from './format.js'
+import { pagedQuery } from './iterate.js'
 import { syncAccessFunctionRegion } from './params.js'
 
 export const CLEANUP_CURSOR_DOC = 'system/v2SceneCleanup'
@@ -40,16 +41,38 @@ export type CleanupRunSummary = {
   nextCursor: string | null
 }
 
+/**
+ * One full cycle of board ids: those after the stored cursor, then (wrapping around) those up to
+ * and including it.
+ */
+async function* boardCycle(startCursor: string | null, pageSize: number): AsyncGenerator<string> {
+  const heads = getFirestore().collection(SCENE_HEADS_COLLECTION).orderBy(FieldPath.documentId()).select()
+  for await (const doc of pagedQuery(heads, pageSize, startCursor)) yield doc.id
+  if (startCursor === null) return
+  for await (const doc of pagedQuery(heads.where(FieldPath.documentId(), '<=', startCursor), pageSize)) yield doc.id
+}
+
+function addResult(summary: CleanupRunSummary, result: BoardCleanupResult) {
+  summary.expiredVersionsDeleted += result.expiredVersionsDeleted
+  summary.objectsDeleted += result.expiredObjectsDeleted + result.orphanSceneObjectsDeleted
+  summary.filesDeleted += result.orphanFilesDeleted
+  if (result.room.state === 'cleaned') summary.roomRecordsRemoved += result.room.removedRecords
+}
+
+function addFailure(summary: CleanupRunSummary, boardId: string, error: unknown) {
+  summary.boardsFailed++
+  if (summary.failures.length < 50) summary.failures.push({ boardId, error: String(error) })
+  logger.error('v2-cleanup-board-failed', { boardId, error: String(error) })
+}
+
 export async function runSceneCleanup(options: CleanupRunOptions = {}): Promise<CleanupRunSummary> {
-  const db = getFirestore()
   const started = Date.now()
   const nowMs = options.nowMs ?? started
   const timeBudgetMs = options.timeBudgetMs ?? 7 * 60_000
   const maxBoards = options.maxBoards ?? 5000
-  const pageSize = options.pageSize ?? 100
   const limits = options.limits ?? DEFAULT_BOARD_LIMITS
   const clean = options.cleanBoard ?? cleanupBoard
-  const cursorRef = db.doc(options.cursorDocPath ?? CLEANUP_CURSOR_DOC)
+  const cursorRef = getFirestore().doc(options.cursorDocPath ?? CLEANUP_CURSOR_DOC)
   const startCursor: string | null = ((await cursorRef.get()).get('cursor') as string | undefined) ?? null
   const summary: CleanupRunSummary = {
     boardsVisited: 0,
@@ -61,47 +84,27 @@ export async function runSceneCleanup(options: CleanupRunOptions = {}): Promise<
     roomRecordsRemoved: 0,
     nextCursor: startCursor,
   }
-  // Phase 'after': boards after the stored cursor; phase 'before': wrap around to the start, up
-  // to and including the stored cursor. Completing both phases is one full cycle.
-  let phase: 'after' | 'before' = 'after'
-  let pageCursor = startCursor
   let lastProcessed = startCursor
-  let completed = false
-  outer: for (;;) {
-    let query = db.collection(SCENE_HEADS_COLLECTION).orderBy(FieldPath.documentId()).select().limit(pageSize)
-    if (phase === 'before' && startCursor !== null) query = query.where(FieldPath.documentId(), '<=', startCursor)
-    if (pageCursor) query = query.startAfter(pageCursor)
-    const page = await query.get()
-    for (const doc of page.docs) {
-      if (summary.boardsVisited >= maxBoards || Date.now() - started > timeBudgetMs) break outer
-      summary.boardsVisited++
-      try {
-        const result = await clean(doc.id, nowMs, limits)
-        summary.expiredVersionsDeleted += result.expiredVersionsDeleted
-        summary.objectsDeleted += result.expiredObjectsDeleted + result.orphanSceneObjectsDeleted
-        summary.filesDeleted += result.orphanFilesDeleted
-        if (result.room.state === 'cleaned') summary.roomRecordsRemoved += result.room.removedRecords
-      } catch (error) {
-        summary.boardsFailed++
-        if (summary.failures.length < 50) summary.failures.push({ boardId: doc.id, error: String(error) })
-        logger.error('v2-cleanup-board-failed', { boardId: doc.id, error: String(error) })
-      }
-      lastProcessed = doc.id
-    }
-    if (page.size < pageSize) {
-      if (phase === 'after' && startCursor !== null) {
-        phase = 'before'
-        pageCursor = null
-        continue
-      }
-      completed = true
+  let completed = true
+  for await (const boardId of boardCycle(startCursor, options.pageSize ?? 100)) {
+    if (summary.boardsVisited >= maxBoards || Date.now() - started > timeBudgetMs) {
+      completed = false
       break
     }
-    pageCursor = page.docs[page.docs.length - 1].id
+    summary.boardsVisited++
+    try {
+      addResult(summary, await clean(boardId, nowMs, limits))
+    } catch (error) {
+      addFailure(summary, boardId, error)
+    }
+    lastProcessed = boardId
   }
-  const cursor = completed ? null : lastProcessed
-  summary.nextCursor = cursor
-  await cursorRef.set({ cursor, lastRunAt: Timestamp.now(), lastSummary: { ...summary, failures: summary.failures.slice(0, 10) } })
+  summary.nextCursor = completed ? null : lastProcessed
+  await cursorRef.set({
+    cursor: summary.nextCursor,
+    lastRunAt: Timestamp.now(),
+    lastSummary: { ...summary, failures: summary.failures.slice(0, 10) },
+  })
   return summary
 }
 

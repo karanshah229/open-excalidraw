@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "backfill:access": "node lib/backfill-board-access.js"
+    "backfill:access": "node lib/backfill-board-access.js --views-only"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

@@ -41,6 +41,29 @@ export function removeIfUnchanged(ref, captured) {
     const expected = canonicalStringify(captured);
     return removeIf(ref, (value) => canonicalStringify(value) === expected);
 }
+/** Removes the element records the head already contains; newer ones stay. */
+async function removePersistedRecords(boardId, records, headElements) {
+    const ids = Object.keys(records);
+    if (!ids.length)
+        return { removed: 0, kept: 0 };
+    const head = await headElements();
+    let removed = 0;
+    for (const elementId of ids) {
+        const element = head.get(elementId);
+        const ref = getDatabase().ref(`${roomElementsPath(boardId)}/${elementId}`);
+        if (await removeIf(ref, (value) => recordPersistedByHead(value, element)))
+            removed++;
+    }
+    return { removed, kept: ids.length - removed };
+}
+/** Removes presence records that did not change since they were read (no session is live). */
+async function removeStalePresence(boardId, presence) {
+    let removed = 0;
+    for (const [sessionId, value] of Object.entries(presence))
+        if (await removeIfUnchanged(getDatabase().ref(`${roomPresencePath(boardId)}/${sessionId}`), value))
+            removed++;
+    return removed;
+}
 /**
  * Daily cleanup of one abandoned room: no sessions → remove element records the head already
  * contains and stale presence. Records newer than the head (unpersisted edits) are kept for the
@@ -48,9 +71,9 @@ export function removeIfUnchanged(ref, captured) {
  */
 export async function cleanupRoom(boardId, headElements) {
     const db = getDatabase();
-    const sessions = (await db.ref(roomSessionsPath(boardId)).get()).val();
-    if (sessions && Object.keys(sessions).length > 0)
-        return { state: 'active', sessions: Object.keys(sessions).length };
+    const sessions = Object.keys((await db.ref(roomSessionsPath(boardId)).get()).val() ?? {}).length;
+    if (sessions > 0)
+        return { state: 'active', sessions };
     const [elementsSnapshot, presenceSnapshot] = await Promise.all([
         db.ref(roomElementsPath(boardId)).get(),
         db.ref(roomPresencePath(boardId)).get(),
@@ -59,23 +82,6 @@ export async function cleanupRoom(boardId, headElements) {
     const presence = (presenceSnapshot.val() ?? {});
     if (!Object.keys(records).length && !Object.keys(presence).length)
         return { state: 'no-room' };
-    let removedRecords = 0;
-    let keptRecords = 0;
-    if (Object.keys(records).length) {
-        const head = await headElements();
-        for (const elementId of Object.keys(records)) {
-            const element = head.get(elementId);
-            const removed = await removeIf(db.ref(`${roomElementsPath(boardId)}/${elementId}`), (value) => recordPersistedByHead(value, element));
-            if (removed)
-                removedRecords++;
-            else
-                keptRecords++;
-        }
-    }
-    let removedPresence = 0;
-    for (const [sessionId, value] of Object.entries(presence)) {
-        if (await removeIfUnchanged(db.ref(`${roomPresencePath(boardId)}/${sessionId}`), value))
-            removedPresence++;
-    }
-    return { state: 'cleaned', removedRecords, keptRecords, removedPresence };
+    const { removed, kept } = await removePersistedRecords(boardId, records, headElements);
+    return { state: 'cleaned', removedRecords: removed, keptRecords: kept, removedPresence: await removeStalePresence(boardId, presence) };
 }

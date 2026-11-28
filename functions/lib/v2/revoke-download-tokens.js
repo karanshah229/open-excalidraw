@@ -13,7 +13,9 @@ import { getStorage } from 'firebase-admin/storage';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { inBatches } from './iterate.js';
 import { firestoreFunctionRegion } from './params.js';
+import { listObjectsPage, unlessMissing } from './storage-io.js';
 const emails = (policy) => Array.isArray(policy?.invitedEmails) ? policy.invitedEmails.map(String) : [];
 /**
  * True when a sharing-policy write (boardShares or projectShares) may have removed read access from
@@ -21,20 +23,15 @@ const emails = (policy) => Array.isArray(policy?.invitedEmails) ? policy.invited
  * inheritance turned off, or the binding (owner/project) changed. Role downgrades keep read access.
  */
 export function readAccessNarrowed(before, after) {
-    if (!before)
-        return false;
-    if (!after)
-        return true;
-    if (!before.deletedAt && after.deletedAt)
-        return true;
-    if (before.generalAccess === 'anyone_with_link' && after.generalAccess !== 'anyone_with_link')
-        return true;
+    if (!before || !after)
+        return Boolean(before);
     const kept = new Set(emails(after));
-    if (emails(before).some((email) => !kept.has(email)))
-        return true;
-    if (before.inheritProjectAccess !== false && after.inheritProjectAccess === false)
-        return true;
-    return (before.ownerId ?? '') !== (after.ownerId ?? '') || (before.projectId ?? '') !== (after.projectId ?? '');
+    return ((!before.deletedAt && Boolean(after.deletedAt)) ||
+        (before.generalAccess === 'anyone_with_link' && after.generalAccess !== 'anyone_with_link') ||
+        emails(before).some((email) => !kept.has(email)) ||
+        (before.inheritProjectAccess !== false && after.inheritProjectAccess === false) ||
+        (before.ownerId ?? '') !== (after.ownerId ?? '') ||
+        (before.projectId ?? '') !== (after.projectId ?? ''));
 }
 function emulatorOrigin() {
     const host = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
@@ -42,71 +39,53 @@ function emulatorOrigin() {
         return null;
     return /^https?:\/\//.test(host) ? host : `http://${host}`;
 }
-/**
- * Removes every download token of one object. Returns the number of tokens removed.
- *
- * Production: tokens live in the GCS custom metadata key `firebaseStorageDownloadTokens`; setting it
- * to null deletes the key. The Storage emulator does not model that (it keeps tokens in its own
- * list and ignores the null), so under the emulator the same effect goes through its admin
- * `delete_token` endpoint, which, like the console's "revoke", leaves one fresh unknown token.
- */
-async function revokeObjectTokens(path) {
-    const file = getStorage().bucket().file(path);
-    let tokens;
-    try {
-        const [metadata] = await file.getMetadata();
-        tokens = String(metadata.metadata?.firebaseStorageDownloadTokens ?? '')
-            .split(',')
-            .map((token) => token.trim())
-            .filter(Boolean);
-    }
-    catch (error) {
-        const code = error?.code;
-        if (code === 404 || code === '404')
-            return 0;
-        throw error;
-    }
-    if (!tokens.length)
-        return 0;
-    const emulator = emulatorOrigin();
-    if (!emulator) {
-        await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
-        return tokens.length;
-    }
-    const object = `${emulator}/v0/b/${file.bucket.name}/o/${encodeURIComponent(path)}`;
+/** The object's download tokens; none when the object is gone. */
+async function downloadTokens(file) {
+    const tokens = file.getMetadata().then(([metadata]) => String(metadata.metadata?.firebaseStorageDownloadTokens ?? '')
+        .split(',')
+        .map((token) => token.trim())
+        .filter(Boolean));
+    return unlessMissing(tokens, []);
+}
+async function deleteEmulatorTokens(emulator, file, tokens) {
+    const object = `${emulator}/v0/b/${file.bucket.name}/o/${encodeURIComponent(file.name)}`;
     for (const token of tokens) {
         const response = await fetch(`${object}?delete_token=${encodeURIComponent(token)}`, {
             method: 'POST',
             headers: { Authorization: 'Bearer owner' },
         });
         if (!response.ok && response.status !== 404)
-            throw new Error(`emulator delete_token failed for ${path}: ${response.status}`);
+            throw new Error(`emulator delete_token failed for ${file.name}: ${response.status}`);
     }
+}
+async function revokeObjectTokens(path) {
+    const file = getStorage().bucket().file(path);
+    const tokens = await downloadTokens(file);
+    if (!tokens.length)
+        return 0;
+    const emulator = emulatorOrigin();
+    if (emulator)
+        await deleteEmulatorTokens(emulator, file, tokens);
+    else
+        await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
     return tokens.length;
 }
 /** Strips the download tokens of every object under `boards/{boardId}/` (files and scenes). */
 export async function revokeBoardDownloadTokens(boardId) {
     if (!/^[\w-]{1,160}$/.test(boardId))
         throw new Error('Invalid board id.');
-    const bucket = getStorage().bucket();
     let pageToken;
     let objects = 0;
     let tokens = 0;
     do {
-        const [files, next] = await bucket.getFiles({
-            prefix: `boards/${boardId}/`,
-            maxResults: 200,
-            pageToken,
-            autoPaginate: false,
+        const page = await listObjectsPage(`boards/${boardId}/`, 200, pageToken);
+        await inBatches(page.objects, 16, async (object) => {
+            // Read the count first: `tokens += await ...` would read `tokens` before the await and lose updates.
+            const removed = await revokeObjectTokens(object.path);
+            tokens += removed;
+            objects++;
         });
-        for (let index = 0; index < files.length; index += 16) {
-            const removed = await Promise.all(files.slice(index, index + 16).map((file) => revokeObjectTokens(file.name)));
-            for (const count of removed) {
-                objects++;
-                tokens += count;
-            }
-        }
-        pageToken = next?.pageToken;
+        pageToken = page.nextPageToken;
     } while (pageToken);
     return { objects, tokens };
 }

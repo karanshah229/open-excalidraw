@@ -6,35 +6,51 @@
  * `noteChunks`), and each history entry referenced the snapshot of its time. The migration copies
  * both into the v2 note documents, so nothing reads the legacy snapshots afterwards.
  */
-import { getFirestore, type Transaction } from 'firebase-admin/firestore'
+import { getFirestore, type DocumentData, type Transaction } from 'firebase-admin/firestore'
 import { storeVersionNotes } from './notes.js'
+import { readData } from './versions.js'
 
 type LegacyNote = { text: string; revision: number; updatedAt: string | null }
 type LegacyNoteSnapshot = Record<string, LegacyNote>
 
+/** One page of a legacy note snapshot: inline notes, or a digest-checked note chunk. */
+async function readNotePage(boardId: string, path: string, tx?: Transaction): Promise<LegacyNoteSnapshot> {
+  const page = await readData(path, tx)
+  const chunk = !page?.notes && page?.chunkId ? await readData(`boardScenes/${boardId}/noteChunks/${page.chunkId}`, tx) : undefined
+  const notes = page?.notes || (chunk?.digest === page?.digest ? chunk?.notes : undefined)
+  if (!notes) throw new Error('Missing legacy note page.')
+  return notes
+}
+
 /** Reads one legacy note snapshot. Throws if it is missing or damaged. Reads join `tx`. */
 async function loadLegacyNoteSnapshot(boardId: string, revisionId: string, tx?: Transaction): Promise<LegacyNoteSnapshot> {
-  const db = getFirestore()
-  const read = async (path: string) => {
-    const ref = db.doc(path)
-    return (tx ? await tx.get(ref) : await ref.get()).data()
-  }
   const root = `boardScenes/${boardId}/noteRevisions/${revisionId}`
-  const manifest = await read(root)
+  const manifest = await readData(root, tx)
   if (!manifest || !Number.isInteger(manifest.pageCount) || manifest.pageCount > 100)
     throw new Error('Missing legacy note manifest.')
   const result: LegacyNoteSnapshot = Object.create(null)
-  for (let slot = 0; slot < manifest.pageCount; slot++) {
-    const page = await read(`${root}/pages/${String(slot).padStart(6, '0')}`)
-    let notes = page?.notes
-    if (!notes && page?.chunkId) {
-      const chunk = await read(`boardScenes/${boardId}/noteChunks/${page.chunkId}`)
-      if (chunk && chunk.digest === page.digest) notes = chunk.notes
-    }
-    if (!notes) throw new Error('Missing legacy note page.')
-    Object.assign(result, notes)
-  }
+  for (let slot = 0; slot < manifest.pageCount; slot++)
+    Object.assign(result, await readNotePage(boardId, `${root}/pages/${String(slot).padStart(6, '0')}`, tx))
   return result
+}
+
+/** The note documents to write for a legacy snapshot over the current documents (see flattenLegacyNotes). */
+function flattenedNotes(legacy: LegacyNoteSnapshot, docs: Map<string, DocumentData>): [string, LegacyNote][] {
+  const revisionOf = (value: unknown) => Number(value) || 0
+  const fromSnapshot = Object.entries(legacy)
+    .filter(([slideId]) => docs.get(slideId)?.v2 !== true)
+    .map(([slideId, note]): [string, LegacyNote] => {
+      // Revisions only grow, so a client holding the older document's revision sees a conflict.
+      const revision = Math.max(revisionOf(note?.revision), revisionOf(docs.get(slideId)?.revision))
+      return [slideId, { text: note?.text ?? '', revision, updatedAt: note?.updatedAt ?? null }]
+    })
+  const removedByRestore = [...docs]
+    .filter(([slideId, existing]) => existing.v2 !== true && !Object.hasOwn(legacy, slideId))
+    .map(([slideId, existing]): [string, LegacyNote] => [
+      slideId,
+      { text: '', revision: revisionOf(existing.revision), updatedAt: existing.updatedAt ?? null },
+    ])
+  return [...fromSnapshot, ...removedByRestore]
 }
 
 /**
@@ -48,33 +64,15 @@ async function loadLegacyNoteSnapshot(boardId: string, revisionId: string, tx?: 
 export async function flattenLegacyNotes(boardId: string): Promise<number> {
   const db = getFirestore()
   return db.runTransaction(async (tx) => {
-    const legacyHead = (await tx.get(db.doc(`boardScenes/${boardId}`))).data()
+    const legacyHead = await readData(`boardScenes/${boardId}`, tx)
     if (typeof legacyHead?.notesRevisionId !== 'string') return 0
     const legacyNotes = await loadLegacyNoteSnapshot(boardId, legacyHead.notesRevisionId, tx).catch(() => null)
     if (!legacyNotes) return 0
-    const docs = new Map(
-      (await tx.get(db.collection(`slideNotes/${boardId}/notes`))).docs.map((doc) => [doc.id, doc.data()]),
-    )
-    let written = 0
-    const write = (slideId: string, note: LegacyNote) => {
+    const notes = await tx.get(db.collection(`slideNotes/${boardId}/notes`))
+    const writes = flattenedNotes(legacyNotes, new Map(notes.docs.map((doc) => [doc.id, doc.data()])))
+    for (const [slideId, note] of writes)
       tx.set(db.doc(`slideNotes/${boardId}/notes/${slideId}`), { ...note, v2: true, migratedFromLegacy: true })
-      written++
-    }
-    for (const [slideId, note] of Object.entries(legacyNotes)) {
-      const existing = docs.get(slideId)
-      if (existing?.v2 === true) continue
-      write(slideId, {
-        text: note?.text ?? '',
-        // Revisions only grow, so a client holding the older document's revision sees a conflict.
-        revision: Math.max(Number(note?.revision) || 0, Number(existing?.revision) || 0),
-        updatedAt: note?.updatedAt ?? null,
-      })
-    }
-    for (const [slideId, existing] of docs) {
-      if (existing.v2 === true || Object.hasOwn(legacyNotes, slideId)) continue
-      write(slideId, { text: '', revision: Number(existing.revision) || 0, updatedAt: existing.updatedAt ?? null })
-    }
-    return written
+    return writes.length
   })
 }
 

@@ -6,22 +6,25 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { CHECKPOINT_INTERVAL_MS, VERSION_TTL_MS } from './format.js';
 import { loadLegacySceneRevision } from './legacy-scene-read.js';
+import { millis } from './versions.js';
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-/** Per element id the winner by v1's LWW rule: higher version, or lower nonce on a tie. */
+/** v1's LWW rule: the higher version wins, or the lower nonce on a tie. */
+function winsOver(element, previous) {
+    const version = Number(element.version ?? 0);
+    const previousVersion = Number(previous.version ?? 0);
+    if (version !== previousVersion)
+        return version > previousVersion;
+    return Number(element.versionNonce ?? 0) < Number(previous.versionNonce ?? 0);
+}
+const hasId = (element) => isObject(element) && typeof element.id === 'string' && element.id !== '';
+/** Per element id the LWW winner. */
 function mergeElements(...sides) {
     const merged = new Map();
-    for (const side of sides)
-        for (const element of side) {
-            if (!isObject(element) || typeof element.id !== 'string' || !element.id)
-                continue;
-            const previous = merged.get(element.id);
-            const version = Number(element.version ?? 0);
-            const previousVersion = Number(previous?.version ?? 0);
-            if (!previous ||
-                version > previousVersion ||
-                (version === previousVersion && Number(element.versionNonce ?? 0) < Number(previous.versionNonce ?? 0)))
-                merged.set(element.id, element);
-        }
+    for (const element of sides.flat().filter(hasId)) {
+        const previous = merged.get(element.id);
+        if (!previous || winsOver(element, previous))
+            merged.set(element.id, element);
+    }
     return [...merged.values()];
 }
 /** The private board's and the share's embedded scenes, merged as the v1 client merged them. */
@@ -59,13 +62,61 @@ export async function readLegacyBoard(boardId, fallbackOwnerId, requestedProject
     const scene = mergeEmbedded(privateBoard?.scene, share?.scene);
     return { binding, source: scene ? 'embedded' : 'none', head, scene };
 }
-const toMillis = (value) => value instanceof Timestamp
-    ? value.toMillis()
-    : typeof value === 'string'
-        ? Date.parse(value)
-        : typeof value?.toMillis === 'function'
-            ? value.toMillis()
-            : NaN;
+/** Millis of an ISO string or a Timestamp; NaN otherwise. */
+const toMillis = (value) => (typeof value === 'string' ? Date.parse(value) : millis(value));
+const stringOrNull = (value) => (typeof value === 'string' ? value : null);
+/** A history entry still inside the retention window, or null (malformed, undated or expired). */
+function historyCandidate(data, nowMs) {
+    const createdAtMs = toMillis(data.serverCreatedAt);
+    if (typeof data.sceneRevisionId !== 'string' || !Number.isSafeInteger(data.sceneGeneration) || !Number.isFinite(createdAtMs))
+        return null;
+    const expiresAtMs = toMillis(data.expiresAt);
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs)
+        return null;
+    return {
+        revisionId: data.sceneRevisionId,
+        generation: data.sceneGeneration,
+        createdAtMs,
+        createdBy: stringOrNull(data.actorUid),
+        named: false,
+        label: null,
+        expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : createdAtMs + VERSION_TTL_MS,
+        notesRevisionId: stringOrNull(data.notesRevisionId),
+    };
+}
+/** A named version (never expires), or null when malformed. */
+function namedCandidate(data, nowMs) {
+    if (typeof data.revisionId !== 'string' || !Number.isSafeInteger(data.generation))
+        return null;
+    const createdAtMs = toMillis(data.createdAt);
+    return {
+        revisionId: data.revisionId,
+        generation: data.generation,
+        createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : nowMs,
+        createdBy: stringOrNull(data.createdBy),
+        named: true,
+        label: typeof data.name === 'string' ? data.name.slice(0, 200) : null,
+        expiresAtMs: null,
+        notesRevisionId: stringOrNull(data.notesRevisionId),
+    };
+}
+const candidatesOf = (docs, build) => docs.flatMap((doc) => build(doc.data()) ?? []);
+/**
+ * Keeps the last state of each editing burst (next change at least CHECKPOINT_INTERVAL_MS later)
+ * and otherwise at most one state per interval. Input and output are oldest first.
+ */
+function thinToCheckpoints(chronological) {
+    const kept = [];
+    for (const [index, candidate] of chronological.entries()) {
+        const next = chronological[index + 1];
+        const last = kept[kept.length - 1];
+        const burstEnd = !next || next.createdAtMs - candidate.createdAtMs >= CHECKPOINT_INTERVAL_MS;
+        const intervalDue = !last || candidate.createdAtMs - last.createdAtMs >= CHECKPOINT_INTERVAL_MS;
+        if (burstEnd || intervalDue)
+            kept.push(candidate);
+    }
+    return kept;
+}
 /**
  * Legacy history entries newer than the v2 retention window, thinned to the v2 checkpoint
  * granularity: every named version, the last state of each editing burst (next change at least
@@ -80,65 +131,18 @@ export async function listLegacyVersionCandidates(boardId, head, nowMs, max) {
         versions.where('serverCreatedAt', '>=', cutoff).orderBy('serverCreatedAt').get(),
         versions.where('kind', '==', 'named').get(),
     ]);
-    const byRevision = new Map();
-    for (const doc of history.docs) {
-        const data = doc.data();
-        const createdAtMs = toMillis(data.serverCreatedAt);
-        if (typeof data.sceneRevisionId !== 'string' || !Number.isSafeInteger(data.sceneGeneration))
-            continue;
-        if (!Number.isFinite(createdAtMs))
-            continue;
-        const expiresAtMs = toMillis(data.expiresAt);
-        if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs)
-            continue;
-        // Several entries (renames, notes) can share one scene revision; keep the newest.
-        byRevision.set(data.sceneRevisionId, {
-            revisionId: data.sceneRevisionId,
-            generation: data.sceneGeneration,
-            createdAtMs,
-            createdBy: typeof data.actorUid === 'string' ? data.actorUid : null,
-            named: false,
-            label: null,
-            expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : createdAtMs + VERSION_TTL_MS,
-            notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
-        });
-    }
+    // Several entries (renames, notes) can share one scene revision; keep the newest.
+    const automatic = candidatesOf(history.docs, (data) => historyCandidate(data, nowMs));
+    const byRevision = new Map(automatic.map((candidate) => [candidate.revisionId, candidate]));
     const chronological = [...byRevision.values()]
         .filter((candidate) => candidate.revisionId !== head.headRevisionId)
         .sort((a, b) => a.createdAtMs - b.createdAtMs);
-    const kept = [];
-    for (let index = 0; index < chronological.length; index++) {
-        const candidate = chronological[index];
-        const next = chronological[index + 1];
-        const last = kept[kept.length - 1];
-        const burstEnd = !next || next.createdAtMs - candidate.createdAtMs >= CHECKPOINT_INTERVAL_MS;
-        const intervalDue = !last || candidate.createdAtMs - last.createdAtMs >= CHECKPOINT_INTERVAL_MS;
-        if (burstEnd || intervalDue)
-            kept.push(candidate);
-    }
-    const namedCandidates = [];
-    for (const doc of named.docs) {
-        const data = doc.data();
-        if (typeof data.revisionId !== 'string' || !Number.isSafeInteger(data.generation))
-            continue;
-        const createdAtMs = toMillis(data.createdAt);
-        namedCandidates.push({
-            revisionId: data.revisionId,
-            generation: data.generation,
-            createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : nowMs,
-            createdBy: typeof data.createdBy === 'string' ? data.createdBy : null,
-            named: true,
-            label: typeof data.name === 'string' ? data.name.slice(0, 200) : null,
-            expiresAtMs: null,
-            notesRevisionId: typeof data.notesRevisionId === 'string' ? data.notesRevisionId : null,
-        });
-    }
+    // A named version replaces an automatic one of the same revision.
     const merged = new Map();
-    for (const candidate of [...kept, ...namedCandidates]) {
-        const existing = merged.get(candidate.revisionId);
-        if (!existing || candidate.named)
+    const namedVersions = candidatesOf(named.docs, (data) => namedCandidate(data, nowMs));
+    for (const candidate of [...thinToCheckpoints(chronological), ...namedVersions])
+        if (candidate.named || !merged.has(candidate.revisionId))
             merged.set(candidate.revisionId, candidate);
-    }
     // Named versions first so the cap never drops them, then newest automatic ones.
     return [...merged.values()]
         .sort((a, b) => Number(b.named) - Number(a.named) || b.createdAtMs - a.createdAtMs)

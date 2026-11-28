@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase-admin/app'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
-import { defineString } from 'firebase-functions/params'
 import { mirrorCurrentPolicy } from './project-access.js'
+import { firestoreFunctionRegion } from './v2/params.js'
 import { refreshStorageAccess } from './v2/storage-access.js'
 export {
   manageProject,
@@ -21,9 +21,6 @@ initializeApp()
 export * from './v2/index.js'
 
 export { slideNotes } from './slide-notes.js'
-
-// Deploy-time parameter: keeps the trigger next to Firestore instead of an implicit default region.
-const firestoreFunctionRegion = defineString('FIRESTORE_FUNCTION_REGION')
 
 /** Mirrors Firestore sharing policy into RTDB because RTDB rules cannot query Firestore. */
 export const mirrorBoardAccessToRtdb = onDocumentWritten(

@@ -6,10 +6,7 @@
 import { fileObjectPath, isFileId, MAX_FILE_BYTES } from './format.js';
 import { copyObjectIfAbsent, createObject, objectExists, objectMetadata } from './storage-io.js';
 const DATA_URL = /^data:(image\/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
-function legacySourcePath(boardId, ownerId, fileId, value) {
-    const path = value.storagePath;
-    if (typeof path !== 'string')
-        return null;
+function legacySourcePath(boardId, ownerId, fileId, path) {
     const roots = [`users/${ownerId}/boards/${boardId}/assets/`, `boards/${boardId}/assets/`];
     const root = roots.find((prefix) => path.startsWith(prefix));
     if (!root)
@@ -24,51 +21,41 @@ function legacySourcePath(boardId, ownerId, fileId, value) {
     }
     return decoded === fileId && isFileId(name) ? path : null;
 }
+async function writeDataUrl(destination, match) {
+    const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_FILE_BYTES)
+        return 'rejected';
+    await createObject(destination, bytes, match[1], { migratedFrom: 'embedded-data-url' });
+    return 'copied';
+}
+async function copyLegacyObject(source, destination) {
+    const metadata = await objectMetadata(source);
+    if (!metadata)
+        return 'missing';
+    if (!metadata.contentType.startsWith('image/') || metadata.sizeBytes > MAX_FILE_BYTES)
+        return 'rejected';
+    return (await copyObjectIfAbsent(source, destination)) ? 'copied' : 'missing';
+}
+/** Where one file's bytes came from, or why they could not be migrated. */
+async function migrateFile(boardId, ownerId, fileId, raw) {
+    if (!isFileId(fileId) || !raw || typeof raw !== 'object')
+        return 'rejected';
+    const destination = fileObjectPath(boardId, fileId);
+    if (await objectExists(destination))
+        return 'alreadyPresent';
+    const value = raw;
+    const dataUrl = typeof value.dataURL === 'string' ? DATA_URL.exec(value.dataURL) : null;
+    if (dataUrl)
+        return writeDataUrl(destination, dataUrl);
+    if (typeof value.storagePath !== 'string')
+        return 'missing';
+    const source = legacySourcePath(boardId, ownerId, fileId, value.storagePath);
+    return source ? copyLegacyObject(source, destination) : 'rejected';
+}
 export async function migrateSceneFiles(boardId, ownerId, files, report) {
     for (const [fileId, raw] of Object.entries(files)) {
         if (report.copied.includes(fileId) || report.alreadyPresent.includes(fileId))
             continue;
-        if (!isFileId(fileId) || !raw || typeof raw !== 'object') {
-            report.rejected.push(fileId);
-            continue;
-        }
-        const destination = fileObjectPath(boardId, fileId);
-        if (await objectExists(destination)) {
-            report.alreadyPresent.push(fileId);
-            continue;
-        }
-        const value = raw;
-        const dataUrl = typeof value.dataURL === 'string' ? DATA_URL.exec(value.dataURL) : null;
-        if (dataUrl) {
-            const bytes = Buffer.from(dataUrl[2].replace(/\s/g, ''), 'base64');
-            if (bytes.byteLength === 0 || bytes.byteLength > MAX_FILE_BYTES) {
-                report.rejected.push(fileId);
-                continue;
-            }
-            await createObject(destination, bytes, dataUrl[1], { migratedFrom: 'embedded-data-url' });
-            report.copied.push(fileId);
-            continue;
-        }
-        const source = legacySourcePath(boardId, ownerId, fileId, value);
-        if (!source) {
-            if (typeof value.storagePath === 'string')
-                report.rejected.push(fileId);
-            else
-                report.missing.push(fileId);
-            continue;
-        }
-        const metadata = await objectMetadata(source);
-        if (!metadata) {
-            report.missing.push(fileId);
-            continue;
-        }
-        if (!metadata.contentType.startsWith('image/') || metadata.sizeBytes > MAX_FILE_BYTES) {
-            report.rejected.push(fileId);
-            continue;
-        }
-        if (await copyObjectIfAbsent(source, destination))
-            report.copied.push(fileId);
-        else
-            report.missing.push(fileId);
+        report[await migrateFile(boardId, ownerId, fileId, raw)].push(fileId);
     }
 }

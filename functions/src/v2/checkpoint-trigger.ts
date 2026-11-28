@@ -37,6 +37,12 @@ import {
   type AdminSceneHead,
 } from './versions.js'
 
+/**
+ * Previous writes kept whatever replaces them: a named checkpoint is never discarded, and the
+ * migrated legacy head is the baseline of v2 history.
+ */
+const KEEP_WHATEVER_REPLACES: Partial<Record<string, VersionKeepReason>> = { named: 'named', migrate: 'migrated' }
+
 /** Pure keep/delete policy for the previous object. Returns why it is kept, or null to delete. */
 export function decideKeepPrevious(input: {
   beforeReason: unknown
@@ -47,10 +53,8 @@ export function decideKeepPrevious(input: {
   const afterReason = writeReason(input.afterReason)
   if ((ALWAYS_KEEP_PREVIOUS_REASONS as readonly string[]).includes(afterReason))
     return afterReason as VersionKeepReason
-  // A named checkpoint is never discarded, whatever replaces it.
-  if (writeReason(input.beforeReason) === 'named') return 'named'
-  // The migrated legacy head is the baseline of v2 history; keep it whatever replaces it.
-  if (writeReason(input.beforeReason) === 'migrate') return 'migrated'
+  const keptForBefore = KEEP_WHATEVER_REPLACES[writeReason(input.beforeReason)]
+  if (keptForBefore) return keptForBefore
   if (input.latestVersionCreatedAtMs === null || !Number.isFinite(input.latestVersionCreatedAtMs)) return 'first'
   // Unknown write time: keeping is the safe direction.
   if (!Number.isFinite(input.afterUpdatedAtMs)) return 'interval'
@@ -115,6 +119,34 @@ export type CheckpointOutcome = {
   keptBecause?: VersionKeepReason
 }
 
+type PreviousOutcome = Pick<CheckpointOutcome, 'previous' | 'keptBecause'>
+
+/** Keep the previous object as a version, or delete it after re-checking against fresh state. */
+async function settlePrevious(boardId: string, before: AdminSceneHead, after: AdminSceneHead): Promise<PreviousOutcome> {
+  if (before.objectPath === after.objectPath) return { previous: 'unchanged' }
+  if (!isSceneObjectPathFor(boardId, before.objectPath)) return { previous: 'invalid-path' }
+  if ((await versionRef(boardId, before.revision).get()).exists) return { previous: 'already-version' }
+  const latest = await latestVersion(boardId)
+  const keep = decideKeepPrevious({
+    beforeReason: before.reason,
+    afterReason: after.reason,
+    afterUpdatedAtMs: millis(after.updatedAt),
+    latestVersionCreatedAtMs: latest ? millis(latest.createdAt) : null,
+  })
+  if (keep) return { previous: KEPT[await ensureVersion(boardId, before, keep)], keptBecause: keep }
+  // Delete path: never trusting the (possibly stale) event.
+  const current = readHead((await headRef(boardId).get()).data())
+  if (current?.objectPath === before.objectPath) return { previous: 'protected-current-head' }
+  if (await versionReferencesObject(boardId, before.objectPath)) return { previous: 'protected-by-version' }
+  return { previous: (await deleteObjectIfExists(before.objectPath)) ? 'deleted' : 'already-deleted' }
+}
+
+const KEPT: Record<EnsureVersionResult, CheckpointOutcome['previous']> = {
+  created: 'kept',
+  exists: 'already-version',
+  'missing-object': 'kept-missing-object',
+}
+
 /** Core of the trigger; exported for tests and for replaying missed events. */
 export async function processHeadWrite(
   boardId: string,
@@ -125,38 +157,13 @@ export async function processHeadWrite(
   const after = readHead(afterData)
   const outcome: Partial<CheckpointOutcome> = {}
   // A named write is listed immediately, not only once something replaces it.
-  if (after && after.reason === 'named' && isSceneObjectPathFor(boardId, after.objectPath))
+  if (after?.reason === 'named' && isSceneObjectPathFor(boardId, after.objectPath))
     outcome.named = await ensureVersion(boardId, after, 'named')
-  const done = (previous: CheckpointOutcome['previous'], keptBecause?: VersionKeepReason): CheckpointOutcome => ({
-    ...outcome,
-    previous,
-    ...(keptBecause ? { keptBecause } : {}),
-  })
-  if (!before) return done('none')
   // A deleted head leaves its objects to the daily sweep (they become unreferenced).
-  if (!after) return done('head-deleted')
-  if (before.objectPath === after.objectPath) return done('unchanged')
-  if (!isSceneObjectPathFor(boardId, before.objectPath)) return done('invalid-path')
-  if ((await versionRef(boardId, before.revision).get()).exists) return done('already-version')
-
-  const latest = await latestVersion(boardId)
-  const keep = decideKeepPrevious({
-    beforeReason: before.reason,
-    afterReason: after.reason,
-    afterUpdatedAtMs: millis(after.updatedAt),
-    latestVersionCreatedAtMs: latest ? millis(latest.createdAt) : null,
-  })
-  if (keep) {
-    const result = await ensureVersion(boardId, before, keep)
-    if (result === 'missing-object') return done('kept-missing-object', keep)
-    return done(result === 'exists' ? 'already-version' : 'kept', keep)
-  }
-
-  // Delete path: re-check against fresh state, never trusting the (possibly stale) event.
-  const current = readHead((await headRef(boardId).get()).data())
-  if (current?.objectPath === before.objectPath) return done('protected-current-head')
-  if (await versionReferencesObject(boardId, before.objectPath)) return done('protected-by-version')
-  return done((await deleteObjectIfExists(before.objectPath)) ? 'deleted' : 'already-deleted')
+  let previous: PreviousOutcome = { previous: 'head-deleted' }
+  if (!before) previous = { previous: 'none' }
+  else if (after) previous = await settlePrevious(boardId, before, after)
+  return { ...outcome, ...previous }
 }
 
 export const checkpointSceneHead = onDocumentWritten(

@@ -10,20 +10,25 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 |---|---|
 | `format.ts` | The contract: paths, document types, scene object type, gzip encode/decode, constants. Pure (only `node:zlib` / `node:crypto`). Mirrored by `apps/whiteboard/src/features/board-core/format.ts`. |
 | `params.ts` | Reuses the existing params `FIRESTORE_FUNCTION_REGION`, `SYNC_ACCESS_FUNCTION_REGION`, `ASSET_ENFORCE_APP_CHECK`. |
-| `storage-io.ts` | Admin Storage helpers (download/decode, idempotent delete, create-only upload, list, copy). |
-| `versions.ts` | Head/version refs, version document builder, newest-version and "is this object referenced" queries. |
+| `storage-io.ts` | Admin Storage helpers (download/decode, idempotent delete, create-only upload, list, copy); `unlessStatus`/`unlessMissing` turn one HTTP status into a fallback value. |
+| `iterate.ts` | Shared iteration helpers: `inBatches` (bounded parallelism), `pagedQuery` (async generator over a Firestore query), `ownerOfProject`/`ownerBoardOf` (owner and project of a `users/{o}/projects/{p}(/boards/{b})` path). |
+| `versions.ts` | Head/version refs, `readData` (one document, optionally inside a transaction), version document builder, newest-version and "is this object referenced" queries. |
 | `checkpoint-trigger.ts` | `checkpointSceneHead`: Firestore `onDocumentWritten sceneHeads/{boardId}` (retry on). Core `processHeadWrite()` and pure `decideKeepPrevious()` are exported. |
 | `cleanup-board.ts` | Per-board retention: expired versions, orphan scene objects, orphan image files (B30), abandoned room records. Fails closed. |
 | `room-cleanup.ts` | Conditional RTDB removal with the B22 cold-cache pattern; abandoned-room cleanup. |
 | `cleanup-scheduled.ts` | `cleanupV2Scenes`: daily schedule, cursor over `sceneHeads`, time and board budget, per-board error isolation. Core `runSceneCleanup()`. |
-| `purge-deleted.ts` | Purge of deleted boards and projects after the 30-day grace period (finding F3): `runDeletedPurge()`, `purgeBoard()`, `purgeProject()`, pure `evaluateBoardDeletion()`. Shared by the schedule and `scripts/v2/purge-deleted.mjs`. |
-| `purge-scheduled.ts` | `purgeDeletedV2Boards`: daily schedule around `runDeletedPurge()`; last summary in `system/v2DeletedPurge`. |
+| `purge-deleted.ts` | Purge of deleted boards and projects after the 30-day grace period (finding F3): the run, `runDeletedPurge()`, and the public surface (re-exports `purgeBoard()`, `purgeProject()`, `evaluateBoardDeletion()`). Shared by the schedule and `scripts/v2/purge-deleted.mjs`. |
+| `purge-decision.ts` | Pure liveness decisions: `evaluateBoardDeletion()`, `evaluateProjectDeletion()`, `resolveBinding()`, `deletionTimeMs()`, `PURGE_GRACE_*`. |
+| `purge-board.ts` | `purgeBoard()` and `purgeProject()`: content deletion, then the tombstone after a re-check in the same transaction. |
+| `purge-scheduled.ts` | `purgeDeletedV2Boards`: daily schedule around `runDeletedPurge()`, **opt-in per project** (`V2_PURGE_ENABLED=true`, see [below](#purge-switch-v2_purge_enabled)); last summary in `system/v2DeletedPurge`. |
 | `legacy-reader.ts` | Read-only legacy access through the Admin SDK (`readLegacyBoard`, `listLegacyVersionCandidates`, `loadLegacyRevision`). Since Phase 3 it reads chunked revisions through `legacy-scene-read.ts` instead of `board-scenes.ts`. |
 | `legacy-scene-read.ts` | Phase 3: the trimmed legacy chunk reader (`loadLegacySceneRevision`, digest-checked), extracted from the deleted `board-scenes.ts`. |
 | `legacy-notes.ts` | Phase 3: `flattenLegacyNotes` (legacy snapshot → `slideNotes/{id}/notes/*`) and `copyLegacyVersionNotes` (snapshot text → version notes). |
 | `notes.ts` | Version notes: `snapshotVersionNotes`, `storeVersionNotes`, `loadVersionNotes`, `loadCurrentNotes`. |
 | `migrate-files.ts` | Copies legacy image bytes to `boards/{id}/files/{fileId}`, only from this board's own asset roots or embedded data URLs. |
-| `migrate.ts` | `migrateBoardToV2` callable and the shared `migrateBoard()` core. |
+| `migrate.ts` | `migrateBoardToV2` callable and the shared `migrateBoard()` core (existing head, brand-new board). |
+| `migrate-legacy.ts` | `migrateBoard()` for a board with legacy content: head scene, images, thinned history, one create-if-absent transaction. |
+| `migrate-common.ts` | Migration types (`MigrationOptions`, `MigrationResult`) and shared steps (`legacyToSceneObject`, `uploadScene`, `newHead`, `discardUploads`, `flattenNotes`). |
 | `migrate-all-admin.ts` | `migrateAllBoardsToV2()` for the operator script `scripts/v2/migrate-all.mjs` (not deployed). |
 | `rename.ts` | `renameBoardV2` callable: owner or editor rename of the owner's metadata document and `boardShares.boardName`. |
 | `revoke-download-tokens.ts` | `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange` (security finding #11). |
@@ -87,7 +92,19 @@ flowchart LR
 
 ### Purge of deleted boards and projects (`purgeDeletedV2Boards`, finding F3)
 
-Deleting a board or project is a soft delete: access goes at once, the content stays for a **30-day grace period** (`PURGE_GRACE_DAYS`, equal to the version retention), so an operator can still restore an accidental delete with its full history. After that the daily `purgeDeletedV2Boards` (or `scripts/v2/purge-deleted.mjs`) deletes the content.
+Deleting a board or project is a soft delete: access goes at once, the content stays for a **30-day grace period** (`PURGE_GRACE_DAYS`, equal to the version retention), so an operator can still restore an accidental delete with its full history. After that the daily `purgeDeletedV2Boards` (where enabled) or `scripts/v2/purge-deleted.mjs` deletes the content.
+
+#### Purge switch (`V2_PURGE_ENABLED`)
+
+**The scheduled purge is off on production until the owner enables it** (owner decision, 2026-11-28; [rollout.md step 13](rollout.md#13-purge-job-stays-off-on-production)). The job is still deployed and runs daily, but `runScheduledPurge()` only purges when the project's `functions/.env.<projectId>` contains `V2_PURGE_ENABLED=true` (exactly `true`, surrounding whitespace ignored). Otherwise it logs `v2-purge-disabled` and returns without reading or writing anything (no `system/v2DeletedPurge` update).
+
+| Project | `V2_PURGE_ENABLED` | Effect |
+|---|---|---|
+| `open-excalidraw-dev-2` | `true` (to be added to the git-ignored `functions/.env.open-excalidraw-dev-2`) | daily purge runs |
+| `open-excalidraw-b2ab4` | unset | the job logs and does nothing |
+| emulators (`demo-*`) | unset | nothing (the emulators do not run schedules anyway) |
+
+It is a plain environment variable from the dotenv file, not a `defineBoolean` param: the Firebase CLI prompts for (and in non-interactive mode refuses to deploy without) any param missing from `.env.<project>`, even one with a default, so a param would have forced a value into every project's file. To enable it later: add `V2_PURGE_ENABLED=true` to `functions/.env.<projectId>` and redeploy the functions (`--only functions:purgeDeletedV2Boards` is enough). To disable: remove the line (or set anything else) and redeploy. The operator script does not depend on the switch, so dry runs (`purge-deleted.mjs` without `--apply`) work everywhere.
 
 ```mermaid
 flowchart LR
@@ -111,7 +128,7 @@ flowchart LR
 - **Deletion time.** The board policy's `deletedAt`; for a project, the later of the private and the policy `deletedAt`. An unparseable time, missing metadata, or a policy/head binding mismatch skips the board (counted with a reason); it never purges it.
 - **Bounded and resumable.** 7-minute budget, 500 boards purged per run (read-only verdicts do not count), 2,000 Storage deletions per board per run. The head goes before Storage, and `purgedAt` is written only after everything is gone, so an interrupted board continues on the next run. A failing board is logged and counted; the run goes on.
 - **Cleanup walk.** `cleanupV2Scenes` walks `sceneHeads`. The purge deletes the head first, so a purged (or half-purged) board is never walked again. During the grace period the cleanup keeps applying normal retention.
-- **Queries.** `deletedAt` is an ISO string (project-access.ts), so `where('deletedAt', '<=', cutoffIso)` finds old deletions with the default single-field index; a non-string `deletedAt` would not be found. Each run re-reads the purged tombstones older than the cutoff (a two-field `select`), which is cheap at the expected volume.
+- **Queries.** `deletedAt` is an ISO string (`functions/src/sharing/`), so `where('deletedAt', '<=', cutoffIso)` finds old deletions with the default single-field index; a non-string `deletedAt` would not be found. Each run re-reads the purged tombstones older than the cutoff (a two-field `select`), which is cheap at the expected volume.
 - **Not purged:** legacy v1 content of deleted boards (`boardScenes`, legacy Storage paths). That goes with the legacy data purge.
 
 Operator script (same library code; dry run by default):
@@ -126,7 +143,7 @@ node scripts/v2/purge-deleted.mjs --project <id> --deleted-project <id> --apply
 
 `--project` is required, and `open-excalidraw-b2ab4` also needs `--i-understand-production`. `--older-than-days` defaults to 30; below 30 the script warns that recent deletions can no longer be restored. Exit code 1 means some boards failed; re-running is safe (`already-purged`).
 
-Tests: `tests/v2-backend/purge-deleted.test.mjs` covers purge after grace, nothing before it, dry run, rerun, live, restored and partially restored boards, a restored project, project purge, bounded Storage work, an id that cannot be re-bound, and the script. On dev, `tests/v2-dev/server-dev.mjs --only=deletion` purges its test board and project with grace 0 and asserts the content is gone.
+Tests: `tests/v2-backend/purge-deleted.test.mjs` covers purge after grace, nothing before it, dry run, rerun, live, restored and partially restored boards, a restored project, project purge, bounded Storage work, an id that cannot be re-bound, the switch (only `true` enables; a disabled scheduled run purges and records nothing, an enabled one purges and records its summary), and the script. On dev, `tests/v2-dev/server-dev.mjs --only=deletion` purges its test board and project with grace 0 and asserts the content is gone.
 
 ## Rules (`firestore.rules`, `storage.rules`, `database.rules.json`)
 
@@ -319,3 +336,17 @@ Security finding #11 ([security-fixes.md](security-fixes.md#11-storage-token-url
 Tests: `tests/v2-backend/security-findings.test.mjs` (#11 and #13), `trigger.e2e.mjs` (phase B), `tests/security-e2e.mjs` findings 11 and 13.
 
 **Deploy.** Deploy both functions with the final commit, and the RTDB rules for #13. Tokens issued before the deploy stay valid until the board's next access narrowing; run a one-off revocation over existing boards (for example `revokeBoardDownloadTokens` for each `boardShares` document through the Admin SDK) after deploying. No operator script exists for that yet.
+
+## Server code layout after the simplification pass (2026-11-28)
+
+Behaviour is unchanged; the server code was split and simplified (track K): no function above SonarQube's cognitive-complexity limit of 15, no file above ~350 lines, the four SonarQube bugs (`sort()` without a compare function) fixed with an explicit code-unit compare (`compareCodeUnits` in `format.ts`, same order as before).
+
+| Area | Modules |
+|---|---|
+| Sharing (was one 880-line `project-access.ts`) | `functions/src/sharing/`: `request.ts` (validation, `sanitizePolicy`), `policy.ts` (RTDB mirror, share views, two-phase `mutatePolicy`), `manage-project.ts`, `manage-board.ts` (`manageBoardAccess`, `createProjectBoard`), `list-shared.ts`, `publish-board.ts` (`publishBoardPolicy`), `triggers.ts`. `project-access.ts` re-exports the same public names as before |
+| Purge | `purge-decision.ts` (pure), `purge-board.ts` (one board / one project), `purge-deleted.ts` (the run; re-exports the rest), `purge-scheduled.ts` (the switch) |
+| Migration | `migrate.ts`, `migrate-legacy.ts`, `migrate-common.ts` (see the module table) |
+| Helpers | `v2/iterate.ts`, `storage-io.ts` `unlessStatus`, `versions.ts` `readData`, `access-role.ts` `verifiedEmailOf` and `blocksAccess` |
+
+- `backfill-board-access.js` now only backfills the share views and requires `--views-only` (the owner chose views-only for production; the legacy full mode was removed).
+- Removed as dead: `projectClaimOwner` (`project-claims.ts`), `dropExpiredTombstones` (`format.ts`, server copy only), the unused `ignoreRevision` parameter of `versionReferencesObject`.

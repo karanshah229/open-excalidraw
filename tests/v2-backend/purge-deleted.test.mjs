@@ -37,6 +37,7 @@ import {
 
 const access = await functionsModule('project-access')
 const purge = await v2('purge-deleted')
+const scheduled = await v2('purge-scheduled')
 const format = await v2('format')
 
 const NOW = '2026-11-27T00:00:00.000Z'
@@ -272,6 +273,37 @@ describe('purge of deleted boards', () => {
     const second = await purge.purgeBoard(board.boardId, { nowMs: AFTER_GRACE(), limits })
     assert.equal(second.status, 'purged')
     assertPurged(await contentOf(board), board, 'after the second run')
+  })
+})
+
+describe('scheduled purge switch (V2_PURGE_ENABLED)', () => {
+  test('only the exact value "true" enables the scheduled purge', () => {
+    assert.equal(scheduled.PURGE_ENABLED_ENV, 'V2_PURGE_ENABLED')
+    assert.equal(scheduled.purgeEnabled({}), false, 'unset: off (production until the owner enables it)')
+    for (const value of ['', 'false', '0', '1', 'yes', 'TRUE', 'True', 'tru'])
+      assert.equal(scheduled.purgeEnabled({ V2_PURGE_ENABLED: value }), false, `"${value}" is off`)
+    assert.equal(scheduled.purgeEnabled({ V2_PURGE_ENABLED: 'true' }), true)
+    assert.equal(scheduled.purgeEnabled({ V2_PURGE_ENABLED: ' true\n' }), true, 'surrounding whitespace is ignored')
+  })
+
+  test('disabled: the scheduled run purges and records nothing; enabled: it purges and records its summary', async () => {
+    const board = await contentBoard()
+    await deleteBoard(board)
+    const status = db.doc(purge.PURGE_STATUS_DOC)
+    const before = (await status.get()).data()?.lastRunAt
+    const options = { nowMs: AFTER_GRACE(), boardIds: [board.boardId] }
+
+    assert.equal(await scheduled.runScheduledPurge(false, options), null)
+    assertIntact(await contentOf(board), 'disabled run')
+    const afterDisabled = (await status.get()).data()?.lastRunAt
+    assert.ok(before ? afterDisabled?.isEqual(before) : afterDisabled === undefined, 'a disabled run writes no status')
+
+    const summary = await scheduled.runScheduledPurge(true, options)
+    assert.equal(summary.boards.purged, 1, JSON.stringify(summary))
+    assertPurged(await contentOf(board), board, 'enabled run')
+    const recorded = (await status.get()).data()
+    assert.ok(recorded.lastRunAt && (!before || !recorded.lastRunAt.isEqual(before)), 'an enabled run records lastRunAt')
+    assert.equal(recorded.lastSummary.boards.purged, 1)
   })
 })
 

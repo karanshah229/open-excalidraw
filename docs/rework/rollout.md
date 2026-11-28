@@ -22,7 +22,7 @@ STAMP=$(date -u +%Y%m%d-%H%M)
 
 ## Overview
 
-The old functions, rules and client cannot run beside the new ones: the functions deploy deletes the old callables. So the switch is a **maintenance window**. Old clients stop working at step 5, and the new client goes live at step 11. Dev went through the same steps in one window, without a staged path.
+The old functions, rules and client cannot run beside the new ones: the functions deploy deletes the old callables. So the switch is a **maintenance window**: old clients stop working at step 5, and the new client goes live at step 11. The owner is the only production user, so the window is whenever the owner chooses, with no user notice (decision 1 below). Dev went through the same steps in one window, without a staged path.
 
 ```mermaid
 flowchart TD
@@ -35,7 +35,7 @@ flowchart TD
     B7 --> B8[9 Rules + indexes] --> B9[10 migrate-all dry run, then apply] --> B10[11 Hosting]
   end
   subgraph After["After the window"]
-    C11[12 Download-token revocation] --> C12[13 Purge job decision] --> C13[14 Post-deploy checks]
+    C11[12 Download-token revocation] --> C12[13 Purge stays off] --> C13[14 Post-deploy checks]
   end
   Before --> Window --> After
 ```
@@ -55,19 +55,19 @@ flowchart TD
 | 10 | Migrate every board | `sceneHeads`, versions, `boards/{id}/scenes`, `boards/{id}/files` (new) | yes (additive; legacy data untouched) | verified on dev |
 | 11 | Hosting | yes | yes (hosting rollback) | not yet verified (dev hosting still serves the old app) |
 | 12 | One-off download-token revocation | object metadata | no (but harmless) | not yet verified (emulator-tested) |
-| 13 | Purge job: let it run or pause it | deletes content of boards deleted > 30 days ago | **no** | not yet verified |
+| 13 | Purge job stays off (`V2_PURGE_ENABLED` unset) | no | — | switch emulator-tested |
 | 14 | Post-deploy checks | no | — | — |
 
-## Open decisions for the owner
+## Owner decisions (2026-11-28)
 
-| Decision | Why it matters |
-|---|---|
-| **Maintenance window**: date, length, how users are told | Old clients break from step 5 until they reload after step 11. The length depends on the step 2 dry-run counts. Dev had 76 boards to migrate and 140 storageAccess documents; its step durations were not recorded, so time the step 1 rehearsal. |
-| **Backup bucket** name and location | Steps 3 and 13. It must be a bucket the operator can write to, ideally in the same location as Firestore. |
-| **Purge on deploy or not** (step 13) | The daily `purgeDeletedV2Boards` permanently deletes content of every board deleted more than 30 days ago, starting about a day after step 5. Production has never had a purge, so the first run may delete a lot. |
-| **App Check** | Production runs with `ASSET_ENFORCE_APP_CHECK=true` and a reCAPTCHA key. Dev runs with enforcement off and no key, so the new callables (`migrateBoardToV2`, `renameBoardV2`, `slideNotes`) were never tested with App Check enforced. See step 1. |
-| **Regions** | Production uses `asia-south1` for Firestore triggers and `asia-southeast1` for callables and schedules. Dev uses `us-central1` for everything, so no multi-region deploy has been tested. The client's `VITE_FIREBASE_SYNC_ACCESS_FUNCTION_REGION` (`asia-southeast1`) matches `SYNC_ACCESS_FUNCTION_REGION`. |
-| **Share-view backfill mode** | `--views-only` (recommended, as in [security-fixes.md](security-fixes.md)) or the full mode, which also registers legacy private boards in `boardShares`. Which mode dev used is not recorded. |
+| # | Decision | Effect on this runbook |
+|---|---|---|
+| 1 | **Maintenance window**: not needed in practice. The owner is the only production user, so the switch happens whenever the owner chooses. No user notice. | Steps 3–11 run back to back at a time the owner picks; the user messages are dropped (step 2, [While old clients are still open](#while-old-clients-are-still-open)). |
+| 2 | **Purge**: off on production for now. | `purgeDeletedV2Boards` is deployed but does nothing unless `V2_PURGE_ENABLED=true` is in `functions/.env.open-excalidraw-b2ab4`, which it is not. Step 13: enable later only on the owner's word, after reviewing the step 2 dry-run list. |
+| 3 | **App Check**: rehearse on dev first. | A precondition (step 0): the owner registers a reCAPTCHA key for dev in the console, dev is deployed with enforcement on, `pnpm test:dev` passes (after fixing anything it finds), then production. |
+| 4 | **Regions**: keep production's (`asia-south1` Firestore triggers, `asia-southeast1` callables and schedules). | No multi-region test on dev; regions are verified only during the switch (step 5). The client's `VITE_FIREBASE_SYNC_ACCESS_FUNCTION_REGION` (`asia-southeast1`) matches `SYNC_ACCESS_FUNCTION_REGION`. |
+| 5 | **Backup bucket**: a new bucket in the same location as production Firestore, named `<project>-backups`. | Step 3 has the commands. |
+| 6 | **Share-view backfill**: views-only. | Step 6 runs `--views-only`, now the script's only mode. |
 
 ## 0. Preconditions
 
@@ -82,8 +82,9 @@ Status: verified on dev (2026-11-27), except where noted.
 | Firebase CLI | `pnpm exec firebase --version` | 15.x |
 | CLI signed in as an account that can deploy to production (Owner, or Firebase Admin + Cloud Functions Admin + Service Account User) | `pnpm exec firebase projects:list` | lists `open-excalidraw-b2ab4` |
 | Application Default Credentials (operator scripts) | `gcloud auth application-default login`, then `gcloud auth application-default print-access-token >/dev/null && echo ok` | `ok` (never print the token) |
+| **App Check rehearsed on dev** (decision 3) | step 1, App Check rehearsal | `pnpm test:dev` passed with enforcement on. Not yet done. |
 | Backup permissions (step 3): `roles/datastore.importExportAdmin` on the project, write access to the backup bucket | `gcloud projects get-iam-policy $P --flatten=bindings --filter="bindings.members:$(gcloud config get-value account)" --format="value(bindings.role)"` | includes the role, or Owner. Not yet verified. |
-| Production function params | `functions/.env.open-excalidraw-b2ab4` exists (git-ignored) and sets `FIRESTORE_FUNCTION_REGION`, `SYNC_ACCESS_FUNCTION_REGION`, `ASSET_ENFORCE_APP_CHECK` | present. It still sets `RTDB_FUNCTION_REGION` and `SCENE_TOMBSTONE_COMPACTION_ENABLED`, which nothing reads any more (harmless). |
+| Production function params | `functions/.env.open-excalidraw-b2ab4` exists (git-ignored) and sets `FIRESTORE_FUNCTION_REGION`, `SYNC_ACCESS_FUNCTION_REGION`, `ASSET_ENFORCE_APP_CHECK`, and does **not** set `V2_PURGE_ENABLED` (decision 2) | present. It still sets `RTDB_FUNCTION_REGION` and `SCENE_TOMBSTONE_COMPACTION_ENABLED`, which nothing reads any more (harmless). |
 | Production web config | `apps/whiteboard/.env.production` exists (git-ignored) and contains `VITE_FIREBASE_PROJECT_ID=open-excalidraw-b2ab4` | present |
 | Java 21+ (only for the emulator suites in step 1, not for deploys) | `JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"`, its `bin` first on PATH, `JAVA_TOOL_OPTIONS` unset | `java -version` shows 21 |
 | Record what production runs now | `pnpm exec firebase functions:list --project $P > prod-functions-before-$STAMP.txt`; note the commit production was deployed from (`main`, `fcddd8b` at the time of writing) and the current hosting release (console: Hosting → Release history) | saved; needed for every rollback below |
@@ -101,7 +102,14 @@ node tests/v2-backend/run.mjs                  # emulator suites (take the emula
 
 Expected: every suite passes, as on 2026-11-27 ([PROGRESS.md](PROGRESS.md)).
 
-**App Check rehearsal (recommended).** Production enforces App Check on `migrateBoardToV2`, `renameBoardV2` and `slideNotes`. To test it before production, set `ASSET_ENFORCE_APP_CHECK=true` in `functions/.env.open-excalidraw-dev-2`, give dev a reCAPTCHA Enterprise key in `apps/whiteboard/.env.development` (register the `localhost` and `open-excalidraw-dev-2.web.app` domains), redeploy the functions, and open an old board and rename it from the hosted dev app. Then switch dev back. `pnpm test:dev` calls callables from Node without App Check, so it cannot run with enforcement on.
+**App Check rehearsal (required, decision 3).** Production enforces App Check on `migrateBoardToV2`, `renameBoardV2` and `slideNotes`. Before production:
+
+1. The owner registers a reCAPTCHA Enterprise key for dev in the console (domains `localhost` and `open-excalidraw-dev-2.web.app`) and puts it in `apps/whiteboard/.env.development`.
+2. Set `ASSET_ENFORCE_APP_CHECK=true` in `functions/.env.open-excalidraw-dev-2` and redeploy the dev functions.
+3. Run `pnpm test:dev`, fix whatever fails, and open and rename an old board from the hosted dev app.
+4. Only then continue with production.
+
+Not yet done. Today `pnpm test:dev` calls callables from Node without an App Check token, so the suites that call `migrateBoardToV2`, `renameBoardV2` or `slideNotes` are expected to fail under enforcement until they send one (for example an App Check debug token); that is the first thing the rehearsal has to fix.
 
 ## 2. Production dry runs (read-only)
 
@@ -120,19 +128,29 @@ node scripts/v2/revoke-all-download-tokens.mjs --project $P --i-understand-produ
 |---|---|---|
 | `migrate-all` (verified on dev) | `[migrate-all] bucket=open-excalidraw-b2ab4.firebasestorage.app`, one `would-migrate` line per board, `summary {"would-migrate":N,...}` | N sizes step 10. Old health-check boards (`scene_maintenance_canary_*`) failed on dev and may fail here; that is expected. |
 | `backfill-project-claims` (emulator-tested; track B) | one line per project id, a JSON total | contested ids (more than one owner). Review them before step 4. |
-| `purge-deleted` (emulator-tested; track A) | `would-purge` / `in-grace` / `live` lines, `summary` | the would-purge count is what the scheduled purge deletes, permanently, after step 5. Decide step 13 now. |
+| `purge-deleted` (emulator-tested; track A) | `would-purge` / `in-grace` / `live` lines, `summary` | the would-purge list is what an enabled purge would delete, permanently. Nothing is purged on production (step 13); keep the report for the owner's later review. |
 | `revoke-all-download-tokens` (emulator-tested) | `would-revoke <board> objects=a/b tokens=n` lines, `summary {...}` | none in particular; it sizes step 12 |
 
 `backfill-storage-access.mjs` and the share-view backfill have no dry run. They are additive and idempotent.
 
-**Message to users** (before the window): *"On <date> from <time> to <time> (<timezone>) Open Excalidraw is being upgraded. Boards will be read-only, then unavailable, for up to <length>. Before then, wait until each open board shows it is saved, then close it. Afterwards, reload the page once. Your boards, history and sharing are kept."*
+No message to users (decision 1). Before step 3 the owner waits until each open board shows it is saved, then closes it.
 
 ## 3. Backups (start of the window)
 
 Status: not yet verified. Dev was migrated without a backup; only an emulator export of test boards exists.
 
+The backup bucket is new and lives in the same location as production Firestore (decision 5). Create it once, before the window. Read the location first (console: Firestore → Database), then set `LOCATION` to exactly what was printed:
+
 ```sh
-BACKUP=gs://<backup-bucket>/rollout-$STAMP
+gcloud firestore databases describe --database='(default)' --project=$P --format='value(locationId)'
+LOCATION=<locationId printed above>          # copy it; do not guess
+gcloud storage buckets create gs://$P-backups --project=$P --location=$LOCATION --uniform-bucket-level-access --public-access-prevention
+```
+
+Then, at the start of the window:
+
+```sh
+BACKUP=gs://$P-backups/rollout-$STAMP
 gcloud firestore export $BACKUP/firestore --project=$P
 gcloud storage cp --recursive "gs://$P.firebasestorage.app/*" $BACKUP/storage/ --project=$P
 pnpm exec firebase database:get / --project $P --output rtdb-$STAMP.json
@@ -182,7 +200,7 @@ pnpm exec firebase deploy --only functions --project $P --force
 
 Status: verified on dev (103 boards, 2 projects).
 
-`functions/lib/backfill-board-access.js` takes the project from `GCLOUD_PROJECT` (it refuses to run when unset) and refuses production without `--i-understand-production`.
+`functions/lib/backfill-board-access.js` takes the project from `GCLOUD_PROJECT` (it refuses to run when unset) and refuses production without `--i-understand-production`. Views-only is its only mode (decision 6): it refuses to run without `--views-only`; the old full mode (registering legacy private boards in `boardShares`) was removed.
 
 ```sh
 GCLOUD_PROJECT=$P GOOGLE_CLOUD_PROJECT=$P node functions/lib/backfill-board-access.js --views-only --i-understand-production
@@ -294,23 +312,15 @@ node scripts/v2/revoke-all-download-tokens.mjs --project $P --i-understand-produ
 - **Scope:** objects under `boards/` only, which includes legacy `boards/{id}/assets/*`. Legacy `users/{uid}/assets/*` images are covered by `tests/image-token-migration.py --project $P --i-understand-production` (audit; `--apply` also needs `ALLOW_PRODUCTION_WRITES=I_UNDERSTAND`), until the legacy data purge removes them.
 - **Rollback:** not possible, and not needed. Removed tokens cannot be restored, and nothing uses them.
 
-## 13. Purge job decision
+## 13. Purge job stays off on production
 
-Status: not yet verified (track A; emulator-tested).
+Status: the switch is emulator-tested (`tests/v2-backend/purge-deleted.test.mjs`, scheduled purge switch); the purge itself is emulator-tested and verified on dev with grace 0.
 
-`purgeDeletedV2Boards` is deployed in step 5 and runs every 24 hours in `asia-southeast1`. Its first run deletes the content of every board and project deleted more than 30 days ago. That is what the step 2 dry run reported as `would-purge`, and it is **irreversible** except from the step 3 backup.
+`purgeDeletedV2Boards` is deployed in step 5 and runs every 24 hours in `asia-southeast1`, but it purges only where `functions/.env.<projectId>` sets `V2_PURGE_ENABLED=true` (decision 2). `functions/.env.open-excalidraw-b2ab4` does not, so each run logs `v2-purge-disabled` and does nothing; deleted boards keep their (revoked) content until the owner decides.
 
-- **To let it run:** do nothing. After the first run, `system/v2DeletedPurge` holds `lastRunAt` and `lastSummary`.
-- **To hold it until the owner has reviewed the dry run:** pause the scheduler job right after step 5.
-
-  ```sh
-  gcloud scheduler jobs list --project=$P --location=asia-southeast1 --filter="name~purgeDeletedV2Boards"
-  gcloud scheduler jobs pause <job-name> --project=$P --location=asia-southeast1
-  # later: gcloud scheduler jobs resume <job-name> --project=$P --location=asia-southeast1
-  ```
-
-  Firebase names it `firebase-schedule-purgeDeletedV2Boards-asia-southeast1`; check the list. Pausing is not verified anywhere. A later functions deploy may re-enable the job, so check after each deploy.
-- **One board by hand:** `node scripts/v2/purge-deleted.mjs --project $P --i-understand-production --board <id> --apply`.
+- **Verify:** `grep -c '^V2_PURGE_ENABLED=true' functions/.env.open-excalidraw-b2ab4` prints `0` before step 5. After the first daily run, `pnpm exec firebase functions:log --project $P --only purgeDeletedV2Boards` shows `v2-purge-disabled`, and `system/v2DeletedPurge` is not written.
+- **Enable later, only on the owner's word**, after the owner has reviewed the would-purge list of a fresh dry run (`node scripts/v2/purge-deleted.mjs --project $P --i-understand-production --report purge-dry-<date>.json`) and a backup newer than that list exists (step 3). Then add `V2_PURGE_ENABLED=true` to `functions/.env.open-excalidraw-b2ab4` and run `pnpm exec firebase deploy --only functions:purgeDeletedV2Boards --project $P`. The first run deletes, **irreversibly** except from a backup, the content of every board and project deleted more than 30 days ago; afterwards `system/v2DeletedPurge` holds `lastRunAt` and `lastSummary`.
+- **One board by hand** (also only on the owner's word): `node scripts/v2/purge-deleted.mjs --project $P --i-understand-production --board <id> --apply`.
 
 ## 14. Post-deploy checks
 
@@ -318,12 +328,12 @@ Status: not yet verified (track A; emulator-tested).
 |---|---|---|
 | Functions match the source | `pnpm exec firebase functions:list --project $P` | exactly the exports; regions as in step 5 |
 | No function errors | `pnpm exec firebase functions:log --project $P` (first hour, then daily) | no repeated errors from `checkpointSceneHead`, `migrateBoardToV2`, `mirrorBoardAccessToRtdb`, `revoke*`, `refreshProjectStorageAccessOnProjectWrite`, `claimProjectOnCreate` |
-| Schedules exist | `gcloud scheduler jobs list --project=$P --location=asia-southeast1` | `cleanupV2Scenes` ENABLED; `purgeDeletedV2Boards` ENABLED or deliberately PAUSED (step 13) |
+| Schedules exist | `gcloud scheduler jobs list --project=$P --location=asia-southeast1` | `cleanupV2Scenes` and `purgeDeletedV2Boards` ENABLED; the purge logs `v2-purge-disabled` (step 13) |
 | TTL policy | console → Firestore → TTL | `receipts.expiresAt` ACTIVE |
 | No board left unmigrated | `migrate-all` dry run (step 10) | no `would-migrate` |
 | Token revocation | step 12 re-run | `"tokens":0` (± fresh rule-checked mints) |
 | Smoke test | step 11 list, plus an anonymous link-share visitor and a project-shared editor | all work |
-| Old tabs | ask a user with a tab from before the window to reload | the new app loads |
+| Old tabs | reload any tab opened before the window | the new app loads |
 | Dev clean-up | dev only | remove the personal `roles/iam.serviceAccountTokenCreator` grant on dev's `firebase-adminsdk-fbsvc` once CI runs `pnpm test:dev` with a service-account key (below) |
 
 **Later (separate change):** purge the v1 data (`boardScenes/**`, `*/assets/*`, RTDB `boards/`, `presence/`, `activeSessions/`, `system/`), then delete the migration code and `v2NoLegacyContent` ([v2-backend.md](v2-backend.md#phase-3-server-v1-backend-deleted)). Do this only after the step 3 backup has aged past any rollback horizon.
@@ -336,7 +346,7 @@ Status: not yet verified (track A; emulator-tested).
 | Step 9 (rules) | Cannot read boards or the legacy room at all | not served yet |
 | Step 11 (hosting) | Unchanged until reload; a reload loads the new app | works |
 
-How to message users: announce the window in advance (step 2 text), and post again when it starts and ends. The old app has no in-app banner channel, so use whatever channel reaches users (email, chat). After the window: *"The upgrade is done. Reload any open Open Excalidraw tab. If a board looks out of date, tell us its link. Nothing has been deleted, and the previous version is kept."*
+No user messages are needed (decision 1): the owner closes boards before step 3 and reloads open tabs after step 11.
 
 ## Dev hosting deploy (prepared, not run)
 
