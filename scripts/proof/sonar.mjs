@@ -17,7 +17,7 @@
 // Studio's JBR. Admin password and analysis token are generated locally and kept in
 // .system_generated/proof-tools/sonar-auth.json; they are never printed.
 import fs from 'node:fs/promises'
-import { existsSync, readFileSync, openSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, openSync, statSync, writeFileSync } from 'node:fs'
 import { spawn, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { resolve, dirname } from 'node:path'
@@ -209,8 +209,11 @@ async function prepareTree(ref) {
   const files = (await run('git', ['ls-files', '-co', '--exclude-standard', '-z'], { shell: false })).stdout
     .split('\0')
     .filter(Boolean)
+    // Agent worktrees (.claude/) and scratch output are untracked nested trees, not source.
+    .filter((f) => !/^(\.claude|\.system_generated)\//.test(f))
   for (const f of files) {
-    if (!existsSync(resolve(ROOT, f))) continue // deleted but still indexed
+    // Deleted but still indexed, or a nested repository listed as a directory.
+    if (!existsSync(resolve(ROOT, f)) || !statSync(resolve(ROOT, f)).isFile()) continue
     await fs.mkdir(dirname(resolve(dir, f)), { recursive: true })
     await fs.copyFile(resolve(ROOT, f), resolve(dir, f))
   }
