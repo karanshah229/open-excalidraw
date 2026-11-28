@@ -15,12 +15,15 @@ import { ensureAuthenticatedUser } from '../../../collaboration/anonymous-user'
 import { readSharePolicy, type BoardShareConfig } from '../../../sharing/sharing-service'
 import { effectiveShareRole, roleFromPolicy, type PolicyUser } from './policy-role'
 import type { ProjectPolicy } from '../../../sharing/project-service'
-import { workspaceApi, workspaceStore, workspaceValue } from '../../../workspace/workspace-api'
-import { ensureV2Head, readV2Head, readV2Object } from '../../../scenes/scene-reader-v2'
+import { firestoreValue, workspaceApi, workspaceStore, workspaceValue } from '../../../workspace/workspace-api'
+import { ensureV2Head, readV2Head, readV2Object, type MigrationOutcome } from '../../../scenes/scene-reader-v2'
 import type { InitialCloudHead } from '../../../board-core/cloud-scene-store'
 import type { SceneHead } from '../../../board-core/format'
 import { initialFromMigration } from '../../../board-core/scene-reader-core'
 import type { BoardMeta } from '../../editor-types'
+import { firstOpenCreate } from './first-open'
+import { openMark } from './open-marks'
+import { prefetchRoomElements } from './room-prefetch'
 
 export type V2Role = 'owner' | 'editor' | 'viewer' | 'presentation'
 
@@ -48,9 +51,13 @@ export type V2Access =
 
 type AuthUser = { uid: string; email?: string | null; isAnonymous?: boolean } | null
 
+/** The promise's value if it has already settled, else null (without waiting for it). */
+const settledOrNull = <T>(promise: Promise<T>): Promise<T | null> =>
+  Promise.race([promise, new Promise<null>((resolve) => setTimeout(() => resolve(null), 0))])
+
 const permissionDenied = (error: unknown) => /permission/i.test(String((error as { code?: string })?.code ?? ''))
 
-async function localBoard(boardId: string): Promise<{ document: BoardDocument; project: Project | undefined } | null> {
+async function localBoard(boardId: string): Promise<LocalBoard | null> {
   try {
     await workspaceStore.bootstrap()
     const document = await workspaceApi.loadBoard(boardId)
@@ -72,6 +79,11 @@ export interface V2OpenPrefetch {
   head: PrefetchedHead
   /** The head's scene object, downloading since the head arrived; undefined if it could not be read. */
   object: Promise<InitialCloudHead | undefined> | null
+  /**
+   * A board created on this device (never synced): the first-open call that writes its metadata
+   * and empty head, started together with the access reads. Resolves null when it failed.
+   */
+  created?: Promise<MigrationOutcome | null> | null
 }
 
 /**
@@ -80,31 +92,57 @@ export interface V2OpenPrefetch {
  * started only once the board is known to be a cloud board (guest boards never touch the
  * network, B47/B70), and the rules decide whether they succeed. Nothing is shown from them until
  * access was granted: the editor hands them to the session only for an allowed board.
+ *
+ * Also started then: the live room's first read (room-prefetch.ts) and, for a board created on
+ * this device, the first-open call with its metadata (first-open.ts). The server authorizes that
+ * call itself; it is what `prepareV2Scene` would otherwise run after the metadata sync.
  */
 export async function openV2Board(
   boardId: string,
   authUser: AuthUser,
 ): Promise<{ access: V2Access; prefetch: V2OpenPrefetch }> {
+  openMark('access-start')
   let headRead: Promise<PrefetchedHead> | null = null
   let objectRead: Promise<InitialCloudHead | undefined> | null = null
+  let created: Promise<MigrationOutcome | null> | null = null
   const access = await resolveV2BoardAccess(boardId, authUser, {
-    prefetchHead: () => {
-      // The live room's first read (abandoned-room recovery, B21) is part of the session load.
+    ownerSkipsParent: true,
+    prefetchHead: ({ uid, local }) => {
       preconnectFirebaseRtdb()
-      headRead = readV2Head(boardId).catch(() => undefined)
-      objectRead = headRead.then((head) => (head ? readV2Object(boardId, head) : undefined))
+      prefetchRoomElements(boardId)
+      const create = firstOpenCreate(local, uid, firestoreValue)
+      if (create && local)
+        created = ensureV2Head(boardId, local.document.projectId, { knownMissing: true, create }).catch((error) => {
+          console.warn('[board-core] first-open call failed; using the metadata sync', error)
+          return null
+        })
+      headRead = readV2Head(boardId).then(
+        (head) => (openMark('head'), head),
+        () => undefined,
+      )
+      objectRead = headRead.then((head) =>
+        head ? readV2Object(boardId, head).then((object) => (openMark('object'), object)) : undefined,
+      )
       return headRead
     },
   })
-  return { access, prefetch: { head: headRead ? await headRead : undefined, object: objectRead } }
+  openMark('access-done')
+  return { access, prefetch: { head: headRead ? await headRead : undefined, object: objectRead, created } }
 }
+
+type LocalBoard = { document: BoardDocument; project: Project | undefined }
 
 export async function resolveV2BoardAccess(
   boardId: string,
   authUser: AuthUser,
-  options: { prefetchHead?: () => Promise<PrefetchedHead> } = {},
+  options: {
+    prefetchHead?: (context: { uid: string; local: LocalBoard | null }) => Promise<PrefetchedHead>
+    /** First open only (see below): an owner without a local copy does not wait for the parent policy. */
+    ownerSkipsParent?: boolean
+  } = {},
 ): Promise<V2Access> {
   const local = await localBoard(boardId)
+  openMark('local-workspace')
   const localOwner = local?.project?.ownerId
   // Guest ("continue without signing in") boards never touch the network (B47, B70).
   const guestLocal = !authUser && local && (!localOwner || localOwner === 'local-user')
@@ -131,6 +169,7 @@ export async function resolveV2BoardAccess(
 
   const auth = getFirebaseAuth()
   if (auth && !auth.currentUser) await ensureAuthenticatedUser(auth)
+  openMark('auth')
   const uid = auth?.currentUser?.uid ?? null
   const who: PolicyUser = { uid, email: auth?.currentUser?.emailVerified ? auth.currentUser.email : null }
   const ownsLocal = Boolean(local && uid && localOwner === uid)
@@ -140,7 +179,7 @@ export async function resolveV2BoardAccess(
   // that project's policy. An owner's own board reads the owner-only policy documents together
   // with their views. The decision below is unchanged; an early read that turns out not to be
   // needed is ignored.
-  const headRead = uid ? options.prefetchHead?.() : undefined
+  const headRead = uid ? options.prefetchHead?.({ uid, local }) : undefined
   type ParentPolicy = (ProjectPolicy & { ownerId?: string }) | null
   const projectReads = new Map<string, Promise<ParentPolicy>>()
   const readProject = (projectId: string, expectOwner = false): Promise<ParentPolicy> => {
@@ -164,7 +203,13 @@ export async function resolveV2BoardAccess(
   let policyUnavailable = false
   for (let attempt = 0; ; attempt++) {
     try {
-      const value = await readSharePolicy('board', boardId, { expectOwner: ownsLocal, onView: onBoardView })
+      // Without a local copy, ownership is only known from the share view: the owner-only policy is
+      // read together with it (for anyone else that read is refused and ignored), instead of in a
+      // second round trip after the view arrived.
+      const value = await readSharePolicy('board', boardId, {
+        expectOwner: ownsLocal || (!local && Boolean(uid)),
+        onView: onBoardView,
+      })
       policy = value ? (workspaceValue(value) as BoardShareConfig) : null
       break
     } catch (error) {
@@ -184,8 +229,15 @@ export async function resolveV2BoardAccess(
   }
 
   if (policy) {
-    const parent =
-      policy.projectId && policy.inheritProjectAccess !== false ? await readProject(policy.projectId) : null
+    const parentRead =
+      policy.projectId && policy.inheritProjectAccess !== false ? readProject(policy.projectId) : null
+    // The owner's role never depends on the parent project. Without a local copy its policy is
+    // only known from the share view (a second round trip), so the owner does not wait for it: the
+    // parent shows in the share config with the re-check that follows every open (its listeners'
+    // first snapshots, which always runs and awaits it). Everyone else's role may come from the
+    // parent, so it is awaited.
+    const ownerWithoutLocal = Boolean(options.ownerSkipsParent && !local && uid && policy.ownerId === uid)
+    const parent = parentRead ? await (ownerWithoutLocal ? settledOrNull(parentRead) : parentRead) : null
     const role = ownsLocal ? 'owner' : effectiveShareRole(policy, parent, who)
     if (!role)
       return local?.document.syncStatus === 'sync-blocked' && ownsLocal ? deletedProject(local) : { kind: 'denied' }
@@ -320,6 +372,25 @@ export async function prepareV2Scene(
   prefetch?: V2OpenPrefetch,
 ): Promise<PreparedV2Scene> {
   if (access.mode !== 'cloud' || access.projectDeleted || !navigator.onLine) return { migrated: false, initial: null }
+  const prepared = (outcome: MigrationOutcome): PreparedV2Scene => {
+    openMark('migrated')
+    return {
+      migrated: outcome.status === 'migrated',
+      // The server wrote an empty scene for a board without legacy content: nothing to download.
+      initial:
+        outcome.status === 'skipped'
+          ? null
+          : initialFromMigration(outcome.head, outcome.status === 'migrated' && outcome.empty),
+    }
+  }
+  if (access.role === 'owner' && prefetch?.created) {
+    // A board created on this device: the call started with the access reads wrote its metadata
+    // and empty head (it is awaited before the head read is used: the head that read may have seen
+    // is the one this call wrote). A failure, or a server without `create` support (it answers
+    // "skipped" while the metadata is missing), falls back to the metadata sync and the call below.
+    const outcome = await prefetch.created
+    if (outcome && outcome.status !== 'skipped') return prepared(outcome)
+  }
   const head = prefetch?.head
   const current = head !== undefined ? head : await readV2Head(boardId).catch(() => undefined)
   if (current) {
@@ -332,16 +403,12 @@ export async function prepareV2Scene(
   }
   // `undefined`: the read failed, so the migration call reads the head again first.
   const knownMissing = current === null
-  const prepared = (outcome: Awaited<ReturnType<typeof ensureV2Head>>): PreparedV2Scene => ({
-    migrated: outcome.status === 'migrated',
-    // The server wrote an empty scene for a board without legacy content: nothing to download.
-    initial:
-      outcome.status === 'skipped'
-        ? null
-        : initialFromMigration(outcome.head, outcome.status === 'migrated' && outcome.empty),
-  })
   if (access.role === 'owner' || access.role === 'editor') {
-    if (access.role === 'owner' && !access.isShared) await workspaceApi.ensureBoardInCloud(boardId)
+    if (access.role === 'owner' && !access.isShared) {
+      openMark('metadata-start')
+      await workspaceApi.ensureBoardInCloud(boardId)
+      openMark('metadata-done')
+    }
     // ensureV2Head resolves "skipped" for the legitimate no-head cases (offline, metadata not in the
     // cloud yet, no access). A thrown error is a failed migration: opening the board anyway would
     // show it empty (and "synced") while its content is still only in the legacy store, so retry

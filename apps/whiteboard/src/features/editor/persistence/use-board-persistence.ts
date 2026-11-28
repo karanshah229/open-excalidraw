@@ -58,8 +58,12 @@ import { createV2SceneAdapter, type V2SceneAdapter, type V2SceneDeps } from './v
 import { createV2HistorySource } from './v2/history-source'
 import { editorStatusFromSync, hasUnsavedV2Changes, syncErrorText } from './v2/status-map'
 import { readV1CloudDraft } from './v2/legacy-draft'
+import { openMark } from './v2/open-marks'
+import { prefetchRoomElements, releaseRoomPrefetch } from './v2/room-prefetch'
 
 type AuthUser = ReturnType<typeof useAuth>['user']
+
+openMark('editor-chunk')
 
 export interface BoardPersistenceOptions {
   boardId: string
@@ -194,6 +198,8 @@ const POLICY_RETRY_MS = 15_000
 const SOLO_BEFORE_BANNER_MS = 1000
 /** A head read while opening is handed to the session's first load only while it is this fresh. */
 const INITIAL_HEAD_MAX_AGE_MS = 10_000
+/** The room's own listeners attach while the early room read is still active (room-prefetch.ts). */
+const ROOM_PREFETCH_LINGER_MS = 5_000
 
 /** Tests only (DEV / emulator builds): a lower live editor cap, so the spectator view is reachable. */
 function liveEditorCapOverride(): number | undefined {
@@ -289,9 +295,16 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
           // The first-open migration also creates a new board's share policy (migrateBoardToV2).
           // Pick it up now, so the session starts with the live room instead of being rebuilt when
           // the policy listener fires a moment later (which reloaded the editor right after open).
-          if (migrated && access.kind === 'allowed' && access.mode === 'cloud' && !access.isShared)
-            access = await resolveV2BoardAccess(boardId, authUser)
+          openMark('prepared')
+          if (migrated) {
+            // The call also mirrored the access to the Realtime Database: the room read can start
+            // now (a listener started before the call was denied).
+            prefetchRoomElements(boardId)
+            if (access.kind === 'allowed' && access.mode === 'cloud' && !access.isShared)
+              access = await resolveV2BoardAccess(boardId, authUser)
+          }
         }
+        openMark('opened')
         if (!active) return
         const uid =
           access.kind === 'allowed' && access.mode === 'local-only'
@@ -321,6 +334,9 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
       active = false
     }
   }, [boardId, authUser?.uid, isAuthLoading, accessRevision])
+
+  // The early room read never outlives the board.
+  useEffect(() => () => releaseRoomPrefetch(boardId), [boardId])
 
   const access = opened?.boardId === boardId ? opened.access : null
   const allowed: Allowed | null = access?.kind === 'allowed' ? access : null
@@ -406,6 +422,8 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
       adapter.applyScene(loaded.scene, { clearUndo: false })
       return
     }
+    openMark('session-loaded')
+    releaseRoomPrefetch(boardId, ROOM_PREFETCH_LINGER_MS)
     const scene = loaded.scene
     adapter.reset(scene.elements)
     refs.elementsRef.current = [...scene.elements]

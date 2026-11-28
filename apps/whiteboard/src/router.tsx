@@ -5,7 +5,12 @@ import { WorkspaceHome } from './features/workspace/workspace-home'
 import { SettingsPage } from './features/settings/settings-page'
 import { BoardLoading } from './components/board-loading'
 
-const BoardEditor = lazy(() => import('./routes/board-editor').then((module) => ({ default: module.BoardEditor })))
+const loadBoardEditor = () => import('./routes/board-editor')
+// Opening a board URL: the editor chunk downloads and evaluates while the app restores the signed-in
+// user (the route renders only after that), instead of after it.
+if (typeof window !== 'undefined' && window.location.pathname.startsWith('/boards/'))
+  void loadBoardEditor().catch(() => {})
+const BoardEditor = lazy(() => loadBoardEditor().then((module) => ({ default: module.BoardEditor })))
 const PresentationPage = lazy(() =>
   import('./routes/presentation').then((module) => ({ default: module.PresentationPage })),
 )

@@ -78,6 +78,12 @@ export type MigrationOutcome =
   /** Offline, no metadata yet, or the caller may not read the board. */
   | { status: 'skipped'; reason: string }
 
+/** Metadata of a board created on this device, written by the call when missing (see first-open.ts). */
+export interface MigrationCreate {
+  project: Record<string, unknown>
+  board: Record<string, unknown>
+}
+
 const migrations = new Map<string, Promise<MigrationOutcome>>()
 
 /**
@@ -88,11 +94,14 @@ const migrations = new Map<string, Promise<MigrationOutcome>>()
  *
  * `knownMissing`: the caller has just read the head from the server and found none, so the
  * read is not repeated (the callable is idempotent and answers with the existing head anyway).
+ * `create`: the board was created on this device and its metadata may not be in the cloud yet; the
+ * call writes what is missing first (a server without that support ignores it and answers
+ * "skipped" while the metadata is missing).
  */
 export function ensureV2Head(
   boardId: string,
   projectId?: string | null,
-  options: { knownMissing?: boolean } = {},
+  options: { knownMissing?: boolean; create?: MigrationCreate } = {},
 ): Promise<MigrationOutcome> {
   const active = migrations.get(boardId)
   if (active) return active
@@ -102,7 +111,11 @@ export function ensureV2Head(
     if (!navigator.onLine) return { status: 'skipped', reason: 'offline' }
     let reply: MigrationReply | null
     try {
-      reply = await projectCall<MigrationReply>('migrateBoardToV2', { boardId, ...(projectId ? { projectId } : {}) })
+      reply = await projectCall<MigrationReply>('migrateBoardToV2', {
+        boardId,
+        ...(projectId ? { projectId } : {}),
+        ...(options.create && projectId ? { create: options.create } : {}),
+      })
     } catch (error) {
       const code = String((error as { code?: string })?.code ?? '')
       if (/permission-denied|failed-precondition|not-found|unauthenticated/.test(code))

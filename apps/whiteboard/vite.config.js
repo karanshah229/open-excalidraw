@@ -84,6 +84,43 @@ function mcpServerControlPlugin() {
         },
     };
 }
+/**
+ * Connection hints for the Firebase endpoints every board open uses, so their TLS setup happens
+ * while the bundle loads instead of on the open's critical path: Auth restores the signed-in user
+ * (identitytoolkit, securetoken when the ID token expired), then Firestore and Storage read the
+ * board. Auth, Storage and Firestore's REST calls are CORS requests without credentials
+ * (`crossorigin`); Firestore's WebChannel gets a hint for both connection pools. The Realtime
+ * Database is a WebSocket: only its DNS lookup is hinted. Not added for emulator builds.
+ */
+function firebasePreconnectPlugin() {
+    // The env Vite loaded for the app (its envDir and mode), as import.meta.env sees it.
+    let env = {};
+    return {
+        name: 'firebase-preconnect',
+        configResolved(config) {
+            env = config.env;
+        },
+        transformIndexHtml() {
+            const projectId = env.VITE_FIREBASE_PROJECT_ID?.trim();
+            if (!projectId || env.VITE_USE_FIREBASE_EMULATOR === 'true')
+                return [];
+            const preconnect = (href, crossorigin) => ({
+                tag: 'link',
+                attrs: { rel: 'preconnect', href, ...(crossorigin ? { crossorigin: '' } : {}) },
+                injectTo: 'head-prepend',
+            });
+            const databaseUrl = env.VITE_FIREBASE_DATABASE_URL?.trim() || `https://${projectId}-default-rtdb.firebaseio.com`;
+            return [
+                preconnect('https://identitytoolkit.googleapis.com', true),
+                preconnect('https://securetoken.googleapis.com', true),
+                preconnect('https://firestore.googleapis.com', true),
+                preconnect('https://firestore.googleapis.com', false),
+                preconnect('https://firebasestorage.googleapis.com', true),
+                { tag: 'link', attrs: { rel: 'dns-prefetch', href: new URL(databaseUrl).origin }, injectTo: 'head-prepend' },
+            ];
+        },
+    };
+}
 export default defineConfig(({ mode }) => {
     const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env };
     if (mode === 'production') {
@@ -98,5 +135,5 @@ export default defineConfig(({ mode }) => {
             throw new Error(`Production build is missing Firebase configuration: ${missing.join(', ')}`);
         }
     }
-    return { plugins: [mcpServerControlPlugin()] };
+    return { plugins: [mcpServerControlPlugin(), firebasePreconnectPlugin()] };
 });

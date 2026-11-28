@@ -15,6 +15,8 @@ import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-cor
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
 import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from './fakes'
+import type { BoardDocument, Project } from '@agentic-whiteboard/storage'
+import { firstOpenCreate } from '../../apps/whiteboard/src/features/editor/persistence/v2/first-open'
 
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
 let n = 0
@@ -213,4 +215,59 @@ test('Make a copy commits onto the head the migration just wrote: a CAS update, 
   // Without a known empty object the head is still not re-read, but its object is downloaded.
   assert.deepEqual(initialFromMigration<El>(head, false), { head })
   assert.equal(initialFromMigration<El>(null, true), null)
+})
+
+test('firstOpenCreate: only a never-synced board of the user, in the user\'s own live unshared project', () => {
+  const encode = (value: unknown) => JSON.parse(JSON.stringify(value))
+  const project = { id: 'p1', name: 'General', ownerId: 'user-a', members: [], createdAt: 't', updatedAt: 't' }
+  const document = {
+    id: 'b1',
+    projectId: 'p1',
+    name: 'Fresh',
+    active: true,
+    createdAt: 't',
+    updatedAt: 't',
+    syncStatus: 'local-only',
+    revision: 0,
+    baseRevision: 0,
+    syncAttempts: 2,
+    nextSyncAt: 'later',
+    lastSyncError: 'offline',
+    formatVersion: 1,
+    scene: { elements: [], appState: {} },
+  } as unknown as BoardDocument
+  const local = { document, project: project as unknown as Project }
+  const created = firstOpenCreate(local, 'user-a', encode)
+  // What the workspace sync would write: the metadata as synced, never the scene.
+  assert.deepEqual(created?.project, project)
+  assert.deepEqual(created?.board, {
+    id: 'b1',
+    projectId: 'p1',
+    name: 'Fresh',
+    active: true,
+    createdAt: 't',
+    updatedAt: 't',
+    syncStatus: 'synced',
+    revision: 0,
+    baseRevision: 0,
+    syncAttempts: 0,
+    nextSyncAt: null,
+    lastSyncError: null,
+    formatVersion: 1,
+  })
+  assert.ok(firstOpenCreate({ ...local, document: { ...document, syncStatus: 'sync-failed' } }, 'user-a', encode))
+  // Not this user's, not signed in, already synced, renamed after a sync, inactive, other project states.
+  assert.equal(firstOpenCreate(local, 'user-b', encode), null)
+  assert.equal(firstOpenCreate(local, null, encode), null)
+  assert.equal(firstOpenCreate(null, 'user-a', encode), null)
+  assert.equal(firstOpenCreate({ ...local, document: { ...document, syncStatus: 'synced' } }, 'user-a', encode), null)
+  assert.equal(firstOpenCreate({ ...local, document: { ...document, revision: 3 } }, 'user-a', encode), null)
+  assert.equal(firstOpenCreate({ ...local, document: { ...document, active: false } }, 'user-a', encode), null)
+  assert.equal(firstOpenCreate({ ...local, document: { ...document, syncStatus: 'sync-blocked' } }, 'user-a', encode), null)
+  assert.equal(firstOpenCreate({ document, project: undefined }, 'user-a', encode), null)
+  for (const changed of [{ deletedAt: 'x' }, { isShared: true }, { id: 'p2' }, { ownerId: 'local-user' }])
+    assert.equal(
+      firstOpenCreate({ document, project: { ...project, ...changed } as unknown as Project }, 'user-a', encode),
+      null,
+    )
 })
