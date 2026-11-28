@@ -7,6 +7,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { defineString } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { refreshProjectStorageAccess, refreshStorageAccess } from './v2/storage-access.js';
+import { claimProject } from './v2/project-claims.js';
 const region = defineString('SYNC_ACCESS_FUNCTION_REGION');
 const triggerRegion = defineString('FIRESTORE_FUNCTION_REGION');
 const timestamp = () => new Date().toISOString();
@@ -279,22 +280,25 @@ export const manageProject = onCall({ region }, async (request) => {
         });
         return { ok: true };
     }
-    const currentPolicy = await db.doc(`projectShares/${projectId}`).get();
-    const ownerId = currentPolicy.data()?.ownerId ?? uid;
-    // Project ids are chosen by clients and projectShares is global: refuse to create the policy for
-    // an id another owner's boards already use (claiming it would let the claimant share them).
-    if (!currentPolicy.exists && (await projectIdUsedByOthers(projectId, uid)))
-        fail('This project id is already in use.');
+    // Project ids are chosen by clients and projectShares is global: the claim registry decides who
+    // owns an id (first owner wins, v2/project-claims.ts). Rename, re-share and delete are owner-only;
+    // editors (invited or link) can still add boards through createProjectBoard.
+    const claim = await claimProject(projectId, uid, 'callable');
+    if (claim.ownerId !== uid)
+        fail(claim.ownerId
+            ? 'Only the project owner can manage this project.'
+            : claim.reason === 'no-project'
+                ? 'Project management access required.'
+                : 'This project id is already in use.');
+    const ownerId = uid;
     const email = verifiedEmail(request);
-    // Rename, re-share and delete are owner-only. Editors (invited or link) can still
-    // add boards through createProjectBoard.
-    if (uid !== ownerId)
-        fail('Only the project owner can manage this project.');
     const ref = db.doc(`users/${ownerId}/projects/${projectId}`);
     const snapshot = await ref.get();
     if (!snapshot.exists || snapshot.data()?.ownerId !== ownerId || snapshot.data()?.deletedAt)
         fail('Project management access required.');
     const project = snapshot.data();
+    // A policy for this id published by anyone but the claim owner (before claims existed) is void.
+    const reclaimed = await reclaimForeignPolicy(projectId, ownerId, project, request);
     if (action === 'rename') {
         const name = String(request.data.name ?? '')
             .trim()
@@ -349,7 +353,9 @@ export const manageProject = onCall({ region }, async (request) => {
             generalRole: 'viewer',
             collaborators: {},
             invitedEmails: [],
-        }, { uid, email }, request.data.expectedRevision);
+        }, { uid, email }, 
+        // The client's revision belonged to the void policy that was just replaced.
+        reclaimed ? undefined : request.data.expectedRevision);
         if (action === 'share')
             return { ok: true, policy: policyMetadata(committed) };
         if (action === 'delete')
@@ -359,14 +365,43 @@ export const manageProject = onCall({ region }, async (request) => {
         throw new HttpsError('invalid-argument', 'Unknown project action.');
     return { ok: true };
 });
-async function projectIdUsedByOthers(projectId, uid) {
-    const db = getFirestore();
-    for (const collection of ['boardShares', 'sceneHeads']) {
-        const used = await db.collection(collection).where('projectId', '==', projectId).select('ownerId').limit(50).get();
-        if (used.docs.some((entry) => entry.data().ownerId !== uid))
-            return true;
-    }
-    return false;
+/**
+ * Replaces a `projectShares/{projectId}` document owned by someone other than the claim owner (a
+ * squatter policy published before the claim registry) with a fresh restricted policy owned by
+ * the claim owner. Such a policy never granted or blocked access to the owner's boards (rules and
+ * functions ignore foreign project policies), so nothing of it is kept. The access revision keeps
+ * increasing so the RTDB mirror accepts the new policy. Returns whether a policy was replaced.
+ */
+async function reclaimForeignPolicy(projectId, ownerId, project, request) {
+    const db = getFirestore(), ref = db.doc(`projectShares/${projectId}`);
+    const previousOwner = await db.runTransaction(async (tx) => {
+        const current = await tx.get(ref);
+        if (!current.exists || current.data()?.ownerId === ownerId)
+            return null;
+        tx.set(ref, {
+            projectId,
+            name: project.name,
+            ownerId,
+            ownerName: request.auth?.token.name ?? 'Owner',
+            ownerEmail: request.auth?.token.email ?? '',
+            createdAt: project.createdAt ?? timestamp(),
+            updatedAt: timestamp(),
+            generalAccess: 'restricted',
+            generalRole: 'viewer',
+            collaborators: {},
+            invitedEmails: [],
+            accessRevision: Number(current.data()?.accessRevision ?? 0) + 1,
+            pending: false,
+        });
+        return String(current.data()?.ownerId ?? '');
+    });
+    if (previousOwner === null)
+        return false;
+    console.warn('project-policy-reclaimed', { projectId });
+    await syncPolicyView('project', projectId);
+    await mirrorCurrentPolicy('project', projectId);
+    await refreshProjectStorageAccess(projectId, [ownerId, previousOwner]);
+    return true;
 }
 export const manageBoardAccess = onCall({ region }, async (request) => {
     const uid = identity(request), boardId = id(request.data?.boardId), db = getFirestore();
@@ -424,6 +459,25 @@ export const manageBoardAccess = onCall({ region }, async (request) => {
         await board.ref.update({ active: false, updatedAt: timestamp() });
     return { ok: true, policy: policyMetadata(committed) };
 });
+/**
+ * Workspace discovery for the signed-in caller.
+ *
+ * Request: `{ projectId?, includeOwnedPolicies?, includeDirectBoards? }`.
+ * Response: `{ projects, boards, directBoards?, ownedPolicies? }`
+ * - `projects` / `boards`: projects shared with the caller's verified email (or the one
+ *   `projectId`) and their visible boards.
+ * - `directBoards` (only with `includeDirectBoards: true` and no `projectId`; `[]` without a
+ *   verified email): boards whose own policy invites the caller's verified email, minus boards
+ *   the caller owns and boards already listed in `boards`. Link-only boards the caller merely
+ *   visited are not listed. Skipped: deleted or pending policies, deleted parent projects,
+ *   inactive board metadata, and boards whose owner's own project policy is deleted or pending.
+ *   Each entry: `{ id, projectId, name, active: true, createdAt, updatedAt, revision,
+ *   baseRevision, syncStatus: 'synced', syncAttempts: 0, nextSyncAt: null, lastSyncError: null,
+ *   role: 'editor' | 'viewer' | 'presentation', inheritProjectAccess, ownerId, ownerName,
+ *   project: { id, name: 'Shared boards', ownerId, ownerName, members: [], createdAt, updatedAt,
+ *   isShared: true } }`. The parent project's real name is never disclosed and the invitation
+ *   grants nothing on the project or its other boards.
+ */
 export const listSharedProjects = onCall({ region }, async (request) => {
     const db = getFirestore(), targetId = request.data?.projectId ? id(request.data.projectId) : undefined;
     const uid = request.auth?.uid, email = verifiedEmail(request);
@@ -551,15 +605,37 @@ export const listSharedProjects = onCall({ region }, async (request) => {
             });
         }
     }
+    // Boards the caller was invited to directly (by verified email), not through a shared project.
+    // Contract: the listSharedProjects doc comment.
     const directBoards = [];
-    for (const snapshot of directSnapshots?.docs ?? []) {
+    const invitations = (directSnapshots?.docs ?? []).filter((snapshot) => {
+        const config = snapshot.data();
+        return (policyRole(config, uid, email) && config.ownerId !== uid && !boards.some((board) => board.id === snapshot.id));
+    });
+    // One batched read for every invitation's parent project, board metadata and project policy.
+    const parentDocs = invitations.flatMap((snapshot) => {
+        const { ownerId, projectId } = snapshot.data();
+        return projectId
+            ? [
+                db.doc(`users/${ownerId}/projects/${projectId}`),
+                db.doc(`users/${ownerId}/projects/${projectId}/boards/${snapshot.id}`),
+                db.doc(`projectShares/${projectId}`),
+            ]
+            : [];
+    });
+    const parentSnapshots = parentDocs.length
+        ? await db.getAll(...parentDocs, {
+            fieldMask: ['name', 'deletedAt', 'pending', 'active', 'createdAt', 'updatedAt', 'revision', 'ownerId'],
+        })
+        : [];
+    let cursor = 0;
+    for (const snapshot of invitations) {
         const config = snapshot.data(), role = policyRole(config, uid, email);
-        if (!role || config.ownerId === uid || boards.some((board) => board.id === snapshot.id))
-            continue;
         // A direct board invitation does not grant access to its project or sibling boards.
         let parent, board;
         if (config.projectId) {
-            const [parentSnapshot, boardSnapshot, projectPolicy] = await db.getAll(db.doc(`users/${config.ownerId}/projects/${config.projectId}`), db.doc(`users/${config.ownerId}/projects/${config.projectId}/boards/${snapshot.id}`), db.doc(`projectShares/${config.projectId}`), { fieldMask: ['name', 'deletedAt', 'pending', 'active', 'createdAt', 'revision', 'ownerId'] });
+            const [parentSnapshot, boardSnapshot, projectPolicy] = parentSnapshots.slice(cursor, cursor + 3);
+            cursor += 3;
             // A project policy owned by someone else is not this board's parent.
             const ownPolicy = projectPolicy.data()?.ownerId === config.ownerId ? projectPolicy.data() : undefined;
             if (ownPolicy?.deletedAt || ownPolicy?.pending)
@@ -575,7 +651,7 @@ export const listSharedProjects = onCall({ region }, async (request) => {
             name: config.boardName ?? board?.name ?? 'Untitled board',
             active: true,
             createdAt: board?.createdAt ?? config.createdAt,
-            updatedAt: config.updatedAt,
+            updatedAt: config.updatedAt ?? board?.updatedAt,
             revision: board?.revision ?? 0,
             baseRevision: board?.revision ?? 0,
             syncStatus: 'synced',
@@ -583,11 +659,15 @@ export const listSharedProjects = onCall({ region }, async (request) => {
             nextSyncAt: null,
             lastSyncError: null,
             role,
+            inheritProjectAccess: config.inheritProjectAccess !== false,
+            ownerId: config.ownerId,
+            ownerName: config.ownerName ?? 'Owner',
             project: {
                 id: config.projectId ?? `shared-${config.ownerId}`,
                 // Do not disclose a private parent project's name through a board invitation.
                 name: 'Shared boards',
                 ownerId: config.ownerId,
+                ownerName: config.ownerName ?? 'Owner',
                 members: [],
                 createdAt: config.createdAt,
                 updatedAt: config.updatedAt,
@@ -595,13 +675,22 @@ export const listSharedProjects = onCall({ region }, async (request) => {
             },
         });
     }
-    return { projects, boards, ...(directSnapshots ? { directBoards } : {}), ...(ownedPolicies ? { ownedPolicies } : {}) };
+    return {
+        projects,
+        boards,
+        // Present whenever requested without a projectId; empty for callers without a verified email.
+        ...(request.data?.includeDirectBoards && !targetId ? { directBoards } : {}),
+        ...(ownedPolicies ? { ownedPolicies } : {}),
+    };
 });
 export const createProjectBoard = onCall({ region }, async (request) => {
     const uid = identity(request), projectId = id(request.data.projectId), boardId = id(request.data.boardId);
     const db = getFirestore(), policy = (await db.doc(`projectShares/${projectId}`).get()).data();
     const role = policyRole(policy, uid, verifiedEmail(request));
     if (role !== 'owner' && role !== 'editor')
+        fail('Project editing access required.');
+    // Only the claim owner's policy may add boards to a project id (v2/project-claims.ts).
+    if ((await claimProject(projectId, policy.ownerId, 'callable')).ownerId !== policy.ownerId)
         fail('Project editing access required.');
     const ref = db.doc(`users/${policy.ownerId}/projects/${projectId}/boards/${boardId}`);
     const createdAt = timestamp();
@@ -731,8 +820,10 @@ export async function publishBoardPolicy(ownerId, projectId, boardId) {
             invitedEmails: [],
             inheritProjectAccess: true,
             sceneId: boardId,
-            createdAt: data.createdAt,
-            updatedAt: data.updatedAt,
+            // Metadata written without timestamps (older clients, server-created boards) must not make the
+            // policy create fail: Firestore rejects undefined fields.
+            createdAt: data.createdAt ?? timestamp(),
+            updatedAt: data.updatedAt ?? timestamp(),
             accessRevision: 1,
             pending: false,
         });

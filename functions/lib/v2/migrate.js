@@ -9,12 +9,19 @@
  * current legacy note snapshot is copied into `slideNotes/{id}/notes/*` (flattenLegacyNotes,
  * idempotent, also on later calls) and each migrated version gets a copy of the text of its legacy
  * note snapshot. Any user with read access may migrate. Legacy documents are only read, never changed.
+ *
+ * Speed (a first open waits for this call): the documents a board needs are read in one batch, a
+ * board without legacy content gets its empty head with a plain create, and the board's access
+ * (share policy, storage access) is published while the head is written. A board created on this
+ * device sends its metadata (`create`, see create-board.ts), so the call also replaces the client's
+ * own metadata transactions on the way to the canvas.
  */
 import { randomUUID } from 'node:crypto';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { authorizeScene } from '../scene-access.js';
 import { createSceneObject, encodeSceneObject, FORMAT_VERSION, isBoardId, pickPersistedAppState, SCENE_CONTENT_TYPE, sceneObjectPath, sha256Hex, } from './format.js';
+import { ensureFirstOpenMetadata, parseFirstOpenMetadata } from './create-board.js';
 import { copyLegacyVersionNotes, flattenLegacyNotes } from './legacy-notes.js';
 import { listLegacyVersionCandidates, loadLegacyRevision, readLegacyBoard } from './legacy-reader.js';
 import { migrateSceneFiles } from './migrate-files.js';
@@ -25,6 +32,32 @@ import { createObject, deleteObjectIfExists } from './storage-io.js';
 import { headRef, millis, readHead, versionRef } from './versions.js';
 export const MAX_MIGRATED_VERSIONS = 50;
 const SCENE_FIELDS = new Set(['elements', 'appState', 'files']);
+function documentReader(docs) {
+    const db = getFirestore();
+    const data = async (path) => (docs.has(path) ? docs.get(path) : (await db.doc(path).get()).data());
+    return {
+        data,
+        asTransaction: () => ({
+            get: async (ref) => {
+                const value = await data(ref.path);
+                return { exists: value !== undefined, data: () => value };
+            },
+        }),
+    };
+}
+/**
+ * The documents a first open needs, in one round trip: the head, the legacy head, the share policy
+ * and, for the binding the caller names (its own project), the project and board metadata and the
+ * project policy. Those are exactly what `authorizeScene` reads for an owner's board.
+ */
+async function firstReads(boardId, uid, projectId) {
+    const db = getFirestore();
+    const paths = [headRef(boardId).path, `boardScenes/${boardId}`, `boardShares/${boardId}`];
+    if (projectId)
+        paths.push(`users/${uid}/projects/${projectId}`, `users/${uid}/projects/${projectId}/boards/${boardId}`, `projectShares/${projectId}`);
+    const snapshots = await db.getAll(...paths.map((path) => db.doc(path)));
+    return new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot.data()]));
+}
 export function summarizeHead(head) {
     return {
         ownerId: head.ownerId,
@@ -71,17 +104,47 @@ export async function migrateBoard(boardId, options) {
         throw new HttpsError('invalid-argument', 'Invalid project identifier.');
     const started = Date.now();
     const nowMs = options.nowMs ?? started;
-    const existing = readHead((await headRef(boardId).get()).data());
-    if (existing) {
+    const reader = documentReader(options.prefetched ?? (await firstReads(boardId, options.actor.uid, options.projectId ?? null)));
+    // The access publication (onAuthorized) runs while the head is written; awaited before returning.
+    let publishing = null;
+    const authorized = async (binding) => {
         if (!options.skipAuthorization)
-            await authorizeScene(boardId, { ownerId: existing.ownerId, projectId: existing.projectId ?? null }, options.actor, undefined, false);
-        await flattenNotes(boardId);
-        return { migrated: false, head: summarizeHead(existing) };
+            await authorizeScene(boardId, binding, options.actor, reader.asTransaction(), false);
+        if (options.onAuthorized && !publishing) {
+            publishing = options.onAuthorized(binding);
+            publishing.catch(() => { });
+        }
+    };
+    const finish = async (result) => {
+        await publishing;
+        return result;
+    };
+    const existing = readHead(await reader.data(headRef(boardId).path));
+    if (existing) {
+        await authorized({ ownerId: existing.ownerId, projectId: existing.projectId ?? null });
+        // Notes are flattened from a legacy head only (flattenLegacyNotes finds nothing without one).
+        if (await reader.data(`boardScenes/${boardId}`))
+            await flattenNotes(boardId);
+        return finish({ migrated: false, head: summarizeHead(existing) });
+    }
+    // No legacy content at all (a brand-new board): no legacy head and no embedded scene.
+    const legacyHead = await reader.data(`boardScenes/${boardId}`);
+    const share = await reader.data(`boardShares/${boardId}`);
+    if (!legacyHead && !share?.scene) {
+        // Same binding as readLegacyBoard: share first, then the request.
+        const binding = {
+            ownerId: share?.ownerId ?? options.actor.uid,
+            projectId: share?.projectId ?? options.projectId ?? null,
+        };
+        const privateBoard = binding.projectId
+            ? await reader.data(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`)
+            : undefined;
+        if (binding.projectId && !privateBoard?.scene)
+            return finish(await migrateEmptyBoard(boardId, binding, options, authorized));
     }
     const legacy = await readLegacyBoard(boardId, options.actor.uid, options.projectId);
     // Read access is enough: migration only converts existing content, server-side and idempotently.
-    if (!options.skipAuthorization)
-        await authorizeScene(boardId, legacy.binding, options.actor, undefined, false);
+    await authorized(legacy.binding);
     if (!legacy.binding.projectId && !legacy.head && legacy.source === 'none')
         throw new HttpsError('failed-precondition', 'Board has no metadata to migrate.');
     const files = { copied: [], alreadyPresent: [], missing: [], rejected: [] };
@@ -139,20 +202,7 @@ export async function migrateBoard(boardId, options) {
                 console.warn('v2-migrate-version-failed', boardId, candidate.revisionId, String(error));
             }
         }
-        const head = {
-            formatVersion: FORMAT_VERSION,
-            ownerId: legacy.binding.ownerId,
-            projectId: legacy.binding.projectId,
-            revision: headRevision,
-            objectPath: headObject.path,
-            sha256: headObject.sha256,
-            sizeBytes: headObject.sizeBytes,
-            elementCount: headScene.elements.length,
-            updatedAt: Timestamp.now(),
-            updatedBy: options.actor.uid,
-            reason: 'migrate',
-            label: null,
-        };
+        const head = newHead(legacy.binding, headRevision, headObject, headScene, options.actor.uid);
         const winner = await getFirestore().runTransaction(async (tx) => {
             const current = readHead((await tx.get(headRef(boardId))).data());
             if (current)
@@ -166,11 +216,11 @@ export async function migrateBoard(boardId, options) {
         if (winner) {
             // A concurrent migration won; our objects are unreferenced.
             await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)));
-            return { migrated: false, head: summarizeHead(winner) };
+            return finish({ migrated: false, head: summarizeHead(winner) });
         }
         // Speaker notes of migrated versions (best effort, history previews only).
         await Promise.allSettled(noteLinks.map(([revision, notesRevisionId]) => copyLegacyVersionNotes(boardId, String(revision), notesRevisionId)));
-        return {
+        return finish({
             migrated: true,
             head: summarizeHead(head),
             source: legacy.source,
@@ -179,6 +229,64 @@ export async function migrateBoard(boardId, options) {
             versionsSkippedForTime,
             files,
             droppedFields,
+        });
+    }
+    catch (error) {
+        await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)));
+        throw error;
+    }
+}
+function newHead(binding, revision, object, scene, uid) {
+    return {
+        formatVersion: FORMAT_VERSION,
+        ownerId: binding.ownerId,
+        projectId: binding.projectId,
+        revision,
+        objectPath: object.path,
+        sha256: object.sha256,
+        sizeBytes: object.sizeBytes,
+        elementCount: scene.elements.length,
+        updatedAt: Timestamp.now(),
+        updatedBy: uid,
+        reason: 'migrate',
+        label: null,
+    };
+}
+/** gRPC ALREADY_EXISTS: `create` found the document. */
+const ALREADY_EXISTS = 6;
+/**
+ * A board without legacy content (a brand-new board): an empty head bound to the board's owner and
+ * project (B20), written with a plain create (no versions, no notes to flatten). A concurrent
+ * migration that created the head first wins; this call's object is then removed.
+ */
+async function migrateEmptyBoard(boardId, binding, options, authorized) {
+    await authorized(binding);
+    const scene = legacyToSceneObject({ elements: [], appState: {}, files: {} });
+    const uploaded = [];
+    try {
+        const object = await uploadScene(boardId, 1, scene, uploaded);
+        const head = newHead(binding, 1, object, scene, options.actor.uid);
+        try {
+            await headRef(boardId).create(head);
+        }
+        catch (error) {
+            if (error?.code !== ALREADY_EXISTS)
+                throw error;
+            const winner = readHead((await headRef(boardId).get()).data());
+            if (!winner)
+                throw error;
+            await Promise.allSettled(uploaded.map((path) => deleteObjectIfExists(path)));
+            return { migrated: false, head: summarizeHead(winner) };
+        }
+        return {
+            migrated: true,
+            head: summarizeHead(head),
+            source: 'none',
+            versionsMigrated: 0,
+            versionsFailed: 0,
+            versionsSkippedForTime: 0,
+            files: { copied: [], alreadyPresent: [], missing: [], rejected: [] },
+            droppedFields: [],
         };
     }
     catch (error) {
@@ -198,19 +306,40 @@ function actorOf(request) {
         email: request.auth.token.email_verified === true ? String(request.auth.token.email ?? '').toLowerCase() : undefined,
     };
 }
+/**
+ * Every open of a board without a head lands here. Before answering, the board's share policy must
+ * exist (the editor then starts with the live room instead of restarting its session when the
+ * metadata trigger lands a second later) and Storage must be able to authorize it. Runs once the
+ * caller is authorized, while the head is written.
+ */
+function publishAccess(boardId, binding) {
+    return binding.projectId
+        ? publishBoardPolicy(binding.ownerId, binding.projectId, boardId)
+        : refreshStorageAccess(boardId);
+}
 export const migrateBoardToV2 = onCall({ region: syncAccessFunctionRegion, enforceAppCheck: enforceAppCheck.value(), timeoutSeconds: 300, memory: '1GiB' }, async (request) => {
     const data = (request.data ?? {});
     if (!isBoardId(data.boardId))
         throw new HttpsError('invalid-argument', 'Invalid board identifier.');
+    const boardId = data.boardId;
     const projectId = data.projectId == null ? null : String(data.projectId);
-    const result = await migrateBoard(data.boardId, { actor: actorOf(request), projectId });
-    // Every open of a board without a head lands here. Before answering, make sure the board's share
-    // policy exists (the editor then starts with the live room instead of restarting its session
-    // when the metadata trigger lands a second later) and that Storage can authorize it.
-    const head = (await headRef(data.boardId).get()).data();
-    if (head?.ownerId && head?.projectId)
-        await publishBoardPolicy(String(head.ownerId), String(head.projectId), data.boardId);
-    else
-        await refreshStorageAccess(data.boardId);
-    return result;
+    const actor = actorOf(request);
+    // A board created on this device: its missing project/board metadata first (create-board.ts).
+    let metadata;
+    let prefetched;
+    if (data.create != null) {
+        if (!isBoardId(projectId))
+            throw new HttpsError('invalid-argument', 'Invalid project identifier.');
+        const outcome = await ensureFirstOpenMetadata(boardId, projectId, actor.uid, parseFirstOpenMetadata(data.create, { boardId, projectId }, actor.uid));
+        metadata = outcome.status;
+        // The transaction read the head, legacy head, policies and metadata: no second read.
+        prefetched = outcome.docs;
+    }
+    const result = await migrateBoard(boardId, {
+        actor,
+        projectId,
+        prefetched,
+        onAuthorized: (binding) => publishAccess(boardId, binding),
+    });
+    return metadata ? { ...result, metadata } : result;
 });
