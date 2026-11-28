@@ -1,0 +1,509 @@
+{
+  "kind": "proof-code",
+  "label": "old",
+  "date": "2026-11-28",
+  "source": "git snapshot aa5fa0b",
+  "sha": "aa5fa0b",
+  "dir": "D:\\projects\\Personal_projects\\open-excalidraw\\.system_generated\\measure\\snapshot-aa5fa0b",
+  "method": "TypeScript compiler API (scripts/measure/static/complexity.mjs): cyclomatic complexity = 1 + if, ?:, loops, case, catch, &&, ||, ?? per function, nested functions counted separately. Production .ts/.tsx under the four source roots; tests and .d.ts excluded.",
+  "corePatterns": [
+    "apps/whiteboard/src/routes/board-editor.tsx",
+    "apps/whiteboard/src/features/editor/**",
+    "apps/whiteboard/src/features/board-core/**",
+    "apps/whiteboard/src/features/scene/**",
+    "apps/whiteboard/src/features/scenes/**",
+    "apps/whiteboard/src/features/collaboration/**",
+    "apps/whiteboard/src/features/history/**",
+    "apps/whiteboard/src/features/assets/**",
+    "apps/whiteboard/src/features/sharing/sharing-service.ts",
+    "apps/whiteboard/src/features/sharing/shared-scene-drafts.ts",
+    "apps/whiteboard/src/features/workspace/workspace-api.ts",
+    "apps/whiteboard/src/features/workspace/history-sync.ts",
+    "apps/whiteboard/src/features/workspace/board-loading.ts",
+    "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+    "apps/whiteboard/src/components/use-history-sync-status.ts",
+    "functions/src/board-*.ts",
+    "functions/src/scene-*.ts",
+    "functions/src/v2/**"
+  ],
+  "whole": {
+    "files": 106,
+    "lines": 30621,
+    "codeLines": 28104,
+    "functions": 2413,
+    "cyclomaticTotal": 10151,
+    "cyclomaticMedian": 2,
+    "cyclomaticP95": 15,
+    "cyclomaticMax": 213,
+    "functionsOver10": 190,
+    "functionsOver20": 81,
+    "functionsOver50": 19,
+    "topFunctions": [
+      {
+        "name": "planSceneMaintenance",
+        "file": "functions/src/scene-maintenance-planner.ts",
+        "line": 115,
+        "lines": 337,
+        "complexity": 213
+      },
+      {
+        "name": "collectQuarantinedOrphanChunks",
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "line": 348,
+        "lines": 354,
+        "complexity": 168
+      },
+      {
+        "name": "BoardEditor",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 241,
+        "lines": 3530,
+        "complexity": 126
+      },
+      {
+        "name": "<anonymous>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 2098,
+        "lines": 424,
+        "complexity": 104
+      },
+      {
+        "name": "importBoardVersion (onCall)",
+        "file": "functions/src/board-history.ts",
+        "line": 808,
+        "lines": 366,
+        "complexity": 84
+      },
+      {
+        "name": "<then callback>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 1487,
+        "lines": 255,
+        "complexity": 83
+      },
+      {
+        "name": "run",
+        "file": "apps/whiteboard/src/features/workspace/history-sync.ts",
+        "line": 263,
+        "lines": 166,
+        "complexity": 73
+      },
+      {
+        "name": "boardHistory (onCall)",
+        "file": "functions/src/board-history.ts",
+        "line": 175,
+        "lines": 172,
+        "complexity": 67
+      },
+      {
+        "name": "ShareModal",
+        "file": "apps/whiteboard/src/components/share-modal.tsx",
+        "line": 31,
+        "lines": 778,
+        "complexity": 64
+      },
+      {
+        "name": "boardAsset (onCall)",
+        "file": "functions/src/board-assets.ts",
+        "line": 69,
+        "lines": 131,
+        "complexity": 63
+      },
+      {
+        "name": "publishBoardSceneGenerationReset (onCall)",
+        "file": "functions/src/scene-generation-reset.ts",
+        "line": 214,
+        "lines": 167,
+        "complexity": 60
+      },
+      {
+        "name": "hydrateBoardOnOpenOnce",
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "line": 485,
+        "lines": 109,
+        "complexity": 58
+      },
+      {
+        "name": "sweepBoardHistoryResources",
+        "file": "functions/src/board-history-cleanup.ts",
+        "line": 141,
+        "lines": 239,
+        "complexity": 56
+      },
+      {
+        "name": "activateBoardSceneGenerationReset (onCall)",
+        "file": "functions/src/scene-generation-reset.ts",
+        "line": 383,
+        "lines": 130,
+        "complexity": 55
+      },
+      {
+        "name": "handle",
+        "file": "apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts",
+        "line": 113,
+        "lines": 143,
+        "complexity": 54
+      },
+      {
+        "name": "<anonymous>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 1147,
+        "lines": 145,
+        "complexity": 54
+      },
+      {
+        "name": "listSharedProjects (onCall)",
+        "file": "functions/src/project-access.ts",
+        "line": 423,
+        "lines": 176,
+        "complexity": 53
+      },
+      {
+        "name": "commit",
+        "file": "apps/whiteboard/src/features/scenes/scene-service.ts",
+        "line": 908,
+        "lines": 195,
+        "complexity": 52
+      },
+      {
+        "name": "<runTransaction callback>",
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "line": 603,
+        "lines": 60,
+        "complexity": 51
+      },
+      {
+        "name": "save",
+        "file": "packages/storage/src/board-history.ts",
+        "line": 343,
+        "lines": 101,
+        "complexity": 49
+      }
+    ],
+    "topFiles": [
+      {
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "complexity": 1257
+      },
+      {
+        "file": "functions/src/board-scenes.ts",
+        "complexity": 748
+      },
+      {
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "complexity": 473
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "complexity": 453
+      },
+      {
+        "file": "functions/src/board-history.ts",
+        "complexity": 437
+      },
+      {
+        "file": "packages/storage/src/board-history.ts",
+        "complexity": 427
+      },
+      {
+        "file": "functions/src/scene-generation-reset.ts",
+        "complexity": 327
+      },
+      {
+        "file": "apps/whiteboard/src/features/scenes/scene-service.ts",
+        "complexity": 326
+      },
+      {
+        "file": "functions/src/scene-maintenance-planner.ts",
+        "complexity": 260
+      },
+      {
+        "file": "functions/src/project-access.ts",
+        "complexity": 254
+      },
+      {
+        "file": "apps/whiteboard/src/features/collaboration/collaboration-service.ts",
+        "complexity": 247
+      },
+      {
+        "file": "apps/whiteboard/src/features/collaboration/use-collaboration.ts",
+        "complexity": 245
+      },
+      {
+        "file": "apps/whiteboard/src/features/sharing/sharing-service.ts",
+        "complexity": 245
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/history-sync.ts",
+        "complexity": 206
+      },
+      {
+        "file": "packages/storage/src/index.ts",
+        "complexity": 203
+      }
+    ]
+  },
+  "core": {
+    "files": 44,
+    "lines": 17655,
+    "codeLines": 16101,
+    "functions": 1309,
+    "cyclomaticTotal": 6594,
+    "cyclomaticMedian": 2,
+    "cyclomaticP95": 19,
+    "cyclomaticMax": 213,
+    "functionsOver10": 128,
+    "functionsOver20": 59,
+    "functionsOver50": 16,
+    "topFunctions": [
+      {
+        "name": "planSceneMaintenance",
+        "file": "functions/src/scene-maintenance-planner.ts",
+        "line": 115,
+        "lines": 337,
+        "complexity": 213
+      },
+      {
+        "name": "collectQuarantinedOrphanChunks",
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "line": 348,
+        "lines": 354,
+        "complexity": 168
+      },
+      {
+        "name": "BoardEditor",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 241,
+        "lines": 3530,
+        "complexity": 126
+      },
+      {
+        "name": "<anonymous>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 2098,
+        "lines": 424,
+        "complexity": 104
+      },
+      {
+        "name": "importBoardVersion (onCall)",
+        "file": "functions/src/board-history.ts",
+        "line": 808,
+        "lines": 366,
+        "complexity": 84
+      },
+      {
+        "name": "<then callback>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 1487,
+        "lines": 255,
+        "complexity": 83
+      },
+      {
+        "name": "run",
+        "file": "apps/whiteboard/src/features/workspace/history-sync.ts",
+        "line": 263,
+        "lines": 166,
+        "complexity": 73
+      },
+      {
+        "name": "boardHistory (onCall)",
+        "file": "functions/src/board-history.ts",
+        "line": 175,
+        "lines": 172,
+        "complexity": 67
+      },
+      {
+        "name": "boardAsset (onCall)",
+        "file": "functions/src/board-assets.ts",
+        "line": 69,
+        "lines": 131,
+        "complexity": 63
+      },
+      {
+        "name": "publishBoardSceneGenerationReset (onCall)",
+        "file": "functions/src/scene-generation-reset.ts",
+        "line": 214,
+        "lines": 167,
+        "complexity": 60
+      },
+      {
+        "name": "hydrateBoardOnOpenOnce",
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "line": 485,
+        "lines": 109,
+        "complexity": 58
+      },
+      {
+        "name": "sweepBoardHistoryResources",
+        "file": "functions/src/board-history-cleanup.ts",
+        "line": 141,
+        "lines": 239,
+        "complexity": 56
+      },
+      {
+        "name": "activateBoardSceneGenerationReset (onCall)",
+        "file": "functions/src/scene-generation-reset.ts",
+        "line": 383,
+        "lines": 130,
+        "complexity": 55
+      },
+      {
+        "name": "<anonymous>",
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "line": 1147,
+        "lines": 145,
+        "complexity": 54
+      },
+      {
+        "name": "commit",
+        "file": "apps/whiteboard/src/features/scenes/scene-service.ts",
+        "line": 908,
+        "lines": 195,
+        "complexity": 52
+      },
+      {
+        "name": "<runTransaction callback>",
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "line": 603,
+        "lines": 60,
+        "complexity": 51
+      },
+      {
+        "name": "loadPinnedPageContext",
+        "file": "functions/src/board-scenes.ts",
+        "line": 1744,
+        "lines": 101,
+        "complexity": 47
+      },
+      {
+        "name": "listEligibleVersions",
+        "file": "functions/src/board-history.ts",
+        "line": 78,
+        "lines": 96,
+        "complexity": 46
+      },
+      {
+        "name": "SyncStatusDropdown",
+        "file": "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+        "line": 168,
+        "lines": 294,
+        "complexity": 45
+      },
+      {
+        "name": "importSnapshot",
+        "file": "apps/whiteboard/src/features/workspace/history-sync.ts",
+        "line": 94,
+        "lines": 129,
+        "complexity": 45
+      }
+    ],
+    "topFiles": [
+      {
+        "file": "apps/whiteboard/src/routes/board-editor.tsx",
+        "complexity": 1257
+      },
+      {
+        "file": "functions/src/board-scenes.ts",
+        "complexity": 748
+      },
+      {
+        "file": "functions/src/scene-maintenance-gc.ts",
+        "complexity": 473
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/workspace-api.ts",
+        "complexity": 453
+      },
+      {
+        "file": "functions/src/board-history.ts",
+        "complexity": 437
+      },
+      {
+        "file": "functions/src/scene-generation-reset.ts",
+        "complexity": 327
+      },
+      {
+        "file": "apps/whiteboard/src/features/scenes/scene-service.ts",
+        "complexity": 326
+      },
+      {
+        "file": "functions/src/scene-maintenance-planner.ts",
+        "complexity": 260
+      },
+      {
+        "file": "apps/whiteboard/src/features/collaboration/collaboration-service.ts",
+        "complexity": 247
+      },
+      {
+        "file": "apps/whiteboard/src/features/collaboration/use-collaboration.ts",
+        "complexity": 245
+      },
+      {
+        "file": "apps/whiteboard/src/features/sharing/sharing-service.ts",
+        "complexity": 245
+      },
+      {
+        "file": "apps/whiteboard/src/features/workspace/history-sync.ts",
+        "complexity": 206
+      },
+      {
+        "file": "functions/src/scene-codec.ts",
+        "complexity": 136
+      },
+      {
+        "file": "functions/src/board-history-cleanup.ts",
+        "complexity": 131
+      },
+      {
+        "file": "apps/whiteboard/src/features/history/history-service.ts",
+        "complexity": 125
+      }
+    ]
+  },
+  "coreFileList": [
+    "apps/whiteboard/src/components/sync-status-dropdown.tsx",
+    "apps/whiteboard/src/components/use-history-sync-status.ts",
+    "apps/whiteboard/src/features/assets/scene-assets.ts",
+    "apps/whiteboard/src/features/collaboration/anonymous-user.ts",
+    "apps/whiteboard/src/features/collaboration/collaboration-service.ts",
+    "apps/whiteboard/src/features/collaboration/collaborator-bar.tsx",
+    "apps/whiteboard/src/features/collaboration/connection-epoch-service.ts",
+    "apps/whiteboard/src/features/collaboration/index.ts",
+    "apps/whiteboard/src/features/collaboration/reconcile.ts",
+    "apps/whiteboard/src/features/collaboration/types.ts",
+    "apps/whiteboard/src/features/collaboration/use-collaboration.ts",
+    "apps/whiteboard/src/features/history/history-dialog.tsx",
+    "apps/whiteboard/src/features/history/history-editing-gate.ts",
+    "apps/whiteboard/src/features/history/history-model.ts",
+    "apps/whiteboard/src/features/history/history-service.ts",
+    "apps/whiteboard/src/features/history/restoration-progress.tsx",
+    "apps/whiteboard/src/features/scene/scene-session.ts",
+    "apps/whiteboard/src/features/scenes/import-scene.ts",
+    "apps/whiteboard/src/features/scenes/scene-service.ts",
+    "apps/whiteboard/src/features/scenes/scene-signature.ts",
+    "apps/whiteboard/src/features/sharing/shared-scene-drafts.ts",
+    "apps/whiteboard/src/features/sharing/sharing-service.ts",
+    "apps/whiteboard/src/features/workspace/board-loading.ts",
+    "apps/whiteboard/src/features/workspace/history-sync.ts",
+    "apps/whiteboard/src/features/workspace/workspace-api.ts",
+    "apps/whiteboard/src/routes/board-editor.tsx",
+    "functions/src/board-assets.ts",
+    "functions/src/board-history-assets.ts",
+    "functions/src/board-history-cleanup.ts",
+    "functions/src/board-history-contract.ts",
+    "functions/src/board-history-model.ts",
+    "functions/src/board-history-notes.ts",
+    "functions/src/board-history.ts",
+    "functions/src/board-scenes.ts",
+    "functions/src/scene-access.ts",
+    "functions/src/scene-codec.ts",
+    "functions/src/scene-collaboration-fence.ts",
+    "functions/src/scene-compaction-cleanup.ts",
+    "functions/src/scene-connection-epoch.ts",
+    "functions/src/scene-deletion-ledger.ts",
+    "functions/src/scene-generation-reset.ts",
+    "functions/src/scene-generation-transition.ts",
+    "functions/src/scene-maintenance-gc.ts",
+    "functions/src/scene-maintenance-planner.ts"
+  ]
+}

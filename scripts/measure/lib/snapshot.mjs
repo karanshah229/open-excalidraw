@@ -10,11 +10,11 @@ import { ROOT, WORK_DIR } from './paths.mjs'
 import { run } from './proc.mjs'
 
 const LINK = process.platform === 'win32' ? 'junction' : 'dir'
-const PACKAGES = ['apps/whiteboard', 'functions', 'packages/storage', 'packages/mcp']
+export const PACKAGES = ['apps/whiteboard', 'functions', 'packages/storage', 'packages/mcp']
 const WORKSPACE_LINKS = { '@agentic-whiteboard/storage': 'packages/storage', '@agentic-whiteboard/mcp': 'packages/mcp' }
 
 /** Mirror one node_modules folder as real dirs of junctions, overriding workspace links. */
-async function mirrorNodeModules(from, to, snapshot) {
+export async function mirrorNodeModules(from, to, snapshot) {
   await fs.mkdir(to, { recursive: true })
   for (const entry of readdirSync(from)) {
     if (entry === '.vite' || entry === '.vite-temp' || entry === '.bin') continue
@@ -49,7 +49,8 @@ export async function prepareSnapshot(ref) {
   // Windows: use the system bsdtar; Git's GNU tar would read "D:" as a remote host.
   const tarExe =
     process.platform === 'win32' ? resolve(process.env.SystemRoot || 'C:/Windows', 'System32/tar.exe') : 'tar'
-  await run(tarExe, ['-xf', tar, '-C', dir], { shell: false })
+  // Skip .claude/: it holds git symlinks (agent skills) that bsdtar cannot create on Windows.
+  await run(tarExe, ['-xf', tar, '-C', dir, '--exclude', '.claude'], { shell: false })
   await fs.rm(tar, { force: true })
   await fs.symlink(resolve(ROOT, 'node_modules'), resolve(dir, 'node_modules'), LINK)
   for (const pkg of PACKAGES) {

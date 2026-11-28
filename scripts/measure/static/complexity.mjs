@@ -71,7 +71,17 @@ function complexityOf(fn) {
   return score
 }
 
+/** Every function under the source roots with its cyclomatic complexity (also used by scripts/proof). */
+export function functionComplexities() {
+  return collect().functions
+}
+
 export function measureComplexity() {
+  const { functions, anyCount, anyByArea } = collect()
+  return summarizeComplexity(functions, anyCount, anyByArea)
+}
+
+function collect() {
   const functions = []
   let anyCount = 0
   const anyByArea = {}
@@ -105,6 +115,10 @@ export function measureComplexity() {
     }
     visit(sf)
   }
+  return { functions, anyCount, anyByArea }
+}
+
+function summarizeComplexity(functions, anyCount, anyByArea) {
   const scores = functions.map((f) => f.complexity)
   return {
     complexity: {
