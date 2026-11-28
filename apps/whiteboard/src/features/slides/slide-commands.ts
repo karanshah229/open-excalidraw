@@ -8,6 +8,7 @@ import {
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import { getSlides, orderBetween, slideCustomData, slideMetadata, newSlideData } from './slide-model'
+import { randomNonce } from '../board-core/merge'
 
 export type SlideCommand =
   | { type: 'move'; id: string; offset: -1 | 1 }
@@ -153,7 +154,7 @@ function duplicateIntoScene(
     copy.x += source.width + 60
     copy.index = null
     copy.version = 1
-    copy.versionNonce = Math.floor(Math.random() * 2147483647)
+    copy.versionNonce = randomNonce()
     copy.updated = Date.now()
     copy.groupIds = element.groupIds.map((group) => groups.get(group))
     copy.frameId = element.frameId ? (ids.get(element.frameId) ?? null) : null

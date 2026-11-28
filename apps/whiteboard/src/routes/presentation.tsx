@@ -6,30 +6,30 @@ import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useSpeakerWindow } from '../features/slides/speaker-view'
 import { useParams } from '@tanstack/react-router'
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Maximize,
-  X,
-  Presentation,
-  PanelRightClose,
-  Pause,
-  Play,
-  RotateCcw,
-  AArrowDown,
-  AArrowUp,
-} from 'lucide-react'
+import { ChevronDown, Maximize, Presentation, PanelRightClose } from 'lucide-react'
 import { sharingService, type BoardShareConfig } from '../features/sharing/sharing-service'
 import { useAuth } from '../lib/auth-context'
 import { getSlides } from '../features/slides/slide-model'
 import { renderSlide, slideRenderKey } from '../features/slides/slide-renderer'
 import { callNote } from '../features/slides/notes-store'
-import type { SceneSnapshot } from '../features/scene/scene-session'
+import {
+  formatClock,
+  navigationTarget,
+  presentationRole,
+  presentationScene,
+  presentationTheme,
+  renderOrder,
+} from '../features/slides/presentation-model'
+import {
+  SharedPresenterView,
+  SlideshowControls,
+  SlideStage,
+  type DisplayedPage,
+  type RenderedPage,
+} from '../features/slides/shared-presenter-view'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useTheme } from '../lib/theme-context'
 
-type RenderedPage = { image: string; key: string }
 type PresentationManifest = { title: string; count: number }
 
 export function PresentationPage() {
@@ -48,7 +48,7 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
   const [presenterMode, setPresenterMode] = useState(false)
   const [manifest, setManifest] = useState<PresentationManifest | null>(null)
   const [index, setIndex] = useState(0)
-  const [displayed, setDisplayed] = useState<{ index: number; page: RenderedPage } | null>(null)
+  const [displayed, setDisplayed] = useState<DisplayedPage | null>(null)
   const [pages, setPages] = useState<Record<number, RenderedPage>>({})
   const cache = useRef(new Map<string, Promise<Blob>>())
   const [config, setConfig] = useState<BoardShareConfig | undefined>(providedConfig)
@@ -97,42 +97,15 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
       setError('This presentation is unavailable or access has been removed.')
     })
   }, [boardId, providedConfig, user?.uid])
-  const scene: SceneSnapshot | undefined = config?.scene
-    ? {
-        elements: config.scene.elements as unknown as SceneSnapshot['elements'],
-        files: (config.scene.files ?? {}) as SceneSnapshot['files'],
-        background: String(config.scene.appState.viewBackgroundColor ?? '#ffffff'),
-        theme:
-          config.scene.appState.theme === 'dark'
-            ? 'dark'
-            : config.scene.appState.theme === 'light'
-              ? 'light'
-              : appTheme,
-      }
-    : undefined
-  const background = scene?.background ?? '#ffffff'
-  const hex = background.replace('#', '')
-  const rgb =
-    hex.length === 3
-      ? hex
-          .split('')
-          .map((part) => part + part)
-          .join('')
-      : hex
-  const brightness = /^[\da-f]{6}$/i.test(rgb)
-    ? (parseInt(rgb.slice(0, 2), 16) * 299 +
-        parseInt(rgb.slice(2, 4), 16) * 587 +
-        parseInt(rgb.slice(4, 6), 16) * 114) /
-      1000
-    : 255
-  const resolvedTheme = brightness < 128 ? 'dark' : (scene?.theme ?? appTheme)
+  const scene = presentationScene(config, appTheme)
+  const resolvedTheme = presentationTheme(scene, appTheme)
   usePresentationDataBridge(
     config && scene
       ? {
           boardId,
           projectId: config.projectId ?? '',
           identity: user?.uid ?? 'local-user',
-          role: config.effectiveRole ?? (config.ownerId === user?.uid ? 'owner' : null),
+          role: presentationRole(config, user?.uid),
           local: false,
           scene,
           config,
@@ -167,30 +140,33 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
     if (!scene || !slides.length) return
     let current = true
     const activeIndex = Math.min(index, slides.length - 1)
-    const indices =
-      slides.length <= 10
-        ? [activeIndex, ...slides.map((_, i) => i).filter((i) => i !== activeIndex)]
-        : [activeIndex, activeIndex - 1, activeIndex + 1].filter((i) => i >= 0 && i < slides.length)
+    const indices = renderOrder(activeIndex, slides.length)
     const keep = new Set(indices.map((i) => slideRenderKey(slides[i], scene)))
     for (const key of cache.current.keys()) if (!keep.has(key)) cache.current.delete(key)
+    const cachedRender = (i: number, key: string) => {
+      if (!cache.current.has(key)) cache.current.set(key, renderSlide(slides[i], scene, 1920))
+      return cache.current.get(key)!
+    }
+    const show = (i: number, blob: Blob, key: string) => {
+      const page = { image: URL.createObjectURL(blob), key }
+      urls.current.add(page.image)
+      setPages((previous) => ({
+        ...Object.fromEntries(Object.entries(previous).filter(([n]) => indices.includes(Number(n)))),
+        [i]: page,
+      }))
+      if (i === activeIndex) {
+        setDisplayed({ index: i, page })
+        setError('')
+      }
+    }
     void (async () => {
       for (const i of indices) {
         if (!current) return
         const key = slideRenderKey(slides[i], scene)
         try {
-          if (!cache.current.has(key)) cache.current.set(key, renderSlide(slides[i], scene, 1920))
-          const blob = await cache.current.get(key)!
+          const blob = await cachedRender(i, key)
           if (!current) return
-          const page = { image: URL.createObjectURL(blob), key }
-          urls.current.add(page.image)
-          setPages((previous) => ({
-            ...Object.fromEntries(Object.entries(previous).filter(([n]) => indices.includes(Number(n)))),
-            [i]: page,
-          }))
-          if (i === activeIndex) {
-            setDisplayed({ index: i, page })
-            setError('')
-          }
+          show(i, blob, key)
         } catch {
           cache.current.delete(key)
           if (current && i === activeIndex) setError('This slide could not be rendered.')
@@ -233,16 +209,7 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement).closest('textarea, input, button')) return
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? (manifest?.count ?? 1) - 1
-            : ['ArrowRight', 'PageDown', ' '].includes(event.key)
-              ? index + 1
-              : ['ArrowLeft', 'PageUp'].includes(event.key)
-                ? index - 1
-                : null
+      const next = navigationTarget(event.key, index, manifest?.count ?? 1)
       if (next !== null) {
         event.preventDefault()
         setIndex(Math.max(0, Math.min((manifest?.count ?? 1) - 1, next)))
@@ -309,98 +276,25 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
     if (opened) enterFullscreen()
     else setFullscreenError('Allow popups to open speaker notes, then try again.')
   }
-  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
-    .map((part) => String(part).padStart(2, '0'))
-    .join(':')
+  const count = manifest?.count
   const presenter = (
-    <div
-      className={`excalidraw speaker-view shared-presenter${resolvedTheme === 'dark' ? ' theme--dark' : ''}`}
-      aria-label="Shared presentation"
-    >
-      <section className="speaker-view-layout">
-        <div className="speaker-view-body">
-          <div className="speaker-view-preview">
-            {error ? (
-              <p role="alert">{error}</p>
-            ) : displayed ? (
-              <img src={displayed.page.image} alt={`Slide ${displayed.index + 1}`} />
-            ) : (
-              <p>Loading presentation…</p>
-            )}
-          </div>
-          <div className="speaker-view-controls">
-            <button aria-label="End presentation" onClick={end}>
-              <X size={18} /> End
-            </button>
-            <nav aria-label="Presentation controls">
-              <button aria-label="Previous slide" disabled={!index} onClick={() => go(index - 1)}>
-                <ChevronLeft size={18} />
-              </button>
-              <span>
-                {index + 1} / {manifest?.count ?? '–'}
-              </span>
-              <button
-                aria-label="Next slide"
-                disabled={!manifest || index === manifest.count - 1}
-                onClick={() => go(index + 1)}
-              >
-                <ChevronRight size={18} />
-              </button>
-            </nav>
-            <div className="speaker-view-clock">
-              <output aria-label="Presentation timer">{time}</output>
-              <button aria-label={paused ? 'Resume timer' : 'Pause timer'} onClick={() => setPaused((value) => !value)}>
-                {paused ? <Play size={16} /> : <Pause size={16} />}
-              </button>
-              <button aria-label="Reset timer" onClick={() => setSeconds(0)}>
-                <RotateCcw size={16} />
-              </button>
-            </div>
-          </div>
-          <div className="speaker-filmstrip" aria-label="Slides">
-            {Array.from({ length: manifest?.count ?? 0 }, (_, i) => (
-              <button
-                key={i}
-                aria-label={`Go to slide ${i + 1}`}
-                aria-current={i === index ? 'true' : undefined}
-                onClick={() => go(i)}
-              >
-                <span>{i + 1}</span>
-                {pages[i] && <img src={pages[i].image} alt={`Slide ${i + 1} thumbnail`} />}
-              </button>
-            ))}
-          </div>
-          <aside className="presenter-notes" aria-label="Presenter speaker notes" style={{ fontSize: notesSize }}>
-            <div className="slide-notes">
-              <label htmlFor="shared-presenter-notes">Speaker notes</label>
-              <textarea
-                id="shared-presenter-notes"
-                readOnly
-                value={notes[slideId ?? ''] ?? ''}
-                placeholder="No speaker notes for this slide."
-              />
-            </div>
-            <footer className="speaker-notes-footer">
-              <span>Speaker notes · View only</span>
-              <button
-                aria-label="Decrease notes text size"
-                disabled={notesSize <= 14}
-                onClick={() => setNotesSize((value) => value - 2)}
-              >
-                <AArrowDown size={18} />
-              </button>
-              <button
-                aria-label="Increase notes text size"
-                disabled={notesSize >= 36}
-                onClick={() => setNotesSize((value) => value + 2)}
-              >
-                <AArrowUp size={18} />
-              </button>
-            </footer>
-          </aside>
-        </div>
-      </section>
-    </div>
+    <SharedPresenterView
+      theme={resolvedTheme}
+      error={error}
+      displayed={displayed}
+      pages={pages}
+      navigation={{ index, count, go }}
+      timer={{
+        time: formatClock(seconds),
+        paused,
+        onTogglePause: () => setPaused((value) => !value),
+        onReset: () => setSeconds(0),
+      }}
+      notes={notes[slideId ?? ''] ?? ''}
+      notesSize={notesSize}
+      setNotesSize={setNotesSize}
+      onEnd={end}
+    />
   )
   return (
     <div
@@ -412,34 +306,9 @@ export function PresentationView({ boardId, config: providedConfig }: { boardId:
       {started ? (
         <div className="fullscreen-slides shared-presentation">
           <div className="fullscreen-slide-content">
-            {error ? (
-              <p role="alert">{error}</p>
-            ) : displayed ? (
-              <img src={displayed.page.image} alt={`Slide ${displayed.index + 1}`} />
-            ) : (
-              <p>Loading presentation…</p>
-            )}
+            <SlideStage error={error} displayed={displayed} />
           </div>
-          {!presenterMode && (
-            <nav aria-label="Presentation controls">
-              <button aria-label="Previous slide" disabled={!index} onClick={() => go(index - 1)}>
-                <ChevronLeft size={18} />
-              </button>
-              <span>
-                {index + 1} / {manifest?.count ?? '–'}
-              </span>
-              <button
-                aria-label="Next slide"
-                disabled={!manifest || index >= manifest.count - 1}
-                onClick={() => go(index + 1)}
-              >
-                <ChevronRight size={18} />
-              </button>
-              <button aria-label="End presentation" onClick={end}>
-                <X size={18} />
-              </button>
-            </nav>
-          )}
+          {!presenterMode && <SlideshowControls index={index} count={count} go={go} onEnd={end} />}
           {!fullscreen && (
             <button className="shared-fullscreen-button" aria-label="Fullscreen presentation" onClick={enterFullscreen}>
               <Maximize size={18} /> Fullscreen

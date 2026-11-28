@@ -24,7 +24,7 @@ let auditPhase = null
 const auditStarts = new WeakMap()
 // Every recorded call mutates content or access: callables (all v2 board-core callables write)
 // and v2 scene writes (Storage object/file uploads, sceneHeads transactions).
-const isContentOrAccessMutation = () => true
+const isContentOrAccessMutation = (_call) => true
 owner.on('request', (request) => {
   if (!auditPhase || request.method() !== 'POST') return
   const url = new URL(request.url())

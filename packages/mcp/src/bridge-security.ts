@@ -108,7 +108,7 @@ export function checkBridgeClient(
       return { ok: false, status: 403, reason: `Origin not allowed: ${origin}` }
   }
   if (config.token) {
-    const presented = new URL(request.url ?? '/', 'ws://bridge.invalid').searchParams.get('token')
+    const presented = new URL(request.url ?? '/', 'wss://bridge.invalid').searchParams.get('token')
     if (!tokenMatches(config.token, presented))
       return { ok: false, status: 401, reason: 'Missing or invalid pairing token.' }
   }

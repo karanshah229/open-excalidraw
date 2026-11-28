@@ -4,7 +4,7 @@ import type { Slide } from './slide-model'
 
 /** One crop policy for previews and audience rendering. Image bytes stay local. */
 export async function renderSlide(slide: Slide, scene: SceneSnapshot, size: number) {
-  return exportToBlob({
+  const blob = await exportToBlob({
     elements: scene.elements.filter((element) => !element.isDeleted),
     files: scene.files,
     exportingFrame: slide,
@@ -20,6 +20,7 @@ export async function renderSlide(slide: Slide, scene: SceneSnapshot, size: numb
     },
     mimeType: 'image/png',
   })
+  return blob
 }
 
 export function slideRenderKey(slide: Slide, scene: SceneSnapshot) {

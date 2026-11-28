@@ -450,7 +450,7 @@ try {
   })
 } finally {
   await browser.close()
-  await Promise.all(apps.map(fa.deleteApp))
+  await Promise.all(apps.map((app) => fa.deleteApp(app)))
   await aa.deleteApp(admin)
   if (aa.getApps().some(a => a.name === '[DEFAULT]')) await aa.deleteApp(aa.getApp())
 }

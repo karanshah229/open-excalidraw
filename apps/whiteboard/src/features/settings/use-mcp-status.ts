@@ -42,6 +42,40 @@ async function queryDevicePermission(): Promise<{
   return { state: 'unknown' }
 }
 
+const BLOCKED_MESSAGE = 'Access to apps and services on this device was blocked by your browser.'
+
+function closeQuietly(socket: WebSocket | null) {
+  try {
+    socket?.close()
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Resolves true when the bridge accepts a WebSocket within a second. */
+function probeBridge(bridgeUrl: string) {
+  return new Promise<boolean>((resolve) => {
+    try {
+      const probe = new WebSocket(bridgeUrl)
+      const timeout = setTimeout(() => {
+        probe.close()
+        resolve(false)
+      }, 1000)
+      probe.onopen = () => {
+        clearTimeout(timeout)
+        probe.close()
+        resolve(true)
+      }
+      probe.onerror = () => {
+        clearTimeout(timeout)
+        resolve(false)
+      }
+    } catch {
+      resolve(false)
+    }
+  })
+}
+
 export function useMcpStatus(): McpStatusInfo {
   const [bridgeUrl] = useState(() => resolveMcpBridgeUrl())
   const [status, setStatus] = useState<McpServerStatus>('checking')
@@ -69,6 +103,24 @@ export function useMcpStatus(): McpStatusInfo {
     }
   }, [])
 
+  /**
+   * A probe failed: the bridge is blocked when the browser now denies device access, otherwise
+   * offline (with `offlineError`, when given).
+   */
+  const settleFailure = useCallback(async (offlineError?: string) => {
+    const recheck = await queryDevicePermission()
+    if (recheck.state === 'denied') {
+      setIsPermissionBlocked(true)
+      setPermissionState('denied')
+      setStatus('blocked')
+      setError(BLOCKED_MESSAGE)
+    } else {
+      setStatus('offline')
+      if (offlineError !== undefined) setError(offlineError)
+    }
+    setLastChecked(new Date())
+  }, [])
+
   const checkStatus = useCallback(async () => {
     setStatus('checking')
     setError(undefined)
@@ -81,123 +133,62 @@ export function useMcpStatus(): McpStatusInfo {
     if (perm.state === 'denied') {
       setIsPermissionBlocked(true)
       setStatus('blocked')
-      setError('Access to apps and services on this device was blocked by your browser.')
+      setError(BLOCKED_MESSAGE)
       setLastChecked(new Date())
       return
     }
 
     setIsPermissionBlocked(false)
-
-    if (socketRef.current) {
-      try {
-        socketRef.current.close()
-      } catch {
-        /* ignore */
-      }
-      socketRef.current = null
+    closeQuietly(socketRef.current)
+    socketRef.current = null
+    const stopTimer = () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current)
     }
+    stopTimer()
 
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current)
-    }
-
+    // 2. Probe the bridge; only the first outcome (open, error, close or timeout) counts.
     let resolved = false
+    const first = () => {
+      if (resolved) return false
+      resolved = true
+      return true
+    }
 
     try {
       const ws = new WebSocket(bridgeUrl)
       socketRef.current = ws
 
       timerRef.current = window.setTimeout(async () => {
-        if (!resolved) {
-          resolved = true
-          const recheck = await queryDevicePermission()
-          if (recheck.state === 'denied') {
-            setIsPermissionBlocked(true)
-            setPermissionState('denied')
-            setStatus('blocked')
-            setError('Access to apps and services on this device was blocked by your browser.')
-          } else {
-            setStatus('offline')
-            setError('Connection timed out. Ensure the MCP server is running.')
-          }
-          setLastChecked(new Date())
-          try {
-            ws.close()
-          } catch {
-            /* ignore */
-          }
-        }
+        if (!first()) return
+        await settleFailure('Connection timed out. Ensure the MCP server is running.')
+        closeQuietly(ws)
       }, 2500)
 
       ws.onopen = () => {
-        if (!resolved) {
-          resolved = true
-          if (timerRef.current) window.clearTimeout(timerRef.current)
-          setIsPermissionBlocked(false)
-          setStatus('running')
-          setError(undefined)
-          setLastChecked(new Date())
-          setTimeout(() => {
-            try {
-              ws.close()
-            } catch {
-              /* ignore */
-            }
-          }, 500)
-        }
+        if (!first()) return
+        stopTimer()
+        setIsPermissionBlocked(false)
+        setStatus('running')
+        setError(undefined)
+        setLastChecked(new Date())
+        setTimeout(() => closeQuietly(ws), 500)
       }
 
       ws.onerror = async () => {
-        if (!resolved) {
-          resolved = true
-          if (timerRef.current) window.clearTimeout(timerRef.current)
-          const recheck = await queryDevicePermission()
-          if (recheck.state === 'denied') {
-            setIsPermissionBlocked(true)
-            setPermissionState('denied')
-            setStatus('blocked')
-            setError('Access to apps and services on this device was blocked by your browser.')
-          } else {
-            setStatus('offline')
-            setError('Failed to connect to MCP server bridge.')
-          }
-          setLastChecked(new Date())
-        }
+        if (!first()) return
+        stopTimer()
+        await settleFailure('Failed to connect to MCP server bridge.')
       }
 
       ws.onclose = async () => {
-        if (!resolved) {
-          resolved = true
-          if (timerRef.current) window.clearTimeout(timerRef.current)
-          const recheck = await queryDevicePermission()
-          if (recheck.state === 'denied') {
-            setIsPermissionBlocked(true)
-            setPermissionState('denied')
-            setStatus('blocked')
-            setError('Access to apps and services on this device was blocked by your browser.')
-          } else {
-            setStatus('offline')
-          }
-          setLastChecked(new Date())
-        }
+        if (!first()) return
+        stopTimer()
+        await settleFailure()
       }
     } catch (err) {
-      if (!resolved) {
-        resolved = true
-        const recheck = await queryDevicePermission()
-        if (recheck.state === 'denied') {
-          setIsPermissionBlocked(true)
-          setPermissionState('denied')
-          setStatus('blocked')
-          setError('Access to apps and services on this device was blocked by your browser.')
-        } else {
-          setStatus('offline')
-          setError(err instanceof Error ? err.message : 'Failed to connect')
-        }
-        setLastChecked(new Date())
-      }
+      if (first()) await settleFailure(err instanceof Error ? err.message : 'Failed to connect')
     }
-  }, [bridgeUrl, checkViteProcess])
+  }, [bridgeUrl, checkViteProcess, settleFailure])
 
   const retriggerPermission = useCallback(async () => {
     setIsRetriggering(true)
@@ -249,28 +240,7 @@ export function useMcpStatus(): McpStatusInfo {
       // Poll until connected
       for (let i = 0; i < 10; i++) {
         await new Promise((r) => setTimeout(r, 600))
-        const isOnline = await new Promise<boolean>((resolve) => {
-          try {
-            const probe = new WebSocket(bridgeUrl)
-            const timeout = setTimeout(() => {
-              probe.close()
-              resolve(false)
-            }, 1000)
-            probe.onopen = () => {
-              clearTimeout(timeout)
-              probe.close()
-              resolve(true)
-            }
-            probe.onerror = () => {
-              clearTimeout(timeout)
-              resolve(false)
-            }
-          } catch {
-            resolve(false)
-          }
-        })
-
-        if (isOnline) {
+        if (await probeBridge(bridgeUrl)) {
           setStatus('running')
           setLastChecked(new Date())
           setIsStarting(false)
@@ -360,13 +330,7 @@ export function useMcpStatus(): McpStatusInfo {
   useEffect(() => {
     void checkStatus()
     return () => {
-      if (socketRef.current) {
-        try {
-          socketRef.current.close()
-        } catch {
-          /* ignore */
-        }
-      }
+      closeQuietly(socketRef.current)
       if (timerRef.current) {
         window.clearTimeout(timerRef.current)
       }

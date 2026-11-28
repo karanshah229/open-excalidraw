@@ -201,7 +201,7 @@ async function run() {
   console.log('FIXED: a reader-minted download token URL stops working once access is revoked (tokens stripped)')
 }
 try { await run() } finally {
-  await Promise.all(apps.map(deleteApp))
+  await Promise.all(apps.map((app) => deleteApp(app)))
   await deleteAdmin(admin)
   await deleteAdmin(adminRequire('firebase-admin/app').getApp())
 }

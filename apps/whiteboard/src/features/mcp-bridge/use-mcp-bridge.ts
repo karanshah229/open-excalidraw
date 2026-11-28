@@ -34,7 +34,10 @@ export interface McpBridgeSender {
   sendOperationResult(operationId: string, ok: boolean, data?: unknown, error?: string): void
 }
 
-export function useMcpBridgeSender(boardId: string, refs: Pick<EditorRefs, 'elementsRef' | 'appStateRef'>): McpBridgeSender {
+export function useMcpBridgeSender(
+  boardId: string,
+  refs: Pick<EditorRefs, 'elementsRef' | 'appStateRef'>,
+): McpBridgeSender {
   const { elementsRef, appStateRef } = refs
   const socketRef = useRef<WebSocket | null>(null)
 

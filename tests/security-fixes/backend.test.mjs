@@ -151,8 +151,8 @@ after(async () => {
   await aa.deleteApp(admin)
 })
 
-describe('C2: share documents no longer leak emails', () => {
-  test('authoritative policies are owner-only; views carry no emails', async () => {
+void describe('C2: share documents no longer leak emails', () => {
+  void test('authoritative policies are owner-only; views carry no emails', async () => {
     const { owner, editor, anonymous } = users
     const full = (await fs.getDoc(fs.doc(owner.db, 'projectShares', P))).data()
     assert.equal(full.ownerEmail, owner.email)
@@ -170,7 +170,7 @@ describe('C2: share documents no longer leak emails', () => {
     noEmails((await fs.getDoc(fs.doc(users.boardViewer.db, 'boardShareViews', B))).data())
   })
 
-  test('invitees read only their own member record', async () => {
+  void test('invitees read only their own member record', async () => {
     const { editor, viewer, anonymous, boardViewer } = users
     const own = await fs.getDoc(fs.doc(editor.db, 'projectShareViews', P, 'members', editor.email))
     assert.deepEqual({ email: own.data().email, role: own.data().role }, { email: editor.email, role: 'editor' })
@@ -182,13 +182,13 @@ describe('C2: share documents no longer leak emails', () => {
     assert.equal((await fs.getDoc(fs.doc(boardViewer.db, 'boardShareViews', B, 'members', key))).data().role, 'viewer')
   })
 
-  test('view reads follow the policy: restricted boards stay closed to outsiders', async () => {
+  void test('view reads follow the policy: restricted boards stay closed to outsiders', async () => {
     await denied(fs.getDoc(fs.doc(users.outsider.db, 'boardShareViews', R)))
     await denied(fs.getDoc(fs.doc(users.anonymous.db, 'boardShareViews', R)))
     assert.equal((await fs.getDoc(fs.doc(users.owner.db, 'boardShareViews', R))).exists(), true)
   })
 
-  test('share policies are written by functions only, even by editors', async () => {
+  void test('share policies are written by functions only, even by editors', async () => {
     // Editors rename through the renameBoardV2 callable; clients never write boardShares.
     for (const who of [users.owner, users.editor, users.viewer])
       await denied(
@@ -196,7 +196,7 @@ describe('C2: share documents no longer leak emails', () => {
       )
   })
 
-  test('RTDB access mirror (readerEmails/editorEmails) is unreadable by clients', async () => {
+  void test('RTDB access mirror (readerEmails/editorEmails) is unreadable by clients', async () => {
     assert.match(String((await rtdb.ref(`projectAccess/${P}/readerEmails`).get()).val()), /@/)
     for (const who of [users.owner, users.editor, users.anonymous]) {
       assert.equal(await rest(`boardAccess/${B}`, who), 401)
@@ -204,7 +204,7 @@ describe('C2: share documents no longer leak emails', () => {
     }
   })
 
-  test('removing an invitee deletes their member record', async () => {
+  void test('removing an invitee deletes their member record', async () => {
     const { owner, viewer, editor } = users
     const current = (await db.doc(`projectShares/${P}`).get()).data()
     await access.manageProject.run(
@@ -226,7 +226,7 @@ describe('C2: share documents no longer leak emails', () => {
     )
   })
 
-  test('listSharedProjects returns invitee emails to the owner only', async () => {
+  void test('listSharedProjects returns invitee emails to the owner only', async () => {
     const listed = await access.listSharedProjects.run(users.editor.request({}))
     const project = listed.projects.find((entry) => entry.id === P)
     assert.equal(project.role, 'editor')
@@ -234,7 +234,7 @@ describe('C2: share documents no longer leak emails', () => {
     noEmails(listed)
   })
 
-  test('backfill creates views for legacy policies and is idempotent', async () => {
+  void test('backfill creates views for legacy policies and is idempotent', async () => {
     const { owner, anonymous } = users
     await db.doc(`boardShares/${L}`).set({
       boardId: L,
@@ -268,10 +268,10 @@ describe('C2: share documents no longer leak emails', () => {
   })
 })
 
-describe('C3: only the owner manages a project', () => {
+void describe('C3: only the owner manages a project', () => {
   const expectDenied = (promise) => assert.rejects(promise, (error) => error.code === 'permission-denied')
 
-  test('invited editors cannot rename, re-share or delete', async () => {
+  void test('invited editors cannot rename, re-share or delete', async () => {
     const { editor } = users
     await expectDenied(access.manageProject.run(editor.request({ projectId: P, action: 'rename', name: 'Hijacked' })))
     await expectDenied(
@@ -289,7 +289,7 @@ describe('C3: only the owner manages a project', () => {
     assert.equal(project.deletedAt, undefined)
   })
 
-  test('link editors cannot manage the project either', async () => {
+  void test('link editors cannot manage the project either', async () => {
     const { owner, linkEditor } = users
     const current = (await db.doc(`projectShares/${P}`).get()).data()
     await access.manageProject.run(
@@ -306,7 +306,7 @@ describe('C3: only the owner manages a project', () => {
     await expectDenied(access.manageProject.run(linkEditor.request({ projectId: P, action: 'delete' })))
   })
 
-  test('editors can still create boards; the owner can still rename', async () => {
+  void test('editors can still create boards; the owner can still rename', async () => {
     const boardId = `${run}-editor-board`
     const created = await access.createProjectBoard.run(
       users.editor.request({ projectId: P, boardId, name: 'Editor board' }),
@@ -318,8 +318,8 @@ describe('C3: only the owner manages a project', () => {
   })
 })
 
-describe('v1 RTDB paths (C4 epoch records, C5 lobby) stay closed', () => {
-  test('clients can neither read nor write them', async () => {
+void describe('v1 RTDB paths (C4 epoch records, C5 lobby) stay closed', () => {
+  void test('clients can neither read nor write them', async () => {
     const boardId = `${run}-v1-rtdb`
     await rtdb.ref(`boardAccess/${boardId}`).set({
       version: 1,

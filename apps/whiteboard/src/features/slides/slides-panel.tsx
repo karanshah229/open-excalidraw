@@ -8,19 +8,7 @@ import {
   type MutableRefObject,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import {
-  Share2,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  Copy,
-  PanelRightClose,
-  Presentation,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-} from 'lucide-react'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { createSceneSession } from '../scene/scene-session'
 import { activeSlideAfterChange, getSlides } from './slide-model'
@@ -31,6 +19,7 @@ import { SlideNotes } from './slide-notes'
 import { copySlideNotes } from './notes-store'
 import { SpeakerView, useSpeakerWindow } from './speaker-view'
 import { BoardSidebar } from '../sidebar/board-sidebar'
+import { PresentControls, SlideActions, SlideshowStage } from './slides-panel-parts'
 import type { ReactNode } from 'react'
 
 export function SlidesPanel({
@@ -191,18 +180,22 @@ export function SlidesPanel({
         apiRef.current?.getAppState().activeTool.type === 'frame' && target.closest('.excalidraw__canvas')
       const pickingSlideTool = target.closest('.App-toolbar__extra-tools-trigger, [data-testid="toolbar-slide"]')
       if (!drawingFrame && !pickingSlideTool) return
-      container.setAttribute('data-prevent-outside-click', '')
-      window.setTimeout(() => container.removeAttribute('data-prevent-outside-click'))
+      container.dataset.preventOutsideClick = ''
+      window.setTimeout(() => delete container.dataset.preventOutsideClick)
     }
     window.addEventListener('pointerdown', keepOpen, true)
     window.addEventListener('touchstart', keepOpen, true)
     return () => {
       window.removeEventListener('pointerdown', keepOpen, true)
       window.removeEventListener('touchstart', keepOpen, true)
-      container.removeAttribute('data-prevent-outside-click')
+      delete container.dataset.preventOutsideClick
     }
   }, [open, container, apiRef])
   if (!container) return null
+  const command = (change: { type: 'move'; offset: -1 | 1 } | { type: 'remove' }) => {
+    onInteraction()
+    if (api && active) commitSlideCommand(api, { ...change, id: active.id })
+  }
 
   return (
     <SlidePreviewCacheContext.Provider value={previewCache}>
@@ -215,55 +208,15 @@ export function SlidesPanel({
         onSlidesVisibilityChange={setOpen}
         slidesHeader={
           slides.length ? (
-            <>
-              <div className="slides-present-split">
-                <button
-                  className="slides-present sidebar-trigger"
-                  aria-label="Present slides"
-                  title="Start fullscreen slideshow"
-                  onClick={() => openStage()}
-                >
-                  Slideshow
-                </button>
-                <DropdownMenu.Root open={presentationMenu} onOpenChange={setPresentationMenu}>
-                  <DropdownMenu.Trigger asChild>
-                    <button className="slides-present-options sidebar-trigger" aria-label="Presentation options">
-                      <ChevronDown size={14} />
-                    </button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal container={container}>
-                    <DropdownMenu.Content
-                      className="slides-presentation-menu"
-                      data-prevent-outside-click
-                      align="end"
-                      sideOffset={6}
-                      onCloseAutoFocus={(event) => {
-                        if (stageRef.current) event.preventDefault()
-                      }}
-                    >
-                      <DropdownMenu.Item onSelect={() => openStage()}>
-                        <Presentation size={17} /> Slideshow
-                      </DropdownMenu.Item>
-                      {canEdit && (
-                        <DropdownMenu.Item onSelect={() => openStage(true)}>
-                          <PanelRightClose size={17} /> Presenter view
-                        </DropdownMenu.Item>
-                      )}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              </div>
-              {canEdit && (
-                <button
-                  className="sidebar-trigger slides-share-presentation"
-                  aria-label="Share board"
-                  title="Share board"
-                  onClick={onSharePresentation}
-                >
-                  <Share2 size={18} />
-                </button>
-              )}
-            </>
+            <PresentControls
+              container={container}
+              canEdit={canEdit}
+              menuOpen={presentationMenu}
+              onMenuOpenChange={setPresentationMenu}
+              onPresent={openStage}
+              stageRef={stageRef}
+              onShare={onSharePresentation}
+            />
           ) : null
         }
       >
@@ -289,6 +242,8 @@ export function SlidesPanel({
             <>
               <div
                 className="slide-navigation"
+                role="toolbar"
+                aria-label="Slide navigation"
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                     event.preventDefault()
@@ -327,43 +282,15 @@ export function SlidesPanel({
               </div>
               {active && canEdit && (
                 <div className="slide-properties">
-                  <div className="slide-actions">
-                    <button
-                      aria-label="Move slide earlier"
-                      disabled={position === 0}
-                      onClick={() => {
-                        onInteraction()
-                        if (api) commitSlideCommand(api, { type: 'move', id: active.id, offset: -1 })
-                      }}
-                    >
-                      <ArrowUp size={16} />
-                    </button>
-                    <button
-                      aria-label="Move slide later"
-                      disabled={position === slides.length - 1}
-                      onClick={() => {
-                        onInteraction()
-                        if (api) commitSlideCommand(api, { type: 'move', id: active.id, offset: 1 })
-                      }}
-                    >
-                      <ArrowDown size={16} />
-                    </button>
-                    <button aria-label="Duplicate slide" onClick={() => void duplicate()}>
-                      <Copy size={16} />
-                    </button>
-                    <button
-                      aria-label="Remove slide boundary, keep drawings"
-                      onClick={() => {
-                        onInteraction()
-                        if (api) commitSlideCommand(api, { type: 'remove', id: active.id })
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                    <button onClick={() => setNotes(!notes)} aria-expanded={notes}>
-                      Notes
-                    </button>
-                  </div>
+                  <SlideActions
+                    position={position}
+                    count={slides.length}
+                    notes={notes}
+                    onMove={(offset) => command({ type: 'move', offset })}
+                    onDuplicate={() => void duplicate()}
+                    onRemove={() => command({ type: 'remove' })}
+                    onToggleNotes={() => setNotes(!notes)}
+                  />
                   {notes && !stage && (
                     <SlideNotes
                       key={`${identity}:${active.id}`}
@@ -402,52 +329,16 @@ export function SlidesPanel({
             />
           )}
           {stage && active && (
-            <div
-              ref={stageRef}
-              className="fullscreen-slides"
-              tabIndex={-1}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Slideshow"
-              data-slide-number={position + 1}
-              onKeyDown={(event) => {
-                event.stopPropagation()
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  closeStage()
-                }
-                if (['ArrowRight', 'PageDown', ' '].includes(event.key)) {
-                  event.preventDefault()
-                  go(position + 1, false)
-                }
-                if (['ArrowLeft', 'PageUp'].includes(event.key)) {
-                  event.preventDefault()
-                  go(position - 1, false)
-                }
-                if (event.key === 'Home') {
-                  event.preventDefault()
-                  go(0, false)
-                }
-                if (event.key === 'End') {
-                  event.preventDefault()
-                  go(slides.length - 1, false)
-                }
-                if (event.key === 'Tab') {
-                  event.preventDefault()
-                }
-              }}
-            >
-              <div className="presentation-body">
-                <div className="fullscreen-slide-content">
-                  <SlidePreview key={active.id} slide={active} scene={scene} large />
-                </div>
-              </div>
-              {message && (
-                <p role="status" className="presentation-message">
-                  {message}
-                </p>
-              )}
-            </div>
+            <SlideshowStage
+              stageRef={stageRef}
+              active={active}
+              position={position}
+              count={slides.length}
+              scene={scene}
+              message={message}
+              onGo={(index) => go(index, false)}
+              onClose={closeStage}
+            />
           )}
         </>,
         container,

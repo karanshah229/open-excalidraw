@@ -2,6 +2,22 @@ import { useEffect, useMemo, useRef } from 'react'
 import { createSlideDataHandler, slideDataOperations, type SlideDataContext } from './slide-data-operations'
 import { parseBridgeMessage, resolveMcpBridgeUrl } from './bridge-protocol'
 
+const sceneMessage = (context: SlideDataContext) =>
+  JSON.stringify({
+    type: 'scene',
+    boardId: context.boardId,
+    scene: {
+      elements: context.scene.elements,
+      appState: { viewBackgroundColor: context.scene.background, theme: context.scene.theme },
+    },
+    selectionIds: [],
+  })
+
+const rejection = (error: string) =>
+  error.startsWith('Unsupported operation')
+    ? 'Presentation access permits data operations only; drawing mutations require an editor.'
+    : error
+
 /** Presentation recipients have a data adapter, never an editor mutation adapter. */
 export function usePresentationDataBridge(context: SlideDataContext | null) {
   const latest = useRef(context)
@@ -18,38 +34,22 @@ export function usePresentationDataBridge(context: SlideDataContext | null) {
       const current = latest.current,
         socket = socketRef.current
       if (!current?.role || socket?.readyState !== WebSocket.OPEN) return
-      socket.send(
-        JSON.stringify({
-          type: 'scene',
-          boardId: current.boardId,
-          scene: {
-            elements: current.scene.elements,
-            appState: { viewBackgroundColor: current.scene.background, theme: current.scene.theme },
-          },
-          selectionIds: [],
-        }),
-      )
+      socket.send(sceneMessage(current))
     }
     const connect = () => {
       if (disposed) return
       const socket = new WebSocket(resolveMcpBridgeUrl())
       socketRef.current = socket
+      const reply = (payload: Record<string, unknown>) => {
+        if (!disposed && socket.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify({ type: 'operation_result', ...payload }))
+      }
       socket.onopen = publish
       socket.onmessage = async ({ data }) => {
         const parsed = parseBridgeMessage(data, slideDataOperations)
         if (parsed.kind === 'ignore') return
         if (parsed.kind === 'reject') {
-          if (parsed.operationId && !disposed && socket.readyState === WebSocket.OPEN)
-            socket.send(
-              JSON.stringify({
-                type: 'operation_result',
-                operationId: parsed.operationId,
-                ok: false,
-                error: parsed.error.startsWith('Unsupported operation')
-                  ? 'Presentation access permits data operations only; drawing mutations require an editor.'
-                  : parsed.error,
-              }),
-            )
+          if (parsed.operationId) reply({ operationId: parsed.operationId, ok: false, error: rejection(parsed.error) })
           return
         }
         const operation = parsed.operation,
@@ -57,18 +57,9 @@ export function usePresentationDataBridge(context: SlideDataContext | null) {
         try {
           if (!current?.role) throw new Error('Presentation access permits data operations only.')
           const result = await handler.handle(operation, current)
-          if (!disposed && socket.readyState === WebSocket.OPEN)
-            socket.send(JSON.stringify({ type: 'operation_result', operationId: operation.id, ok: true, data: result }))
+          reply({ operationId: operation.id, ok: true, data: result })
         } catch (error) {
-          if (!disposed && socket.readyState === WebSocket.OPEN)
-            socket.send(
-              JSON.stringify({
-                type: 'operation_result',
-                operationId: operation.id,
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-              }),
-            )
+          reply({ operationId: operation.id, ok: false, error: error instanceof Error ? error.message : String(error) })
         }
       }
       socket.onclose = () => {
@@ -86,17 +77,6 @@ export function usePresentationDataBridge(context: SlideDataContext | null) {
   }, [enabled, context?.boardId, context?.identity, context?.role, handler])
   useEffect(() => {
     const socket = socketRef.current
-    if (context?.role && socket?.readyState === WebSocket.OPEN)
-      socket.send(
-        JSON.stringify({
-          type: 'scene',
-          boardId: context.boardId,
-          scene: {
-            elements: context.scene.elements,
-            appState: { viewBackgroundColor: context.scene.background, theme: context.scene.theme },
-          },
-          selectionIds: [],
-        }),
-      )
+    if (context?.role && socket?.readyState === WebSocket.OPEN) socket.send(sceneMessage(context))
   }, [context?.scene.elements, context?.scene.background, context?.scene.theme])
 }

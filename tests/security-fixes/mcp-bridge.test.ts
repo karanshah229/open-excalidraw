@@ -85,8 +85,8 @@ function connect(url: string, headers: Record<string, string> = {}): Promise<str
   })
 }
 
-describe('bridge security policy (unit)', () => {
-  test('defaults: loopback host, hosted origins, no missing-Origin, no token', () => {
+void describe('bridge security policy (unit)', () => {
+  void test('defaults: loopback host, hosted origins, no missing-Origin, no token', () => {
     const config = resolveBridgeSecurityConfig({})
     assert.equal(config.host, '127.0.0.1')
     assert.equal(config.port, 8787)
@@ -95,7 +95,7 @@ describe('bridge security policy (unit)', () => {
     assert.equal(config.token, undefined)
   })
 
-  test('loopback dev origins on any port are allowed; look-alikes are not', () => {
+  void test('loopback dev origins on any port are allowed; look-alikes are not', () => {
     for (const origin of [
       'http://localhost:5173',
       'http://127.0.0.1:4173',
@@ -113,7 +113,7 @@ describe('bridge security policy (unit)', () => {
       assert.equal(isLoopbackOrigin(origin), false, origin)
   })
 
-  test('origin and token decisions', () => {
+  void test('origin and token decisions', () => {
     const config = resolveBridgeSecurityConfig({
       AGENTIC_WHITEBOARD_BRIDGE_ALLOWED_ORIGINS: 'https://custom.example.test/',
     })
@@ -136,7 +136,7 @@ describe('bridge security policy (unit)', () => {
   })
 })
 
-describe('bridge server (real MCP process)', () => {
+void describe('bridge server (real MCP process)', () => {
   let bridge: Awaited<ReturnType<typeof startBridge>>
   const port = BASE_PORT
   before(async () => {
@@ -146,7 +146,7 @@ describe('bridge server (real MCP process)', () => {
     await stopBridge(bridge.child)
   })
 
-  test('allowed origins connect', async () => {
+  void test('allowed origins connect', async () => {
     assert.equal(await connect(`ws://127.0.0.1:${port}`, { Origin: 'http://localhost:5173' }), 'open')
     assert.equal(
       await connect(`ws://127.0.0.1:${port}`, { Origin: 'https://open-excalidraw-b2ab4.firebaseapp.com' }),
@@ -154,13 +154,13 @@ describe('bridge server (real MCP process)', () => {
     )
   })
 
-  test('foreign and missing origins are refused with 403', async () => {
+  void test('foreign and missing origins are refused with 403', async () => {
     assert.equal(await connect(`ws://127.0.0.1:${port}`, { Origin: 'https://unrelated-attacker.example.test' }), '403')
     assert.equal(await connect(`ws://127.0.0.1:${port}`), '403')
     assert.match(bridge.logs(), /Rejected browser adapter connection: Origin not allowed/)
   })
 
-  test('not reachable on non-loopback interfaces', async (t) => {
+  void test('not reachable on non-loopback interfaces', async (t) => {
     const lan = Object.values(networkInterfaces())
       .flat()
       .find((entry) => entry && entry.family === 'IPv4' && !entry.internal)
@@ -170,8 +170,8 @@ describe('bridge server (real MCP process)', () => {
   })
 })
 
-describe('bridge server opt-ins', () => {
-  test('missing Origin accepted only with the explicit opt-in', async () => {
+void describe('bridge server opt-ins', () => {
+  void test('missing Origin accepted only with the explicit opt-in', async () => {
     const bridge = await startBridge(BASE_PORT + 1, { AGENTIC_WHITEBOARD_BRIDGE_ALLOW_NO_ORIGIN: 'true' })
     try {
       assert.equal(await connect(`ws://127.0.0.1:${BASE_PORT + 1}`), 'open')
@@ -181,7 +181,7 @@ describe('bridge server opt-ins', () => {
     }
   })
 
-  test('pairing token is required when configured', async () => {
+  void test('pairing token is required when configured', async () => {
     const bridge = await startBridge(BASE_PORT + 2, { AGENTIC_WHITEBOARD_BRIDGE_TOKEN: 'pair-me' })
     const origin = { Origin: 'http://localhost:5173' }
     try {
@@ -194,22 +194,22 @@ describe('bridge server opt-ins', () => {
   })
 })
 
-describe('browser adapter message validation', () => {
+void describe('browser adapter message validation', () => {
   const allowed = new Set([...drawingOperationTypes, 'get_slides'])
   const frame = (operation: unknown) => JSON.stringify({ type: 'operation', operation })
 
-  test('server status messages are ignored', () => {
+  void test('server status messages are ignored', () => {
     assert.deepEqual(parseBridgeMessage(JSON.stringify({ type: 'bridge_status', connected: true }), allowed), {
       kind: 'ignore',
     })
   })
 
-  test('valid operations pass through', () => {
+  void test('valid operations pass through', () => {
     const parsed = parseBridgeMessage(frame({ id: 'op-1', type: 'delete_elements', ids: ['a', 'b'] }), allowed)
     assert.equal(parsed.kind, 'operation')
   })
 
-  test('unknown types are rejected with the operation id', () => {
+  void test('unknown types are rejected with the operation id', () => {
     assert.deepEqual(parseBridgeMessage(frame({ id: 'op-2', type: 'format_disk' }), allowed), {
       kind: 'reject',
       operationId: 'op-2',
@@ -220,7 +220,7 @@ describe('browser adapter message validation', () => {
     assert.equal(presentation.kind, 'reject')
   })
 
-  test('malformed payloads are rejected', () => {
+  void test('malformed payloads are rejected', () => {
     const badPatch = parseBridgeMessage(frame({ id: 'op-4', type: 'update_elements', patches: [{ id: 1 }] }), allowed)
     assert.equal(badPatch.kind, 'reject')
     assert.equal(badPatch.kind === 'reject' && badPatch.operationId, 'op-4')
@@ -233,7 +233,7 @@ describe('browser adapter message validation', () => {
     })
   })
 
-  test('bridge URL carries the optional pairing token, masked for display', () => {
+  void test('bridge URL carries the optional pairing token, masked for display', () => {
     assert.equal(resolveMcpBridgeUrl({}, undefined), 'ws://127.0.0.1:8787')
     const url = resolveMcpBridgeUrl({}, { getItem: () => 'pair-me' })
     assert.equal(url, 'ws://127.0.0.1:8787/?token=pair-me')

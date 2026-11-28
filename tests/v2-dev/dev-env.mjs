@@ -78,7 +78,7 @@ export function devAdmin() {
 export async function createTestUser(label) {
   const { auth } = devAdmin()
   const slug = `${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)
-  const uid = `${TEST_PREFIX}${slug}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const uid = `${TEST_PREFIX}${slug}-${Date.now().toString(36)}${crypto.randomUUID().slice(0, 4)}`
   const email = `${uid}@example.test`
   const name = `Core ${label}`
   await auth.createUser({ uid, email, emailVerified: true, displayName: name })

@@ -10,7 +10,7 @@ const cliLib = path.resolve(
 const auth = await import(pathToFileURL(path.join(cliLib, 'auth.js')).href)
 const { requireAuth } = await import(pathToFileURL(path.join(cliLib, 'requireAuth.js')).href)
 const rulesApi = await import(pathToFileURL(path.join(cliLib, 'gcp/rules.js')).href)
-;(async () => {
+void (async () => {
   const report = {}
   for (const project of ['open-excalidraw-dev-2', 'open-excalidraw-b2ab4']) {
     try {

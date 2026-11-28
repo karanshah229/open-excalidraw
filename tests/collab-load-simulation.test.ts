@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { getAnonymousProfile, generateSessionId } from '../apps/whiteboard/src/features/collaboration/anonymous-user'
 import type { CollaboratorPresence } from '../apps/whiteboard/src/features/collaboration/types'
 
+/** Uniform in [0, 1), like Math.random. */
+const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
+
 async function runMultiClientLoadSimulation() {
   console.log('====================================================')
   console.log('🚀 RUNNING MULTI-CLIENT COLLABORATION LOAD SIMULATION')
@@ -15,7 +18,7 @@ async function runMultiClientLoadSimulation() {
 
   // Create 10 distinct simulated clients
   const clients = Array.from({ length: NUM_CLIENTS }, (_, index) => {
-    const uid = `sim_user_${index}_${Math.random().toString(36).slice(2, 8)}`
+    const uid = `sim_user_${index}_${random().toString(36).slice(2, 8)}`
     const profile = getAnonymousProfile(uid)
     const sessionId = generateSessionId()
     return {
@@ -24,7 +27,7 @@ async function runMultiClientLoadSimulation() {
       sessionId,
       displayName: profile.displayName,
       color: profile.color,
-      cursor: { x: Math.random() * 800, y: Math.random() * 600 },
+      cursor: { x: random() * 800, y: random() * 600 },
       deltasSent: 0,
       presenceUpdatesSent: 0,
       receivedDeltas: [] as any[],
@@ -52,8 +55,8 @@ async function runMultiClientLoadSimulation() {
 
       while (Date.now() < loopEnd) {
         // 1. Simulate mouse movement at 30Hz (~33ms)
-        client.cursor.x += (Math.random() - 0.5) * 10
-        client.cursor.y += (Math.random() - 0.5) * 10
+        client.cursor.x += (random() - 0.5) * 10
+        client.cursor.y += (random() - 0.5) * 10
 
         presenceStore.set(client.sessionId, {
           userId: client.uid,
@@ -69,8 +72,8 @@ async function runMultiClientLoadSimulation() {
         totalPresenceDispatches++
 
         // 2. Simulate periodic element modifications every ~100ms
-        if (Math.random() < 0.3) {
-          const elementId = `elem_${client.id}_${Math.floor(Math.random() * 5)}`
+        if (random() < 0.3) {
+          const elementId = `elem_${client.id}_${Math.floor(random() * 5)}`
           const current = elementStore.get(elementId) || {
             id: elementId,
             version: 0,
@@ -79,7 +82,7 @@ async function runMultiClientLoadSimulation() {
           const updated = {
             ...current,
             version: current.version + 1,
-            versionNonce: Math.floor(Math.random() * 100000),
+            versionNonce: Math.floor(random() * 100000),
             lastModifiedBy: client.uid,
             x: client.cursor.x,
             y: client.cursor.y,

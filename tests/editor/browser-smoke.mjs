@@ -65,7 +65,7 @@ const sendOperation = (operation) => bridgeSocket.send(JSON.stringify({ type: 'o
 async function waitForBridge(predicate, timeout = 15000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
-    const found = bridgeMessages.find(predicate)
+    const found = bridgeMessages.find((message) => predicate(message))
     if (found) return found
     await new Promise((r) => setTimeout(r, 100))
   }

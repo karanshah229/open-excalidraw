@@ -1,3 +1,5 @@
+import { randomNonce } from '../board-core/merge'
+
 export type ArchitectureTemplateType =
   'microservice' | 'database_cluster' | 'api_gateway' | 'queue' | 'client_frontend' | 'auth_service' | 'cloud_storage'
 
@@ -10,228 +12,142 @@ export interface AutoLayoutOptions {
   startY?: number
 }
 
+/** A labelled box plus a caption inside its lower part. */
+type TemplateSpec = {
+  label: string
+  caption: string
+  width: number
+  height: number
+  /** Caption offset from the box top. */
+  captionY: number
+  stroke: string
+  background: string
+  captionColor: string
+}
+
+const templates: Record<ArchitectureTemplateType, TemplateSpec> = {
+  microservice: {
+    label: 'Microservice',
+    caption: 'Service · REST / gRPC API',
+    width: 220,
+    height: 100,
+    captionY: 68,
+    stroke: '#2563eb',
+    background: '#eff6ff',
+    captionColor: '#64748b',
+  },
+  database_cluster: {
+    label: 'Database Cluster',
+    caption: 'PostgreSQL · Primary/Replica',
+    width: 200,
+    height: 110,
+    captionY: 74,
+    stroke: '#059669',
+    background: '#ecfdf5',
+    captionColor: '#047857',
+  },
+  api_gateway: {
+    label: 'API Gateway',
+    caption: 'Reverse Proxy · Auth · Rate Limit',
+    width: 240,
+    height: 90,
+    captionY: 56,
+    stroke: '#7c3aed',
+    background: '#f5f3ff',
+    captionColor: '#6d28d9',
+  },
+  queue: {
+    label: 'Message Queue',
+    caption: 'Event Bus · Kafka / RabbitMQ',
+    width: 210,
+    height: 85,
+    captionY: 54,
+    stroke: '#d97706',
+    background: '#fffbeb',
+    captionColor: '#b45309',
+  },
+  client_frontend: {
+    label: 'Frontend Client',
+    caption: 'Web / Mobile Application',
+    width: 190,
+    height: 95,
+    captionY: 62,
+    stroke: '#0284c7',
+    background: '#f0f9ff',
+    captionColor: '#0369a1',
+  },
+  auth_service: {
+    label: 'Auth & Identity',
+    caption: 'OAuth2 · OIDC · JWT Tokens',
+    width: 210,
+    height: 95,
+    captionY: 62,
+    stroke: '#dc2626',
+    background: '#fef2f2',
+    captionColor: '#b91c1c',
+  },
+  cloud_storage: {
+    label: 'Object Storage',
+    caption: 'S3 / GCS · Media Assets',
+    width: 190,
+    height: 90,
+    captionY: 56,
+    stroke: '#0891b2',
+    background: '#ecfeff',
+    captionColor: '#0e7490',
+  },
+}
+
 export function generateArchitecturalTemplate(
   template: ArchitectureTemplateType,
   x = 200,
   y = 200,
   customLabel?: string,
 ): Array<Record<string, unknown>> {
-  const seed = Math.floor(Math.random() * 1e6)
-
-  switch (template) {
-    case 'microservice':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 220,
-          height: 100,
-          strokeColor: '#2563eb',
-          backgroundColor: '#eff6ff',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Microservice', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 68,
-          text: 'Service · REST / gRPC API',
-          fontSize: 12,
-          strokeColor: '#64748b',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'database_cluster':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 200,
-          height: 110,
-          strokeColor: '#059669',
-          backgroundColor: '#ecfdf5',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Database Cluster', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 74,
-          text: 'PostgreSQL · Primary/Replica',
-          fontSize: 12,
-          strokeColor: '#047857',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'api_gateway':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 240,
-          height: 90,
-          strokeColor: '#7c3aed',
-          backgroundColor: '#f5f3ff',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'API Gateway', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 56,
-          text: 'Reverse Proxy · Auth · Rate Limit',
-          fontSize: 12,
-          strokeColor: '#6d28d9',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'queue':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 210,
-          height: 85,
-          strokeColor: '#d97706',
-          backgroundColor: '#fffbeb',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Message Queue', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 54,
-          text: 'Event Bus · Kafka / RabbitMQ',
-          fontSize: 12,
-          strokeColor: '#b45309',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'client_frontend':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 190,
-          height: 95,
-          strokeColor: '#0284c7',
-          backgroundColor: '#f0f9ff',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Frontend Client', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 62,
-          text: 'Web / Mobile Application',
-          fontSize: 12,
-          strokeColor: '#0369a1',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'auth_service':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 210,
-          height: 95,
-          strokeColor: '#dc2626',
-          backgroundColor: '#fef2f2',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Auth & Identity', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 62,
-          text: 'OAuth2 · OIDC · JWT Tokens',
-          fontSize: 12,
-          strokeColor: '#b91c1c',
-          seed: seed + 1,
-        },
-      ]
-
-    case 'cloud_storage':
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 190,
-          height: 90,
-          strokeColor: '#0891b2',
-          backgroundColor: '#ecfeff',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          roughness: 1,
-          roundness: { type: 3 },
-          label: { text: customLabel || 'Object Storage', fontSize: 16 },
-          seed,
-        },
-        {
-          type: 'text',
-          x: x + 16,
-          y: y + 56,
-          text: 'S3 / GCS · Media Assets',
-          fontSize: 12,
-          strokeColor: '#0e7490',
-          seed: seed + 1,
-        },
-      ]
-
-    default:
-      return [
-        {
-          type: 'rectangle',
-          x,
-          y,
-          width: 200,
-          height: 100,
-          strokeColor: '#334155',
-          backgroundColor: '#f8fafc',
-          fillStyle: 'solid',
-          strokeWidth: 2,
-          label: { text: customLabel || 'Component', fontSize: 16 },
-          seed,
-        },
-      ]
-  }
+  const seed = randomNonce() % 1_000_000
+  const spec = Object.hasOwn(templates, template) ? templates[template] : undefined
+  if (!spec)
+    return [
+      {
+        type: 'rectangle',
+        x,
+        y,
+        width: 200,
+        height: 100,
+        strokeColor: '#334155',
+        backgroundColor: '#f8fafc',
+        fillStyle: 'solid',
+        strokeWidth: 2,
+        label: { text: customLabel || 'Component', fontSize: 16 },
+        seed,
+      },
+    ]
+  return [
+    {
+      type: 'rectangle',
+      x,
+      y,
+      width: spec.width,
+      height: spec.height,
+      strokeColor: spec.stroke,
+      backgroundColor: spec.background,
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      roughness: 1,
+      roundness: { type: 3 },
+      label: { text: customLabel || spec.label, fontSize: 16 },
+      seed,
+    },
+    {
+      type: 'text',
+      x: x + 16,
+      y: y + spec.captionY,
+      text: spec.caption,
+      fontSize: 12,
+      strokeColor: spec.captionColor,
+      seed: seed + 1,
+    },
+  ]
 }
 
 export function computeAutoLayout(allElements: any[], options: AutoLayoutOptions): any[] {
@@ -282,7 +198,7 @@ export function computeAutoLayout(allElements: any[], options: AutoLayoutOptions
         x: pos.x,
         y: pos.y,
         version: (el.version ?? 1) + 1,
-        versionNonce: Math.floor(Math.random() * 1e9),
+        versionNonce: randomNonce(),
       }
     }
     return el

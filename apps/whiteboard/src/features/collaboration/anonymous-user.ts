@@ -68,9 +68,9 @@ export function getAnonymousProfile(uid: string): { displayName: string; color: 
  * Generates a unique, tab-scoped session ID to prevent multi-tab self-collision.
  */
 export function generateSessionId(): string {
-  return typeof crypto !== 'undefined' && crypto.randomUUID
+  return crypto.randomUUID
     ? crypto.randomUUID()
-    : `tab_${Math.random().toString(36).slice(2, 10)}`
+    : `tab_${Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
 /**

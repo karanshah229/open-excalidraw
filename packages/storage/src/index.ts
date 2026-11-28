@@ -1,293 +1,21 @@
 import { boardHistoryStore, setBoardHistoryIdentity, type HistorySaveOptions } from './board-history'
-import { mergeBoardScenes } from './scene-merge'
 export { mergeBoardScenes } from './scene-merge'
 export * from './board-history'
-import { addRxPlugin, createRxDatabase } from 'rxdb'
-import { getRxStorageLocalstorage } from 'rxdb/plugins/storage-localstorage'
-import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
-import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema'
-import type { RxDatabase, RxJsonSchema } from 'rxdb'
+import { database, normalizedBoard, plain, toBoard } from './workspace-database'
+import { acknowledgedBoard, type AcknowledgeOptions } from './board-acknowledgement'
+export * from './workspace-types'
+import type { Board, BoardDocument, BoardScene, Project, WorkspaceBootstrap, WorkspaceStore } from './workspace-types'
 
-export type ProjectRole = 'owner' | 'editor' | 'viewer'
-export type BoardSyncStatus = 'local-only' | 'synced' | 'sync-failed' | 'sync-blocked' | 'conflict'
-export type ProjectMember = { principalId: string; role: ProjectRole }
-
-export type Project = {
-  id: string
-  name: string
-  ownerId: string
-  members: ProjectMember[]
-  createdAt: string
-  updatedAt: string
-  deletedAt?: string | null
-  revision?: number
-}
-export type Board = {
-  id: string
-  projectId: string
-  name: string
-  active: boolean
-  createdAt: string
-  updatedAt: string
-  syncStatus: BoardSyncStatus
-  /** Monotonic local revision used to detect concurrent full-scene writes. */
-  revision: number
-  /** Cloud revision from which this local edit was made. */
-  baseRevision: number
-  /** Canonical cloud head identity; independent of this device's local revision. */
-  cloudRevisionId?: string
-  cloudGeneration?: number
-  cloudVersionId?: string
-  cloudRestoreFence?: number
-  cloudNameRevision?: number
-  /** Metadata discovered, but no complete local scene has been hydrated yet. */
-  cloudScenePending?: boolean
-  syncAttempts: number
-  nextSyncAt: string | null
-  lastSyncError: string | null
-  scene?: BoardScene
-}
-export type BoardFile = {
-  id: string
-  dataURL: string
-  mimeType: string
-  created: number
-  lastRetrieved?: number
-  storagePath?: string
-}
-export type BoardScene = {
-  elements: Record<string, unknown>[]
-  appState: Record<string, unknown>
-  /** Includes deleted elements' assets so undo remains possible. */
-  files?: Record<string, BoardFile>
-  /** Server-authored compact tombstones; these are metadata, never Excalidraw elements. */
-  deletionLedger?: Array<{
-    id: string
-    version: number
-    versionNonce: number
-    firstObservedDeletedAt: string
-    compacted: boolean
-  }>
-}
-export type BoardDocument = Board & { scene: BoardScene; formatVersion: 1 }
-export type WorkspaceBootstrap = { project: Project | null; board: BoardDocument | null }
-
-/** Product-level boundary for local, desktop, and cloud persistence adapters. */
-export interface WorkspaceStore {
-  bootstrap(): Promise<WorkspaceBootstrap>
-  listProjects(includeDeleted?: boolean): Promise<Project[]>
-  claimLocalProjects(ownerId: string): Promise<string[]>
-  createProject(name: string, ownerId: string): Promise<Project>
-  listBoards(projectId: string): Promise<Board[]>
-  createBoard(projectId: string, name: string): Promise<BoardDocument>
-  loadBoard(boardId: string): Promise<BoardDocument | null>
-  saveBoard(document: BoardDocument, options?: HistorySaveOptions): Promise<BoardDocument>
-  upsertProject(project: Project): Promise<void>
-  upsertBoard(document: BoardDocument): Promise<void>
-  upsertBoardMetadata(document: BoardDocument): Promise<void>
-  updateBoardSyncStatus(boardId: string, syncStatus: BoardSyncStatus): Promise<void>
-  markBoardSynced(boardId: string, revision: number): Promise<void>
-  acknowledgeBoardScene(
-    boardId: string,
-    revision: number,
-    scene: BoardScene,
-    cloudRevisionId: string,
-    cloudGeneration: number,
-    options?: { expectedCloudRevisionId: string | undefined; cloudVersionId?: string; cloudRestoreFence?: number; cloudNameRevision?: number; cloudBoardName?: string },
-  ): Promise<void>
-  applyCloudBoardScene(
-    boardId: string,
-    scene: BoardScene,
-    cloudRevisionId: string,
-    cloudGeneration: number,
-    options?: { expectedCloudRevisionId: string | undefined; cloudVersionId?: string; cloudRestoreFence?: number; cloudNameRevision?: number; cloudBoardName?: string; legacyGenerationAdvance?: boolean },
-  ): Promise<void>
-  markBoardConflict(boardId: string, error: string, expectedGeneration?: number): Promise<void>
-  markBoardSyncFailed(boardId: string, error: string, nextSyncAt: string): Promise<void>
-  markBoardSyncBlocked(boardId: string, error: string): Promise<void>
-  resumeBoardSync(boardId: string): Promise<void>
-  requeueConflictedBoard(boardId: string, remoteRevision: number): Promise<void>
-  listBoardsForSync(includeDeletedProjects?: boolean): Promise<Board[]>
-  deleteBoard(boardId: string): Promise<void>
-}
-
-type RxCollections = { projects: unknown; boards: unknown }
 const LOCAL_PRINCIPAL_ID = 'local-user'
 let workspaceIdentity = LOCAL_PRINCIPAL_ID
 export function setWorkspaceIdentity(userId: string | null) {
   workspaceIdentity = userId ?? LOCAL_PRINCIPAL_ID
   setBoardHistoryIdentity(userId)
 }
-const DATABASE_NAME = 'agentic-whiteboard-v2'
-const LEGACY_DATABASE_NAME = 'agentic-whiteboard-v1'
 const now = () => new Date().toISOString()
 const newId = () => crypto.randomUUID()
 const defaultScene = (): BoardScene => ({ elements: [], appState: { viewBackgroundColor: 'transparent' } })
 
-addRxPlugin(RxDBMigrationSchemaPlugin)
-
-const projectSchema: RxJsonSchema<Project> = {
-  title: 'project schema',
-  version: 1,
-  primaryKey: 'id',
-  type: 'object',
-  properties: {
-    id: { type: 'string', maxLength: 100 },
-    name: { type: 'string' },
-    ownerId: { type: 'string' },
-    members: { type: 'array', items: { type: 'object', additionalProperties: true } },
-    deletedAt: { type: ['string', 'null'] },
-    revision: { type: 'number' },
-    createdAt: { type: 'string' },
-    updatedAt: { type: 'string' },
-  },
-  required: ['id', 'name', 'ownerId', 'members', 'createdAt', 'updatedAt'],
-}
-
-const boardSchema: RxJsonSchema<BoardDocument> = {
-  title: 'board schema',
-  version: 3,
-  primaryKey: 'id',
-  type: 'object',
-  properties: {
-    id: { type: 'string', maxLength: 100 },
-    projectId: { type: 'string' },
-    name: { type: 'string' },
-    active: { type: 'boolean' },
-    createdAt: { type: 'string' },
-    updatedAt: { type: 'string' },
-    syncStatus: { type: 'string' },
-    revision: { type: 'number', minimum: 0 },
-    baseRevision: { type: 'number', minimum: 0 },
-    cloudRevisionId: { type: 'string' },
-    cloudGeneration: { type: 'number', minimum: 0 },
-    cloudVersionId: { type: 'string' },
-    cloudRestoreFence: { type: 'number', minimum: 0 },
-    cloudNameRevision: { type: 'number', minimum: 0 },
-    cloudScenePending: { type: 'boolean' },
-    syncAttempts: { type: 'number', minimum: 0 },
-    nextSyncAt: { type: ['string', 'null'] },
-    lastSyncError: { type: ['string', 'null'] },
-    formatVersion: { type: 'number' },
-    scene: { type: 'object', additionalProperties: true },
-  },
-  required: [
-    'id',
-    'projectId',
-    'name',
-    'active',
-    'createdAt',
-    'updatedAt',
-    'syncStatus',
-    'revision',
-    'baseRevision',
-    'syncAttempts',
-    'nextSyncAt',
-    'lastSyncError',
-    'formatVersion',
-    'scene',
-  ],
-}
-
-let databasePromise: Promise<RxDatabase<RxCollections>> | undefined
-
-const database = () => {
-  databasePromise ??= createRxDatabase<RxCollections>({
-    name: DATABASE_NAME,
-    storage: getRxStorageDexie(),
-    multiInstance: true,
-    // Closes a stale instance left behind by Vite hot reload without weakening
-    // RxDB's production duplicate-database safety checks.
-    closeDuplicates: true,
-  }).then(async (instance) => {
-    await instance.addCollections({
-      projects: {
-        schema: projectSchema,
-        migrationStrategies: {
-          1: (project: Project) => ({
-            ...project,
-            deletedAt: project.deletedAt ?? null,
-            revision: project.revision ?? 0,
-          }),
-        },
-      },
-      boards: {
-        schema: boardSchema,
-        migrationStrategies: {
-          1: (document: BoardDocument) => ({ ...document, active: document.active ?? true }),
-          2: (document: BoardDocument) => document,
-          3: (document: BoardDocument) => document,
-        },
-      },
-    })
-    await migrateLegacyLocalStorage(instance)
-    return instance
-  })
-  return databasePromise
-}
-
-const plain = <T>(document: { toJSON: () => T }) => document.toJSON()
-const toBoard = (document: BoardDocument): Board => {
-  const { formatVersion: _formatVersion, ...board } = document
-  return board
-}
-
-const normalizedBoard = (
-  document: Omit<BoardDocument, 'revision' | 'baseRevision' | 'syncAttempts' | 'nextSyncAt' | 'lastSyncError'> &
-    Partial<BoardDocument>,
-): BoardDocument => ({
-  ...document,
-  active: document.active ?? true,
-  syncStatus: document.syncStatus === 'synced' ? 'synced' : 'local-only',
-  revision: document.revision ?? 0,
-  baseRevision: document.baseRevision ?? document.revision ?? 0,
-  syncAttempts: document.syncAttempts ?? 0,
-  nextSyncAt: document.nextSyncAt ?? null,
-  lastSyncError: document.lastSyncError ?? null,
-})
-
-/** One-time, non-destructive import of the previous RxDB localStorage store. */
-async function migrateLegacyLocalStorage(instance: RxDatabase<RxCollections>) {
-  const existing = await (instance.boards as any).findOne().exec()
-  if (existing) return
-  const legacy = await createRxDatabase<RxCollections>({
-    name: LEGACY_DATABASE_NAME,
-    storage: getRxStorageLocalstorage(),
-    multiInstance: false,
-  })
-  try {
-    const { active: _active, ...legacyProperties } = boardSchema.properties
-    await legacy.addCollections({
-      projects: {
-        schema: {
-          ...projectSchema,
-          version: 0,
-          properties: Object.fromEntries(
-            Object.entries(projectSchema.properties).filter(([key]) => key !== 'deletedAt' && key !== 'revision'),
-          ),
-        },
-      },
-      boards: {
-        schema: {
-          ...boardSchema,
-          version: 0,
-          properties: legacyProperties,
-          required: ['id', 'projectId', 'name', 'createdAt', 'updatedAt', 'syncStatus', 'formatVersion', 'scene'],
-        },
-      },
-    })
-    const [projects, boards] = await Promise.all([
-      (legacy.projects as any).find().exec(),
-      (legacy.boards as any).find().exec(),
-    ])
-    await Promise.all(projects.map((project: any) => (instance.projects as any).insert(plain<Project>(project))))
-    await Promise.all(boards.map((board: any) => (instance.boards as any).insert(normalizedBoard(plain<any>(board)))))
-  } catch {
-    // A missing or incompatible legacy store must not block a new workspace.
-  } finally {
-    await legacy.close()
-  }
-}
 
 export class RxDbWorkspaceStore implements WorkspaceStore {
   private bootstrapPromise?: Promise<WorkspaceBootstrap>
@@ -428,6 +156,13 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
     return committed.document
   }
 
+  /** The board's RxDB record, after loadBoard has repaired its projection. */
+  private async boardRecord(boardId: string) {
+    await this.loadBoard(boardId)
+    const db = await database()
+    return (db.boards as any).findOne(boardId).exec()
+  }
+
   private async projectCommittedBoard(document: BoardDocument): Promise<void> {
     const db = await database()
     const existing = await (db.boards as any).findOne(document.id).exec()
@@ -508,9 +243,7 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
   }
 
   async deleteBoard(boardId: string): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (!document) return
     const current = plain<BoardDocument>(document)
     await document.incrementalPatch({
@@ -525,18 +258,8 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
     await this.reconcileProjectedBoard(boardId)
   }
 
-  async updateBoardSyncStatus(boardId: string, syncStatus: BoardSyncStatus): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
-    if (document) await document.incrementalPatch({ syncStatus })
-    await this.reconcileProjectedBoard(boardId)
-  }
-
   async markBoardSynced(boardId: string, revision: number): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (document) {
       const current = plain<BoardDocument>(document)
       // A project tombstone can arrive while an earlier write is being acknowledged.
@@ -577,122 +300,20 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
     scene: BoardScene,
     cloudRevisionId: string,
     cloudGeneration: number,
-    options?: { expectedCloudRevisionId: string | undefined; cloudVersionId?: string; cloudRestoreFence?: number; cloudNameRevision?: number; cloudBoardName?: string },
+    options?: AcknowledgeOptions,
   ): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (!document) return
     const pendingRename = (await boardHistoryStore.listOutbox(boardId))
       .some((entry) => !entry.headAcknowledged && entry.changedFields.name)
-    await document.incrementalModify((current: BoardDocument) => {
-      if (current.cloudGeneration !== undefined && current.cloudGeneration !== cloudGeneration) return current
-      const laterEdits = current.revision > revision
-      const blocked = current.syncStatus === 'sync-blocked' || current.syncStatus === 'conflict'
-      const headChanged =
-        options &&
-        current.cloudRevisionId !== options.expectedCloudRevisionId &&
-        current.cloudRevisionId !== cloudRevisionId
-      return {
-        ...current,
-        scene: blocked || headChanged ? current.scene : laterEdits ? mergeBoardScenes(current.scene, scene) : scene,
-        name: blocked || headChanged || laterEdits || pendingRename ? current.name : options?.cloudBoardName ?? current.name,
-        cloudRevisionId: headChanged || blocked ? current.cloudRevisionId : cloudRevisionId,
-        cloudGeneration: headChanged || blocked ? current.cloudGeneration : cloudGeneration,
-        cloudVersionId: headChanged || blocked ? current.cloudVersionId : options?.cloudVersionId ?? current.cloudVersionId,
-        cloudRestoreFence: headChanged || blocked ? current.cloudRestoreFence : options?.cloudRestoreFence ?? current.cloudRestoreFence,
-        cloudNameRevision: headChanged || blocked ? current.cloudNameRevision : options?.cloudNameRevision ?? current.cloudNameRevision,
-        cloudScenePending: false,
-        baseRevision: Math.max(current.baseRevision, revision),
-        syncStatus: blocked ? current.syncStatus : laterEdits ? 'local-only' : 'synced',
-        syncAttempts: laterEdits || blocked ? current.syncAttempts : 0,
-        nextSyncAt: laterEdits || blocked ? current.nextSyncAt : null,
-        lastSyncError: laterEdits || blocked ? current.lastSyncError : null,
-      }
-    })
-    await this.reconcileProjectedBoard(boardId)
-  }
-
-  /** Apply an active board's cloud head without erasing pending local changes. */
-  async applyCloudBoardScene(
-    boardId: string,
-    scene: BoardScene,
-    cloudRevisionId: string,
-    cloudGeneration: number,
-    options?: { expectedCloudRevisionId: string | undefined; cloudVersionId?: string; cloudRestoreFence?: number; cloudNameRevision?: number; cloudBoardName?: string; legacyGenerationAdvance?: boolean },
-  ): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
-    if (!document) return
-    const pendingRename = (await boardHistoryStore.listOutbox(boardId))
-      .some((entry) => !entry.headAcknowledged && entry.changedFields.name)
-    await document.incrementalModify((current: BoardDocument) => {
-      if (current.syncStatus === 'sync-blocked') return current
-      if (current.cloudRevisionId === cloudRevisionId && !current.cloudScenePending && current.syncStatus === 'synced')
-        return {
-          ...current,
-          cloudGeneration,
-          cloudVersionId: options?.cloudVersionId ?? current.cloudVersionId,
-          cloudRestoreFence: options?.cloudRestoreFence ?? current.cloudRestoreFence,
-          cloudNameRevision: options?.cloudNameRevision ?? current.cloudNameRevision,
-          name: pendingRename ? current.name : options?.cloudBoardName ?? current.name,
-        }
-      if (options && current.cloudRevisionId !== options.expectedCloudRevisionId) return current
-      const pending = current.syncStatus !== 'synced'
-      if (
-        pending &&
-        (current.cloudGeneration === undefined ? cloudGeneration > 1 : current.cloudGeneration !== cloudGeneration)
-      ) {
-        return {
-          ...current,
-          syncStatus: 'conflict',
-          lastSyncError: 'Board was restored or replaced. Local changes are retained for explicit recovery.',
-        }
-      }
-      return {
-        ...current,
-        scene: pending ? mergeBoardScenes(current.scene, scene) : scene,
-        cloudRevisionId,
-        cloudGeneration,
-        cloudVersionId: options?.cloudVersionId ?? current.cloudVersionId,
-        cloudRestoreFence: options?.cloudRestoreFence ?? current.cloudRestoreFence,
-        cloudNameRevision: options?.cloudNameRevision ?? current.cloudNameRevision,
-        cloudScenePending: false,
-        name: pendingRename ? current.name : options?.cloudBoardName ?? current.name,
-        // Hydration advances the local optimistic token, never substitutes another device's token.
-        revision: current.revision + 1,
-        baseRevision: pending ? current.baseRevision : current.revision + 1,
-      }
-    })
-    const updated = await (db.boards as any).findOne(boardId).exec()
-    if (updated) {
-      const value = plain<BoardDocument>(updated)
-      const local = await boardHistoryStore.getCommittedContent(boardId)
-      if (!local || (local.document.cloudGeneration ?? 1) === (value.cloudGeneration ?? 1))
-        await this.reconcileProjectedBoard(boardId)
-      else if (options?.legacyGenerationAdvance)
-        await boardHistoryStore.reconcileDocument(value, { allowLegacyGenerationAdvance: true })
-    }
-  }
-
-  async markBoardConflict(boardId: string, error: string, expectedGeneration?: number): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
-    if (!document) return
-    await document.incrementalModify((current: BoardDocument) => {
-      if (current.syncStatus === 'sync-blocked') return current
-      if (expectedGeneration !== undefined && (current.cloudGeneration ?? 1) !== expectedGeneration) return current
-      return { ...current, syncStatus: 'conflict', nextSyncAt: null, lastSyncError: error }
-    })
+    await document.incrementalModify((current: BoardDocument) =>
+      acknowledgedBoard(current, { revision, scene, cloudRevisionId, cloudGeneration, options, pendingRename }),
+    )
     await this.reconcileProjectedBoard(boardId)
   }
 
   async markBoardSyncFailed(boardId: string, error: string, nextSyncAt: string): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (document) {
       const current = plain<BoardDocument>(document)
       await document.incrementalPatch({
@@ -706,18 +327,14 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
   }
 
   async markBoardSyncBlocked(boardId: string, error: string): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (document)
       await document.incrementalPatch({ syncStatus: 'sync-blocked', lastSyncError: error, nextSyncAt: null })
     await this.reconcileProjectedBoard(boardId)
   }
 
   async resumeBoardSync(boardId: string): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
+    const document = await this.boardRecord(boardId)
     if (document)
       await document.incrementalPatch({
         syncStatus: 'local-only',
@@ -728,21 +345,5 @@ export class RxDbWorkspaceStore implements WorkspaceStore {
     await this.reconcileProjectedBoard(boardId)
   }
 
-  async requeueConflictedBoard(boardId: string, remoteRevision: number): Promise<void> {
-    await this.loadBoard(boardId)
-    const db = await database()
-    const document = await (db.boards as any).findOne(boardId).exec()
-    if (!document) return
-    const current = plain<BoardDocument>(document)
-    await document.incrementalPatch({
-      syncStatus: 'local-only',
-      baseRevision: remoteRevision,
-      revision: Math.max(current.revision, remoteRevision) + 1,
-      syncAttempts: 0,
-      nextSyncAt: null,
-      lastSyncError: null,
-      updatedAt: now(),
-    })
-    await this.reconcileProjectedBoard(boardId)
-  }
+
 }

@@ -603,7 +603,7 @@ if (only.has('migration')) {
     L.assert(S, `image ${id} copied byte-equal`, present && Buffer.compare(bytes, expected) === 0)
   }
   const versions = await versionsOf(LG1)
-  L.assert(S, 'five legacy history entries became versions 1..5', JSON.stringify(Object.keys(versions).sort()) === JSON.stringify(['1', '2', '3', '4', '5']), Object.keys(versions))
+  L.assert(S, 'five legacy history entries became versions 1..5', JSON.stringify(Object.keys(versions).sort((a, b) => a.localeCompare(b))) === JSON.stringify(['1', '2', '3', '4', '5']), Object.keys(versions))
   const namedVersion = Object.values(versions).find((version) => version.reason === 'named')
   L.assert(S, 'named legacy version: label kept, no expiry', namedVersion?.label === 'Legacy milestone' && namedVersion?.expiresAt === null, namedVersion && { label: namedVersion.label, expiresAt: namedVersion.expiresAt })
   for (const [revision, version] of Object.entries(versions)) {

@@ -9,73 +9,23 @@
  * with an `operation_result`.
  */
 import { convertToExcalidrawElements, exportToSvg, newElementWith } from '@excalidraw/excalidraw'
-import type { BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import { getSlides } from '../slides/slide-model'
 import { commitSlideCommand, createSlide, duplicateSlide } from '../slides/slide-commands'
 import { copySlideNotes } from '../slides/notes-store'
 import { getCanvasOffsets } from '../editor/canvas-viewport'
 import { computeAutoLayout, generateArchitecturalTemplate, type ArchitectureTemplateType } from './mcp-operations'
-import { describeSlides, slideDataOperations, type SlideDataContext } from './slide-data-operations'
+import { describeSlides, slideDataOperations } from './slide-data-operations'
 import { drawingOperationTypes, type BridgeOperation } from './bridge-protocol'
-import type { OperationHandlerEntry, OperationHandlerMap, OperationReply } from './operation-dispatch'
+import type { OperationHandlerEntry, OperationHandlerMap } from './operation-dispatch'
+import { api, type EditorOperationContext, type Handler } from './editor-operation-context'
+import { workspaceHandlers } from './workspace-operation-handlers'
+import { randomNonce } from '../board-core/merge'
 
-interface WorkspaceProject {
-  id: string
-  name: string
-  ownerId: string
-  createdAt: string
-  updatedAt: string
-}
-interface WorkspaceBoard {
-  id: string
-  name: string
-  projectId: string
-  project?: { name?: string }
-  updatedAt: string
-  syncStatus?: string
-}
-
-export interface EditorOperationContext {
-  boardId: string
-  /** The mounted editor; non-null whenever a canvas handler runs. */
-  getApi(): ExcalidrawImperativeAPI | null
-  theme: 'light' | 'dark'
-  scene: {
-    getElements(): any[]
-    setElements(next: any[]): void
-    getAppState(): Record<string, unknown>
-    setAppState(next: Record<string, unknown>): void
-    getFiles(): BinaryFiles
-  }
-  sendScene(elements: any[], operationId?: string, result?: unknown): void
-  reply: OperationReply
-  zoomToContent(elements: readonly any[] | undefined, animate: boolean): void
-  /** Speaker-notes context used when duplicating a slide. */
-  notes(): { identity: string; boardId: string; projectId: string; cloud: boolean }
-  slideData: {
-    handle(operation: Record<string, any>, context: SlideDataContext): Promise<unknown>
-    context(): SlideDataContext
-  }
-  share: {
-    markShared(): void
-  }
-  workspace: {
-    listWorkspace(): Promise<{ projects: WorkspaceProject[]; boards: WorkspaceBoard[] }>
-    createProject(name: string): Promise<{ id: string }>
-    createBoard(projectId: string, name: string): Promise<{ id: string; name: string; projectId: string }>
-    renameBoard(boardId: string, name: string): Promise<void>
-    changed(): void
-    openBoard(boardId: string): void
-  }
-}
-
-type Handler = OperationHandlerEntry<EditorOperationContext>['run']
 const canvas = (run: Handler): OperationHandlerEntry<EditorOperationContext> => ({ kind: 'canvas', run })
 const data = (run: Handler): OperationHandlerEntry<EditorOperationContext> => ({ kind: 'data', run })
-const api = (context: EditorOperationContext) => context.getApi()!
 const bumpVersion = (element: any) => ({
   version: (element.version ?? 1) + 1,
-  versionNonce: Math.floor(Math.random() * 1e9),
+  versionNonce: randomNonce(),
 })
 
 /** Replaces the scene mirror and the canvas with `next`. */
@@ -86,14 +36,18 @@ function commitElements(context: EditorOperationContext, next: any[]) {
 
 const slideDataOperation: Handler = async (operation, context) => {
   const result = await context.slideData.handle(operation, context.slideData.context())
-  const sharedCurrentBoard = operation.type === 'share_board' && (!operation.boardId || operation.boardId === context.boardId)
+  const sharedCurrentBoard =
+    operation.type === 'share_board' && (!operation.boardId || operation.boardId === context.boardId)
   context.reply(operation.id, true, result)
   if (sharedCurrentBoard) context.share.markShared()
 }
 
 const addElements: Handler = (operation, context) => {
   const wasEmpty = context.scene.getElements().length === 0
-  const next = [...context.scene.getElements(), ...convertToExcalidrawElements(operation.elements, { regenerateIds: true })]
+  const next = [
+    ...context.scene.getElements(),
+    ...convertToExcalidrawElements(operation.elements, { regenerateIds: true }),
+  ]
   commitElements(context, next)
   context.sendScene(next, operation.id)
   if (wasEmpty && context.getApi()) {
@@ -238,7 +192,7 @@ const findElements: Handler = (operation, context) => {
 
 const groupElements: Handler = (operation, context) => {
   const ids = new Set<string>(operation.ids || [])
-  const newGroupId = `group_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  const newGroupId = `group_${Date.now().toString(36)}_${randomNonce().toString(36).slice(0, 5)}`
   const next = context.scene.getElements().map((el) => {
     if (!ids.has(el.id)) return el
     const groupIds = Array.isArray(el.groupIds) ? [...el.groupIds] : []
@@ -325,87 +279,6 @@ const setCanvasBackground: Handler = (operation, context) => {
   context.sendScene(context.scene.getElements(), operation.id, { ok: true, viewBackgroundColor: color })
 }
 
-const listProjects: Handler = async (operation, context) => {
-  try {
-    const result = await context.workspace.listWorkspace()
-    context.reply(operation.id, true, {
-      ok: true,
-      projects: result.projects.map((p) => ({
-        id: p.id,
-        name: p.name,
-        ownerId: p.ownerId,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      })),
-    })
-  } catch (err: any) {
-    context.reply(operation.id, false, null, err?.message || 'Failed to list projects')
-  }
-}
-
-const listBoards: Handler = async (operation, context) => {
-  try {
-    const result = await context.workspace.listWorkspace()
-    let boards = result.boards
-    if (operation.projectId) boards = boards.filter((b) => b.projectId === operation.projectId)
-    context.reply(operation.id, true, {
-      ok: true,
-      boards: boards.map((b) => ({
-        id: b.id,
-        name: b.name,
-        projectId: b.projectId,
-        projectName: b.project?.name,
-        updatedAt: b.updatedAt,
-        syncStatus: b.syncStatus,
-      })),
-    })
-  } catch (err: any) {
-    context.reply(operation.id, false, null, err?.message || 'Failed to list boards')
-  }
-}
-
-const createBoard: Handler = async (operation, context) => {
-  try {
-    const name = String(operation.name || 'Untitled')
-    let projectId = operation.projectId
-    if (!projectId) {
-      const result = await context.workspace.listWorkspace()
-      projectId = result.projects[0]?.id
-      if (!projectId) projectId = (await context.workspace.createProject('General')).id
-    }
-    const newBoard = await context.workspace.createBoard(projectId, name)
-    context.workspace.changed()
-    if (operation.openBoard) context.workspace.openBoard(newBoard.id)
-    context.reply(operation.id, true, {
-      ok: true,
-      board: { id: newBoard.id, name: newBoard.name, projectId: newBoard.projectId },
-    })
-  } catch (err: any) {
-    context.reply(operation.id, false, null, err?.message || 'Failed to create board')
-  }
-}
-
-const renameBoard: Handler = async (operation, context) => {
-  try {
-    const targetBoardId = (operation.boardId as string) || context.boardId
-    const newName = String(operation.name || 'Untitled').trim()
-    await context.workspace.renameBoard(targetBoardId, newName)
-    context.reply(operation.id, true, { ok: true, boardId: targetBoardId, name: newName })
-  } catch (err: any) {
-    context.reply(operation.id, false, null, err?.message || 'Failed to rename board')
-  }
-}
-
-const switchBoard: Handler = (operation, context) => {
-  try {
-    const targetBoardId = String(operation.boardId)
-    context.workspace.openBoard(targetBoardId)
-    context.reply(operation.id, true, { ok: true, boardId: targetBoardId })
-  } catch (err: any) {
-    context.reply(operation.id, false, null, err?.message || 'Failed to switch board')
-  }
-}
-
 const canvasHandlers: Record<string, Handler> = {
   add_elements: addElements,
   update_elements: updateElements,
@@ -422,11 +295,7 @@ const canvasHandlers: Record<string, Handler> = {
   insert_library_item: insertLibraryItem,
   auto_layout: autoLayout,
   set_canvas_background: setCanvasBackground,
-  list_projects: listProjects,
-  list_boards: listBoards,
-  create_board: createBoard,
-  rename_board: renameBoard,
-  switch_board: switchBoard,
+  ...workspaceHandlers,
 }
 
 /** Every operation the editor adapter accepts. Workspace queries keep the canvas guard, as before. */
@@ -436,6 +305,9 @@ export const editorOperationHandlers: OperationHandlerMap<EditorOperationContext
 })
 
 /** Operation types the editor's MCP bridge adapter accepts; anything else is answered with an error. */
-export const editorBridgeOperationTypes: ReadonlySet<string> = new Set([...drawingOperationTypes, ...slideDataOperations])
+export const editorBridgeOperationTypes: ReadonlySet<string> = new Set([
+  ...drawingOperationTypes,
+  ...slideDataOperations,
+])
 
-export type { BridgeOperation }
+export type { BridgeOperation, EditorOperationContext }

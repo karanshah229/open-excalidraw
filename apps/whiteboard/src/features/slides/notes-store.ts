@@ -11,7 +11,7 @@ function openDatabase() {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => {
       database = undefined
-      reject(request.error)
+      reject(request.error ?? new Error('Notes storage request failed.'))
     }
   }))
 }
@@ -23,7 +23,7 @@ export async function readNoteDraft(key: string): Promise<NoteDraft | undefined>
   return new Promise((resolve, reject) => {
     const request = db.transaction('notes').objectStore('notes').get(key)
     request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onerror = () => reject(request.error ?? new Error('Notes storage request failed.'))
   })
 }
 export async function writeNoteDraft(draft: NoteDraft) {
@@ -32,7 +32,8 @@ export async function writeNoteDraft(draft: NoteDraft) {
     const transaction = db.transaction('notes', 'readwrite')
     transaction.objectStore('notes').put(draft)
     transaction.oncomplete = () => resolve()
-    transaction.onerror = transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = transaction.onabort = () =>
+      reject(transaction.error ?? new Error('Notes storage transaction was aborted.'))
   })
 }
 /** Acknowledgement cannot replace typing done while the network request was pending. */
@@ -52,7 +53,8 @@ export async function acknowledgeNote(draft: NoteDraft, remote: RemoteNote): Pro
       store.put(next)
     }
     transaction.oncomplete = () => resolve(next)
-    transaction.onerror = transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = transaction.onabort = () =>
+      reject(transaction.error ?? new Error('Notes storage transaction was aborted.'))
   })
 }
 export function callNote(
@@ -114,7 +116,8 @@ export async function replaceNoteDraft(key: string, expectedMutationId: string |
       replaced = true
     }
     transaction.oncomplete = () => resolve(replaced)
-    transaction.onerror = transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = transaction.onabort = () =>
+      reject(transaction.error ?? new Error('Notes storage transaction was aborted.'))
   })
 }
 
@@ -137,7 +140,7 @@ function openLogDatabase() {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => {
       logDatabase = undefined
-      reject(request.error)
+      reject(request.error ?? new Error('Notes storage request failed.'))
     }
   }))
 }
@@ -160,12 +163,17 @@ export async function appendNoteLog(identity: string, boardId: string, slideId: 
       store.put(log)
     }
     transaction.oncomplete = () => resolve()
-    transaction.onerror = transaction.onabort = () => reject(transaction.error)
+    transaction.onerror = transaction.onabort = () =>
+      reject(transaction.error ?? new Error('Notes storage transaction was aborted.'))
   })
 }
 
 /** Local-only boards: the note text of every slide as it was at `at` (epoch ms). */
-export async function readLoggedNotesAt(identity: string, boardId: string, at: number): Promise<Record<string, string>> {
+export async function readLoggedNotesAt(
+  identity: string,
+  boardId: string,
+  at: number,
+): Promise<Record<string, string>> {
   const db = await openLogDatabase()
   return new Promise((resolve, reject) => {
     const notes: Record<string, string> = {}
@@ -181,12 +189,16 @@ export async function readLoggedNotesAt(identity: string, boardId: string, at: n
       }
       cursor.continue()
     }
-    request.onerror = () => reject(request.error)
+    request.onerror = () => reject(request.error ?? new Error('Notes storage request failed.'))
   })
 }
 
 /** This device's note drafts of a board (`dirtyOnly`: edits the cloud has not confirmed yet). */
-export async function readBoardNoteDrafts(identity: string, boardId: string, dirtyOnly = false): Promise<Record<string, string>> {
+export async function readBoardNoteDrafts(
+  identity: string,
+  boardId: string,
+  dirtyOnly = false,
+): Promise<Record<string, string>> {
   const db = await openDatabase()
   return new Promise((resolve, reject) => {
     const notes: Record<string, string> = {}
@@ -200,7 +212,7 @@ export async function readBoardNoteDrafts(identity: string, boardId: string, dir
         notes[draft.key.slice(prefix.length)] = draft.text
       cursor.continue()
     }
-    request.onerror = () => reject(request.error)
+    request.onerror = () => reject(request.error ?? new Error('Notes storage request failed.'))
   })
 }
 
