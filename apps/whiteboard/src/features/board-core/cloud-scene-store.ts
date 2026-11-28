@@ -679,11 +679,11 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       return await this.options.backend.commitHead(this.boardId, baseRevision, write)
     } catch (error) {
       if (classifyError(error) !== 'denied') throw error
-      // A server read issued right after a commit can still answer the previous head (the SDK may
-      // serve it from the active head listener), so an unchanged head is re-read before the denial
-      // counts as real. Real denials are rare here; lost races are the common case of this path.
+      // A "server" read issued right after a peer's commit can still answer the previous head (the
+      // SDK may serve it from the active head listener), which once turned lost races into a
+      // permanent block. Re-read strongly consistently first; the timed re-reads remain as a guard.
       for (let attempt = 0; ; attempt++) {
-        const current = await this.options.backend.readHead(this.boardId, 'server')
+        const current = await this.options.backend.readHead(this.boardId, attempt === 0 ? 'fresh' : 'server')
         if ((current?.revision ?? null) !== baseRevision) return { ok: false, current }
         if (attempt >= DENIAL_RECHECK_DELAYS_MS.length) throw error
         await this.sleep(DENIAL_RECHECK_DELAYS_MS[attempt])

@@ -107,6 +107,28 @@ test('a CAS race the rules report as permission-denied is a conflict, not a bloc
   b.dispose()
 })
 
+test('a lost CAS race stays a conflict even when server reads lag (no permanent block)', async () => {
+  const backend = new MemoryCloudBackend()
+  backend.denyStaleCommits = true
+  const id = newBoard()
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  await Promise.all([a.load(), b.load()])
+  // Every listener-servable read keeps answering the empty base, as a lagging head listener did on
+  // real dev; only the strongly consistent read sees the winner's commit.
+  backend.staleHeadReads = { head: null, count: 50 }
+  await Promise.all([
+    a.enqueue(scene([el('from-a', 1, 1)]), { immediate: true }),
+    b.enqueue(scene([el('from-b', 1, 1)]), { immediate: true }),
+  ])
+  await waitFor(() => !a.hasPending && !b.hasPending, 5000, 'both saved')
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.notEqual(a.state$.get().phase, 'blocked')
+  assert.notEqual(b.state$.get().phase, 'blocked')
+  a.dispose()
+  b.dispose()
+})
+
 test('a lost commit reply neither loses nor duplicates content (B17)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()

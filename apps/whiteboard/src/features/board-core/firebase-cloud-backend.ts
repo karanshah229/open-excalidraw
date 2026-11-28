@@ -105,7 +105,9 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
       } catch (error) {
         const code = String((error as { code?: unknown })?.code ?? '')
         if (code !== 'permission-denied' && code !== 'not-found') throw error
-        const current = await readHead(boardId, 'server')
+        // Strongly consistent: a listener-served read can still show our base after a peer's commit,
+        // which would turn an ordinary lost race into a permanent "blocked" (dev E2E, 2026-11-28).
+        const current = await readHead(boardId, 'fresh')
         if ((current?.revision ?? null) === baseRevision) throw error
         return { ok: false, current }
       }

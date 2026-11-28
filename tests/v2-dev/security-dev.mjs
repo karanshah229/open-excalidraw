@@ -171,7 +171,9 @@ async function matrix(label, actor, board, role, section = 'matrix') {
     fbFs.getDocFromServer(fsDoc(actor, 'boardShareViews', b, 'members', users.editorInv.email.toLowerCase())),
   )
   const projectShared = Boolean(await adminGet(`projectShares/${board.projectId}`))
-  await check(`fs projectShares get (${projectShared ? 'exists' : 'missing'})`, projectShared ? can(role, ['owner']) : 'allow', () =>
+  // F5 (2026-11-28): a missing projectShares document is readable only by the owner of a private
+  // project with that id, so nobody else learns whether a project has a policy.
+  await check(`fs projectShares get (${projectShared ? 'exists' : 'missing'})`, can(role, ['owner']), () =>
     fbFs.getDocFromServer(fsDoc(actor, 'projectShares', board.projectId)),
   )
   await check('fs projectShares write', 'deny', () => fbFs.setDoc(fsDoc(actor, 'projectShares', board.projectId), { ownerId: actor.uid }, { merge: true }))

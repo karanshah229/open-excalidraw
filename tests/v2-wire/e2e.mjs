@@ -420,12 +420,18 @@ await scenario(
   async () => {
     await waitForSynced(owner)
     await setOffline(owner, true)
-    await owner.waitForFunction(() => navigator.onLine === false, { timeout: 10000 })
-    const offlineIds = await addElements(owner, [{ x: 50, y: 700, width: 70, height: 50, backgroundColor: '#ffc9c9' }])
-    const onlineIds = await addElements(editor, [{ x: 250, y: 720, width: 70, height: 50, backgroundColor: '#b2f2bb' }])
-    await waitForSynced(editor)
-    assert.equal((await status(owner)).pending, true, 'offline edit is pending locally (close warning armed)')
-    await setOffline(owner, false)
+    let offlineIds, onlineIds
+    try {
+      await owner.waitForFunction(() => navigator.onLine === false, { timeout: 10000 })
+      offlineIds = await addElements(owner, [{ x: 50, y: 700, width: 70, height: 50, backgroundColor: '#ffc9c9' }])
+      onlineIds = await addElements(editor, [{ x: 250, y: 720, width: 70, height: 50, backgroundColor: '#b2f2bb' }])
+      await waitForSynced(editor)
+      assert.equal((await status(owner)).pending, true, 'offline edit is pending locally (close warning armed)')
+    } finally {
+      // Always reconnect: a failure here must not leave the shared owner page offline for every
+      // later scenario (seen on dev 2026-11-28: 15 cascading failures).
+      await setOffline(owner, false)
+    }
     await waitForSynced(owner, 40000)
     const head = await readHead(owner, boardId)
     assert.ok(head.live.includes(offlineIds[0]) && head.live.includes(onlineIds[0]), 'both edits are in the head')

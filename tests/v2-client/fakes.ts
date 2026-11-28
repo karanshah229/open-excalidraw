@@ -74,10 +74,11 @@ export class MemoryCloudBackend implements CloudBackend {
     if (this.offline) throw sdkError('unavailable')
     if (this.deny) throw sdkError('permission-denied')
   }
-  async readHead(boardId: string) {
+  async readHead(boardId: string, source: 'server' | 'default' | 'fresh' = 'server') {
     this.calls.readHead++
     this.check()
-    if (this.staleHeadReads && this.staleHeadReads.count > 0) {
+    // A 'fresh' (transaction) read is strongly consistent; only listener-servable reads go stale.
+    if (source !== 'fresh' && this.staleHeadReads && this.staleHeadReads.count > 0) {
       this.staleHeadReads.count--
       return structuredClone(this.staleHeadReads.head)
     }
