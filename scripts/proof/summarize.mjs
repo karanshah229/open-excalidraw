@@ -3,6 +3,8 @@
 // number in docs/rework/proof-report.md points at a file and a JSON path.
 //
 // Usage: node scripts/proof/summarize.mjs --old old --new new [--new-dev new-dev] [--out proof-summary]
+// --old-static <label>: take the old side's SonarQube, code and stability results (which do not
+// depend on machine load) from an earlier label, so only timing is re-measured for the old core.
 // Reads the newest docs/rework/metrics/proof-{sonar,code,vitals,stability}-<label>-<date>.json
 // for each label, plus the measure harness files given with --old-measure / --new-measure.
 import fs from 'node:fs'
@@ -13,6 +15,7 @@ const args = parseArgs(process.argv.slice(2), {
   old: 'old',
   new: 'new',
   newDev: '',
+  oldStatic: '',
   oldMeasure: '',
   newMeasure: '',
   out: 'proof-summary',
@@ -63,7 +66,7 @@ function row(group, metric, files, path, { better = 'lower', pathNew = path, uni
 }
 
 // --- SonarQube --------------------------------------------------------------------------------
-const sonar = [newest('sonar', args.old), newest('sonar', args.new)]
+const sonar = [newest('sonar', args.oldStatic || args.old), newest('sonar', args.new)]
 const SONAR_METRICS = [
   ['ncloc', 'Lines of code', 'lower'],
   ['files', 'Files', 'neutral'],
@@ -99,7 +102,7 @@ for (const [suffix, profile] of [
   for (const scope of ['whole', 'core', 'tests']) {
     const p = (label) => `projects.proof-${label}-${scope}${suffix}`
     for (const [key, label, better] of SONAR_METRICS)
-      row(`sonar-${profile}-${scope}`, label, sonar, `${p(args.old)}.measures.${key}`, {
+      row(`sonar-${profile}-${scope}`, label, sonar, `${p(args.oldStatic || args.old)}.measures.${key}`, {
         better,
         pathNew: `${p(args.new)}.measures.${key}`,
       })
@@ -107,18 +110,18 @@ for (const [suffix, profile] of [
       `sonar-${profile}-${scope}`,
       'Functions over cognitive complexity 15 (rule S3776)',
       sonar,
-      `${p(args.old)}.issues.cognitiveHotspots.count`,
+      `${p(args.oldStatic || args.old)}.issues.cognitiveHotspots.count`,
       {
         pathNew: `${p(args.new)}.issues.cognitiveHotspots.count`,
       },
     )
-    row(`sonar-${profile}-${scope}`, 'Open issues', sonar, `${p(args.old)}.issues.total`, {
+    row(`sonar-${profile}-${scope}`, 'Open issues', sonar, `${p(args.oldStatic || args.old)}.issues.total`, {
       pathNew: `${p(args.new)}.issues.total`,
     })
   }
 
 // --- Code (TypeScript compiler cross-check) -----------------------------------------------------
-const code = [newest('code', args.old), newest('code', args.new)]
+const code = [newest('code', args.oldStatic || args.old), newest('code', args.new)]
 for (const scope of ['whole', 'core'])
   for (const [key, label] of [
     ['files', 'Files'],
@@ -190,7 +193,7 @@ for (const key of ['workspace-desktop', 'board-desktop', 'workspace-mobile', 'bo
 }
 
 // --- Stability ----------------------------------------------------------------------------------
-const stab = [newest('stability', args.old), newest('stability', args.new)]
+const stab = [newest('stability', args.oldStatic || args.old), newest('stability', args.new)]
 for (const [path, label] of [
   ['s7.summary.failureRatePct', 's7 two-tab collaboration: failure rate (%)'],
   ['s7.summary.passed', 's7: runs passed'],
@@ -258,7 +261,7 @@ if (args.oldMeasure && args.newMeasure) {
 const out = {
   kind: 'proof-summary',
   date: today(),
-  labels: { old: args.old, new: args.new },
+  labels: { old: args.old, new: args.new, ...(args.oldStatic && { oldStatic: args.oldStatic }) },
   inputs: {
     sonar: sonar.map((f) => f && basename(f)),
     code: code.map((f) => f && basename(f)),
