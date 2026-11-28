@@ -38,7 +38,7 @@ How the failures break down:
 | F2 | Fixed in e625b70 (`storageAccess/{boardId}`) | `functions/src/v2/storage-access.ts` |
 | F3 | Track A (deletion purge) | |
 | F4 | Kept SVG, narrowed everything else (see below) | `storage.rules` (`imageType`) |
-| F5 | Fixed for `projectShares`; one accepted residual through `projectShareViews` (see below) | `firestore.rules` |
+| F5 | Accepted (info). A stricter rule was deployed and reverted on 2026-11-28 (see below) | `firestore.rules` |
 
 **Residual F1 squat (closed).** After e625b70, `manageProject` still let a stranger publish the policy of a project id that no board used yet; the real owner then got "Only the project owner can manage this project" on share and delete. Now:
 
@@ -60,7 +60,7 @@ How the failures break down:
 
 The rule now accepts exactly Excalidraw's image types (svg, png, jpeg, gif, webp, bmp, x-icon, avif, jfif) instead of `image/.*`. Optional further hardening needs a client change in `firebase-cloud-backend.ts`: upload SVG with `Content-Disposition: attachment`, then require it in the rule.
 
-**F5 decision.** `projectShares/{id}` get of a missing document is now allowed only to an account that has a private project with that id (the owner, before the first share). Everyone else is denied whether the document exists or not. The client reads the full document only as an owner, or when the view is missing, and its non-owner callers already treat a denial as "no policy". One residual is accepted: `projectShareViews/{id}` still answers "not found" when there is no policy and "denied" for a restricted one. Board readers resolve inheritance from that view, and denying a missing view would turn every invitee's project listener into an error. With claims, knowing that a project has a policy cannot be used to squat. `boardShares` / `boardShareViews` keep the same pattern by design.
+**F5 decision (revised 2026-11-28).** A rule allowing a missing `projectShares/{id}` only to the owner of a private project with that id was deployed to dev and reverted the same day. On real Firebase, a non-owner's read of a missing policy under that rule never settled. The Firestore SDK holds every listener's updates until all its targets are consistent, so the presentation audience page stopped receiving live head updates, with no error. This was reproduced and isolated on dev: the old rule gave updates in 4/4 runs, the stricter rule in 0/4, both measured 2 minutes after deploy. The finding stays accepted (info): anyone can learn whether a project has a policy. With project claims this knowledge cannot be used to squat. `boardShares` / `boardShareViews` keep the same pattern by design. Lesson: rules changes must be checked against live listeners on real Firebase, not only one-shot reads.
 
 ### F1: project-id squatting (critical)
 

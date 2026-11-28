@@ -171,9 +171,9 @@ async function matrix(label, actor, board, role, section = 'matrix') {
     fbFs.getDocFromServer(fsDoc(actor, 'boardShareViews', b, 'members', users.editorInv.email.toLowerCase())),
   )
   const projectShared = Boolean(await adminGet(`projectShares/${board.projectId}`))
-  // F5 (2026-11-28): a missing projectShares document is readable only by the owner of a private
-  // project with that id, so nobody else learns whether a project has a policy.
-  await check(`fs projectShares get (${projectShared ? 'exists' : 'missing'})`, can(role, ['owner']), () =>
+  // F5 accepted: a missing projectShares document stays readable (the stricter rule froze
+  // non-owner pages' listeners on real Firebase, see firestore.rules); an existing one is owner-only.
+  await check(`fs projectShares get (${projectShared ? 'exists' : 'missing'})`, projectShared ? can(role, ['owner']) : 'allow', () =>
     fbFs.getDocFromServer(fsDoc(actor, 'projectShares', board.projectId)),
   )
   await check('fs projectShares write', 'deny', () => fbFs.setDoc(fsDoc(actor, 'projectShares', board.projectId), { ownerId: actor.uid }, { merge: true }))
@@ -517,8 +517,8 @@ if (only.has('squat')) {
   // 5. F5: a missing project policy is readable only by the project owner.
   const S = await createProject(owner, 'Sec F5 project')
   await L.check('squat', 'owner', 'get missing projectShares of own project', 'allow', () => fbFs.getDocFromServer(fsDoc(owner, 'projectShares', S)))
-  await L.check('squat', 'stranger', 'get missing projectShares of victim project', 'deny', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', S)))
-  await L.check('squat', 'stranger', 'get projectShares of an unknown id', 'deny', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', uuid())))
+  await L.check('squat', 'stranger', 'get missing projectShares of victim project', 'allow', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', S)))
+  await L.check('squat', 'stranger', 'get projectShares of an unknown id', 'allow', () => fbFs.getDocFromServer(fsDoc(attacker, 'projectShares', uuid())))
 }
 
 L.write()

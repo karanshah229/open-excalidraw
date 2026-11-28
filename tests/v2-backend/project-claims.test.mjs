@@ -318,17 +318,17 @@ describe('(d) rules', () => {
     assert.equal((await claimOf(projectId)).ownerId, ownerId, 'unchanged')
   })
 
-  test('F5: a missing projectShares document is readable only by the project owner', async () => {
+  test('F5 (accepted): a missing projectShares document stays readable; an existing one is owner-only', async () => {
+    // The stricter rule froze every listener of non-owner pages on real Firebase (see firestore.rules).
     const { ownerId, projectId } = await ownerProject()
     const owner = idToken(ownerId)
     const stranger = user('stranger').token
     assert.equal((await clientGet(`projectShares/${projectId}`, owner)).status, 404, 'owner: allowed, not found')
-    denied(await clientGet(`projectShares/${projectId}`, stranger), 'stranger, missing policy')
-    denied(await clientGet(`projectShares/${unique('project')}`, stranger), 'stranger, unknown id')
-    denied(await clientGet(`projectShares/${projectId}`, undefined), 'unauthenticated, missing policy')
+    assert.equal((await clientGet(`projectShares/${projectId}`, stranger)).status, 404, 'stranger, missing policy')
+    assert.equal((await clientGet(`projectShares/${unique('project')}`, stranger)).status, 404, 'stranger, unknown id')
     await call(access.manageProject, ownerId, { projectId, action: 'share', policy: { generalAccess: 'restricted', collaborators: {} } })
     ok(await clientGet(`projectShares/${projectId}`, owner), 'owner, existing policy')
-    denied(await clientGet(`projectShares/${projectId}`, stranger), 'stranger, existing policy: same answer as missing')
+    denied(await clientGet(`projectShares/${projectId}`, stranger), 'stranger, existing policy')
     // Accepted residual (documented in dev-security-2026-11-27.md): the PII-free view still tells
     // "no policy" (not found) from "policy you cannot read" (denied); board readers need it.
     const other = await ownerProject()
