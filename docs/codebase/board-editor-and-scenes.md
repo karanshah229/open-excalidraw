@@ -2,13 +2,13 @@
 
 Scope: the `/boards/$boardId` editor route, its hooks and components, the persistence boundary (`features/editor/persistence`), the board core (`features/board-core`: scene stores, session), image handling, import, and the Excalidraw patch. History, collaboration, sharing, slides and the MCP server have their own area docs and appear here only as touchpoints.
 
-Rewritten after the core rework (Phase 3, 2026-11-22). The v1 editor (a 3,762-line `board-editor.tsx` with chunked scenes, generations and fences) is gone; see [ADR 008](../decisions/008-simple-board-core.md) and [phase1-editor-split.md](../rework/phase1-editor-split.md). Line numbers are omitted because they drift; file and function names were checked against the tree.
+Rewritten after the core rework (Phase 3, 2026-11-22). The v1 editor (a 3,762-line `board-editor.tsx` with chunked scenes, generations and fences) is gone; see [ADR 008](../decisions/008-simple-board-core.md) and [phase1-editor-split.md](../rework/phase1-editor-split.md). Updated for `95fbb76` (2026-11-28), which split the client core into smaller modules without changing behaviour: `use-board-persistence.ts` into five hooks and helpers, `v2-board-session.ts` into `session-*`, and the cloud store, local store and live room each into two or three files. Line numbers are omitted because they drift; file and function names were checked against the tree.
 
 ## 1. Purpose and summary
 
-`BoardEditor` (`apps/whiteboard/src/routes/board-editor.tsx`, about 150 lines) only composes hooks and components. Loading, saving, history and collaboration all go through one hook, `useBoardPersistence` (`features/editor/persistence/use-board-persistence.ts`), which wraps a `BoardSession` from `features/board-core`.
+`BoardEditor` (`apps/whiteboard/src/routes/board-editor.tsx`, about 150 lines) only composes hooks and components. Loading, saving, history and collaboration all go through one hook, `useBoardPersistence` (`features/editor/persistence/use-board-persistence.ts`), which wraps a `BoardSession` from `features/board-core`. It composes smaller hooks: `useBoardOpen` (access and first open), `useAccessWatch` (live access changes), `useRoomState` (room UI state) and `useBoardRename`.
 
-- **Loading.** `resolveV2BoardAccess` decides role, metadata and whether the board is cloud or local-only. `prepareV2Scene` runs the lazy migration when the board has no `sceneHeads/{id}` yet. `useBoardSession` loads the head object plus any pending local edits, and the result becomes Excalidraw's `initialData`.
+- **Loading.** `resolveV2BoardAccess` (`v2/board-access.ts`) decides role, metadata and whether the board is cloud or local-only. `openV2Board` (`v2/board-open.ts`) reads the head and its object in parallel with the access reads, and `prepareV2Scene` (same file) runs the lazy migration when the board has no `sceneHeads/{id}` yet. `useBoardSession` loads the head object plus any pending local edits, and the result becomes Excalidraw's `initialData`.
 - **Saving.** Excalidraw `onChange` → `scene-adapter.ts` → `session.saveLocal`. The session writes the local IndexedDB record at once; `CloudSceneStore` uploads one gzip scene object and moves the head with a revision compare-and-swap (450 ms debounce, one save at a time).
 - **Staying consistent.** The session listens to the head and, on shared boards, to the live room. Remote state is merged per element with last-writer-wins (LWW) and applied with `captureUpdate: NEVER`. There are no generations or fences: a conflicting save is merged and retried.
 - **Host features.** Header with breadcrumb and rename, sync-status menu, share and history dialogs, slide frames, `.excalidraw` import, the local MCP bridge, and leave-page protection.
@@ -20,14 +20,23 @@ Cloud scenes are one immutable object per revision, Storage `boards/{boardId}/sc
 | File | Responsibility | Key exports |
 |---|---|---|
 | `routes/board-editor.tsx` | Route composition and early returns (presentation, denied, not found, load failed, loading) | `BoardEditor` |
-| `features/editor/persistence/use-board-persistence.ts` | The persistence boundary: open, session, room state, status, history source, rename, import, MCP bridge members | `useBoardPersistence`, `BoardPersistence`, `SceneImports`, `PersistenceBridge` |
-| `features/editor/persistence/v2/board-access.ts` | Role, metadata, cloud vs local-only, deleted project; lazy migration | `resolveV2BoardAccess`, `prepareV2Scene`, `V2Access` |
+| `features/editor/persistence/use-board-persistence.ts` | The persistence boundary: composes the hooks below with the session, the canvas `initialData`, status, the history source and the Present-role subscription | `useBoardPersistence` (re-exports the types from `persistence-types.ts`) |
+| `features/editor/persistence/persistence-types.ts` | The boundary's types | `BoardPersistence`, `BoardPersistenceOptions`, `SceneImports`, `ImportContext`, `PersistenceBridge` |
+| `features/editor/persistence/use-board-open.ts` | Access and metadata on open, the first-open head and object prefetch, the lazy migration, retry and re-resolve | `useBoardOpen`, `FALLBACK_IDENTITY` |
+| `features/editor/persistence/use-access-watch.ts` | Live access changes: share-view and member-record listeners, the workspace record, polling while denied (B48, B70, B72, B73) | `useAccessWatch` |
+| `features/editor/persistence/use-room-state.ts` | Room mode, peers and cursors, spectator flag, collaboration banner (B55) | `useRoomState`, `RoomState` |
+| `features/editor/persistence/board-rename.ts` | Renaming the open board from the header or the MCP bridge | `useBoardRename` |
+| `features/editor/persistence/editor-bridge.ts` | File imports and the MCP bridge over the scene mirror | `createSceneImports`, `createPersistenceBridge`, `sceneSize` |
+| `features/editor/persistence/v2/board-access.ts` | Role, metadata, cloud vs local-only, deleted project. Never reads scene content | `resolveV2BoardAccess`, `V2Access`, `AllowedV2Access` |
+| `features/editor/persistence/v2/board-open.ts` | The cloud reads of a first open around the access decision, and the lazy migration | `openV2Board`, `openForEditor`, `prepareV2Scene`, `V2OpenPrefetch` |
+| `features/editor/persistence/v2/first-open.ts`, `room-prefetch.ts`, `open-marks.ts` | Metadata for the first-open migration call of a board created on this device; the early room read; DEV-only open-path `performance.mark`s | `firstOpenCreate`, `prefetchRoomElements`, `releaseRoomPrefetch`, `openMark` |
 | `features/editor/persistence/v2/policy-role.ts` | Effective role from board and project policies (no Firebase imports) | `effectiveShareRole`, `roleFromPolicy`, `strongest` |
-| `features/editor/persistence/v2/scene-adapter.ts` | `onChange` → `saveLocal`; remote updates, restores and undo resets → Excalidraw API | `createV2SceneAdapter`, `isGestureActive`, `orderByFractionalIndex`, `GUARD_FALLBACK_MS` |
+| `features/editor/persistence/v2/scene-adapter.ts` | `onChange` → `saveLocal`; remote updates, restores and undo resets → Excalidraw API | `createV2SceneAdapter`, `GUARD_FALLBACK_MS` (re-exports `isGestureActive`, `orderByFractionalIndex`) |
+| `features/editor/persistence/v2/scene-keys.ts` | The adapter's element bookkeeping: the scene this tab last saw (vanished-element tombstones, B01) and fractional keys re-assigned on this canvas only | `isGestureActive`, `orderByFractionalIndex`, `KnownScene`, `LocalKeys` |
 | `features/editor/persistence/v2/history-source.ts` | `BoardHistory` → the `HistoryDialog` contract | `createV2HistorySource`, `CURRENT_VERSION_ID` |
-| `features/editor/persistence/v2/status-map.ts` | `SyncStatus` → header label, close warning, error text | `editorStatusFromSync`, `hasUnsavedV2Changes`, `syncErrorText` |
+| `features/editor/persistence/v2/status-map.ts` | `SyncStatus` → header label, close warning, error text; access and editing flags | `editorStatusFromSync`, `hasUnsavedV2Changes`, `syncErrorText`, `accessFlags`, `editingFlags` |
 | `features/editor/persistence/v2/legacy-draft.ts` | One-time import of unsynced v1 local edits (reads v1 IndexedDB, never writes it) | `readV1CloudDraft` |
-| `features/board-core/*` | The core: `BoardSession` seam, cloud and local scene stores, live room, history client, merge, format | see [§4](#4-data-model) and [realtime-collaboration.md](realtime-collaboration.md) |
+| `features/board-core/*` | The core: `BoardSession` seam, cloud and local scene stores, live room, history client, merge, format | see [§2.1](#21-board-core-modules), [§4](#4-data-model) and [realtime-collaboration.md](realtime-collaboration.md) |
 | `features/scenes/scene-reader.ts`, `scene-reader-v2.ts` | Read-only scene access for thumbnails, export, the share reader and Make a copy; the migration call | `sceneReader`, `loadV2Scene`, `readV2Head`, `ensureV2Head`, `commitV2Scene` |
 | `features/scene/scene-session.ts` | Observable scene snapshot for slides and the presentation page | `createSceneSession` |
 | `features/editor/editor-refs.ts` | Refs shared by the hooks (scene mirror, interaction flags, epoch, API) | `useEditorRefs`, `EditorRefs` |
@@ -38,9 +47,30 @@ Cloud scenes are one immutable object per revision, Storage `boards/{boardId}/sc
 | `features/editor/use-name-editing.ts`, `use-editor-environment.ts`, `canvas-viewport.ts`, `initial-elements.ts`, `library.ts`, `filename.ts`, `capture-update.ts` | Name-edit state, theme push and font preload, zoom padding, `restoreElements` on load, starter libraries, file name, the `NEVER` constant | — |
 | `features/editor/components/*` | `BoardHeader`, `EditorBanners`, `BoardDialogs`, `BoardCanvas`, `BoardMainMenu`, status screens | — |
 | `features/mcp-bridge/*` | WebSocket bridge to the local MCP server and its operations | `useMcpBridge`, `useMcpBridgeSender` |
-| `packages/storage/src/index.ts` | RxDB workspace store: projects and board metadata (no v2 scene content) | `RxDbWorkspaceStore`, `BoardDocument`, `Project` |
-| `packages/storage/src/board-history.ts`, `scene-merge.ts` | v1 local history store and merge. Still in the package; the app reads `boardHistoryStore` only in `legacy-draft.ts`. Trimming is Phase 3b | `boardHistoryStore`, `mergeBoardScenes` |
+| `packages/storage/src/index.ts` | RxDB workspace store: projects and board metadata (no v2 scene content). Since `caa06c2` the types are in `workspace-types.ts`, the RxDB schemas and migrations in `workspace-database.ts`, and the save-acknowledgement rule in `board-acknowledgement.ts` | `RxDbWorkspaceStore`, `BoardDocument`, `Project` |
+| `packages/storage/src/board-history.ts`, `history-*.ts`, `scene-merge.ts` | v1 local history store and merge. `board-history.ts` keeps the writes and builds on `history-content.ts` → `history-outbox.ts` → `history-database.ts`, with records in `history-records.ts` and types in `history-types.ts`. Still in the package; the app reads `boardHistoryStore` only in `legacy-draft.ts`. Trimming is Phase 3b | `boardHistoryStore`, `mergeBoardScenes` |
 | `patches/@excalidraw__excalidraw@0.18.1.patch` | pnpm patch of Excalidraw 0.18.1 (unchanged by the rework) | see [Appendix](#appendix-what-each-excalidraw-patch-hunk-does) |
+
+### 2.1 Board-core modules
+
+`95fbb76` split the three large core classes. Each class keeps its public API and re-exports what moved, so callers did not change.
+
+| Module | Responsibility | Key exports |
+|---|---|---|
+| `board-core/v2-board-session.ts` | The `BoardSession`: local store, cloud store, live room and history composed | `createV2BoardSession` (re-exports `BoardLoadError`, `MAX_SEED_ELEMENTS`) |
+| `board-core/session-parts.ts` | Session options, load error, the room of a board without collaboration, pure load helpers | `V2BoardSessionOptions`, `BoardLoadError`, `OfflineRoom`, `readOnlyAfterFailedLoad`, `withDeviceEdits` |
+| `board-core/session-view.ts` | The session's view of the editor's scene and how local edits, restores and remote updates merge into it (LWW, no I/O) | `SessionView` |
+| `board-core/session-device-writes.ts` | Ordered IndexedDB writes: the view (through `LocalWriteScheduler`) and accepted cloud scenes, coalesced (B11) | `DeviceWrites` |
+| `board-core/session-recovery.ts` | One reconnect or focus recovery at a time, retried with backoff (B18, B60) | `SessionRecovery` |
+| `board-core/session-status.ts` | The `SyncStatus` the session reports | `notLoadedStatus`, `cloudSyncStatus` |
+| `board-core/cloud-scene-store.ts` | Cloud load and save for one board: upload, CAS head, conflict merge and retry | `CloudSceneStore` (re-exports `readCurrentObject`, the `SAVE_*` cadence constants) |
+| `board-core/cloud-object.ts` | Pure scene-object helpers: compose, compare, revision from path, jitter, read the current object | `composeSceneObject`, `sameObjectContent`, `readCurrentObject` |
+| `board-core/cloud-files.ts` | Image bytes: download for an adopted head (known bytes reused, B85), upload once before a commit (B83) | `CloudFiles`, `downloadSceneFiles` |
+| `board-core/cloud-save-queue.ts` | The newest unsaved scene and its waiters (B07), and the save cadence (B06) | `PendingSaves`, `SaveCadence`, `SAVE_MAX_WAIT_MS` |
+| `board-core/local-scene-store.ts` | Local-first records and local checkpoints | `LocalSceneStore`, `mergeScenes` (re-exports the backends) |
+| `board-core/local-backend.ts` | The device key-value port: IndexedDB in the browser, memory in tests | `createIndexedDbBackend`, `MemoryKeyValueBackend`, `KeyValueBackend` |
+| `board-core/local-write-scheduler.ts` | Coalesced local writes: 200 ms after the last edit, at most once per 1–5 s while edits continue | `LocalWriteScheduler` |
+| `board-core/live-room.ts`, `room-elements.ts`, `room-presence.ts` | The live room; see [realtime-collaboration.md](realtime-collaboration.md) | `LiveRoomController`, `RoomElements`, `RoomPresence` |
 
 ## 3. Structure of the editor
 
@@ -49,13 +79,15 @@ flowchart TD
   BE["routes/board-editor.tsx"] --> P["useBoardPersistence"]
   BE --> CI["useCanvasInteraction"] & IMP["useSceneImport"] & LG["useLeaveGuard"] & MC["useMakeCopy"] & MB["useMcpBridge"]
   BE --> UI["BoardHeader · EditorBanners · BoardCanvas · BoardDialogs"]
-  P --> ACC["v2/board-access.ts<br/>resolveV2BoardAccess, prepareV2Scene"]
-  P --> US["board-core/use-board-session.ts"] --> S["v2-board-session.ts (BoardSession)"]
-  S --> LSS["local-scene-store.ts (IndexedDB)"]
-  S --> CSS["cloud-scene-store.ts → firebase-cloud-backend.ts"]
-  S --> LR["live-room.ts → firebase-room-transport.ts"]
+  P --> OPEN["use-board-open.ts"] --> ACC["v2/board-access.ts<br/>resolveV2BoardAccess"]
+  OPEN --> BO["v2/board-open.ts<br/>openV2Board, prepareV2Scene"]
+  P --> AW["use-access-watch.ts"] & RS["use-room-state.ts"] & RN["board-rename.ts"] & EB["editor-bridge.ts"]
+  P --> US["board-core/use-board-session.ts"] --> S["v2-board-session.ts (BoardSession)<br/>+ session-view, session-device-writes,<br/>session-recovery, session-status, session-parts"]
+  S --> LSS["local-scene-store.ts (IndexedDB)<br/>+ local-backend, local-write-scheduler"]
+  S --> CSS["cloud-scene-store.ts → firebase-cloud-backend.ts<br/>+ cloud-object, cloud-files, cloud-save-queue"]
+  S --> LR["live-room.ts → firebase-room-transport.ts<br/>+ room-elements, room-presence"]
   S --> HC["history-client.ts"]
-  P --> AD["v2/scene-adapter.ts"] --> EX["Excalidraw API"]
+  P --> AD["v2/scene-adapter.ts + v2/scene-keys.ts"] --> EX["Excalidraw API"]
   P --> HSRC["v2/history-source.ts → HistoryDialog"]
 ```
 
@@ -71,17 +103,19 @@ flowchart TD
 | `actions` | `renameBoard`, `resolveConflict` (re-reads the head) |
 | `bridge` | Scene-mirror getters and setters and board actions for the MCP bridge |
 
-### 3.2 Effects inside the hook, in source order
+### 3.2 Effects behind the hook
 
-| Effect | Purpose |
-|---|---|
-| Open | Resets per-board state (unless it is an access refresh), then `resolveV2BoardAccess` and `prepareV2Scene` |
-| Session | `useBoardSession(boardId, {...})` with role, identity, owner/project binding, `collaboration` (shared cloud boards only), `onRemote`, `onUndoReset`, `legacyLocalScene`, `maxLiveEditors` |
-| Loaded → `initialData` | The first load sets `initialData` and bumps `canvasEpoch`; a re-created session on the same board merges into the mounted canvas instead |
-| Room | Room mode, peers, spectator flag, collaboration banner, Excalidraw `collaborators` (cursors) |
-| Live access | Re-resolves access, debounced 250 ms, whenever `boardShareViews/{id}`, the caller's `members/{email}` record, the inherited `projectShareViews/{pid}` and its member record change, when a listener is denied, or on a `workspace-changed` event that flips the project-deleted state (B72, B73). An unchanged result is a no-op; lost access unmounts the canvas; a restored project re-creates the session (`epoch` option of `useBoardSession`). Polls every 4 s while denied and every 15 s while the share policy is unavailable (B70) |
-| Present role | `sharingService.subscribeToSharedBoard` feeds `PresentationView` |
-| DEV diagnostics | `window.__boardCoreV2` and `window.__lazyCollab` (DEV and emulator builds only; tests read them) |
+Since `95fbb76` the effects live in the hooks that `useBoardPersistence` composes.
+
+| Effect | Where | Purpose |
+|---|---|---|
+| Open | `useBoardOpen` → `openForEditor` | Resets per-board state (unless it is an access refresh), then `openV2Board` (access plus the head and object prefetch) and `prepareV2Scene` |
+| Session | `useBoardPersistence` | `useBoardSession(boardId, {...})` with role, identity, owner/project binding, `collaboration` (shared cloud boards only), `onRemote`, `onUndoReset`, `legacyLocalScene`, `initialHead`, `maxLiveEditors`, `epoch` |
+| Loaded → `initialData` | `useCanvasScene` (in `use-board-persistence.ts`) | The first load sets `initialData` and bumps `canvasEpoch`; a re-created session on the same board merges into the mounted canvas instead |
+| Room | `useRoomState` | Room mode, peers, spectator flag, collaboration banner, Excalidraw `collaborators` (cursors) |
+| Live access | `useAccessWatch` | Re-resolves access, debounced 250 ms, whenever `boardShareViews/{id}`, the caller's `members/{email}` record, the inherited `projectShareViews/{pid}` and its member record change, when a listener is denied, or on a `workspace-changed` event that flips the project-deleted state (B72, B73). An unchanged result is a no-op; lost access unmounts the canvas; a restored project re-creates the session (`epoch` option of `useBoardSession`). Polls every 4 s while denied and every 15 s while the share policy is unavailable (B70) |
+| Present role | `useBoardPersistence` | `sharingService.subscribeToSharedBoard` feeds `PresentationView` |
+| DEV diagnostics | `useDevDiagnostics` (in `use-board-persistence.ts`) | `window.__boardCoreV2` and `window.__lazyCollab` (DEV and emulator builds only; tests read them) |
 
 ## 4. Data model
 
@@ -91,7 +125,7 @@ flowchart TD
 |---|---|---|
 | Firestore `sceneHeads/{boardId}` | `{ formatVersion: 2, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt: null }` | Clients move it in a transaction; rules require `revision == resource.revision + 1` |
 | Storage `boards/{boardId}/scenes/{revision}-{uuid}.json.gz` | gzip of `{ formatVersion: 2, elements, appState (persisted subset), files: {id → metadata}, fileIds }` | Immutable; created once by an editor |
-| Storage `boards/{boardId}/files/{fileId}` | Image bytes | Immutable; uploaded once (`putFileOnce`) |
+| Storage `boards/{boardId}/files/{fileId}` | Image bytes | Immutable; uploaded once (`CloudFiles.upload` in `cloud-files.ts`) |
 
 `features/board-core/format.ts` mirrors `functions/src/v2/format.ts` (constants, path builders, types, gzip codec). The persisted appState subset is `PERSISTED_APP_STATE_KEYS`; scroll, zoom and selection are not saved.
 
@@ -99,11 +133,11 @@ flowchart TD
 
 | Store | Content | Code |
 |---|---|---|
-| IndexedDB `open-excalidraw-board-core-v2`, store `scenes` | One record per (uid or `local`, board): scene with image bytes, content-based `pending`, `downloaded`, base revision and time | `local-scene-store.ts` (`LocalSceneStore`, `createIndexedDbBackend`) |
+| IndexedDB `open-excalidraw-board-core-v2`, store `scenes` | One record per (uid or `local`, board): scene with image bytes, content-based `pending`, `downloaded`, base revision and time | `local-scene-store.ts` (`LocalSceneStore`), `local-backend.ts` (`createIndexedDbBackend`); writes coalesced by `local-write-scheduler.ts` |
 | Same database, store `checkpoints` | Capped local versions (`LOCAL_CHECKPOINT_CAP` = 50) | `addCheckpoint`, `maybeCheckpoint` |
-| RxDB `agentic-whiteboard-v2` (`projects`, `boards`) | Workspace metadata: names, projects, owner. No v2 scene content | `packages/storage/src/index.ts`, `workspace-api.ts` |
+| RxDB `agentic-whiteboard-v2` (`projects`, `boards`) | Workspace metadata: names, projects, owner. No v2 scene content | `packages/storage/src/index.ts`, `workspace-database.ts`, `workspace-api.ts` |
 | v1 stores (`agentic-whiteboard:shared-drafts`, board history) | Read once by `legacy-draft.ts` on the first v2 open of a cloud board; never written | `readV1CloudDraft` |
-| localStorage | `agentic-whiteboard:library:v1`, theme, sidebar pin; DEV-only `board-core:max-live-editors` | `library.ts`, `use-board-persistence.ts` |
+| localStorage | `agentic-whiteboard:library:v1`, theme, sidebar pin; DEV-only `board-core:max-live-editors` | `library.ts`, `use-board-persistence.ts` (`liveEditorCapOverride`) |
 
 ### 4.3 Versions, revisions and dirtiness
 
@@ -120,7 +154,7 @@ flowchart TD
 1. **Insert.** The image tool, paste or drop adds `files[fileId]` with a `data:` URL. The patch adds the ICO MIME type and a `move` placement cursor.
 2. **Save locally.** The local record keeps the bytes.
 3. **Upload.** `CloudSceneStore` uploads each referenced file once to `boards/{id}/files/{fileId}` (≤ 10 MiB, `image/*`), then the scene object, which carries file metadata and `fileIds` only.
-4. **Hydrate.** On load and on each adopted head, `hydrateObjectFiles` (`scene-reader-core.ts`) downloads missing bytes; known bytes are reused.
+4. **Hydrate.** On load and on each adopted head, `downloadSceneFiles` (`cloud-files.ts`, used by `readHeadScene` in `scene-reader-core.ts`) downloads missing bytes; known bytes are reused.
 5. **Sweep.** The daily `cleanupV2Scenes` deletes a file only if it is older than 1 day and referenced by neither the head nor a retained version (B30). A client that saves after a long offline stretch re-checks and re-uploads files the head does not reference.
 
 `readHeadScene` reports `missingFileIds` (listed files whose bytes could not be downloaded). Bulk export uses `unavailableImageIds()` and fails that board, retryably, when a visible element needs an image that neither the cloud nor local bytes supply (B80). Thumbnails and the presentation page render without the missing image.
@@ -187,7 +221,7 @@ Open file (editors), Save to active file, Export, Save as image, Search, Help, C
 
 ### 5.7 MCP-driven operations
 
-The bridge lives in `features/mcp-bridge` (`use-mcp-bridge.ts`, `operation-dispatch.ts`, `operation-handlers.ts`, `slide-data-operations.ts`). Mutations are refused when `bridge.canMutateCanvas()` is false. See [slides-presentation-mcp.md](slides-presentation-mcp.md).
+The bridge lives in `features/mcp-bridge` (`use-mcp-bridge.ts`, `operation-dispatch.ts`, `operation-handlers.ts`, `workspace-operation-handlers.ts`, `editor-operation-context.ts`, `slide-data-operations.ts`). Mutations are refused when `bridge.canMutateCanvas()` is false. See [slides-presentation-mcp.md](slides-presentation-mcp.md).
 
 ### 5.8 Offline
 
@@ -195,8 +229,8 @@ The bridge lives in `features/mcp-bridge` (`use-mcp-bridge.ts`, `operation-dispa
 |---|---|
 | Edits save to IndexedDB; the cloud save waits for connectivity | `v2-board-session.ts`, `cloud-scene-store.ts` |
 | Reopening offline shows the last downloaded scene plus pending edits | `LocalSceneStore.read` in `load()` |
-| A board never downloaded on this device is read-only (`not-downloaded`, B10) | `v2-board-session.ts` |
-| After reconnect the head is re-read from the server before edits resume (`reconnecting`, B60) | `recover()` / `refreshFromServer()` |
+| A board never downloaded on this device is read-only (`not-downloaded`, B10) | `v2-board-session.ts`, `session-parts.ts` (`readOnlyAfterFailedLoad`) |
+| After reconnect the head is re-read from the server before edits resume (`reconnecting`, B60) | `recover()` (`session-recovery.ts`) / `refreshFromServer()` |
 | Offline ends the undo session | `undoReset$` |
 
 Local-only (guest) boards open even when the build has no Firebase configuration: `useBoardSession` falls back to `localKeyValueBackend()` when `defaultBoardCoreServices()` returns null. Their status is "Synced locally"; it is `pending` (and the leave guard warns) only while a device write is in flight.
@@ -304,7 +338,7 @@ The earlier risks R1–R12 described v1 code (`enqueueSceneSave`, `pendingSceneR
 | R1 | `scene-adapter.ts` `applyRemote` | Remote updates wait while a gesture is active, so a very long gesture delays convergence for that tab. This is deliberate: an `updateScene` mid-gesture drops Excalidraw's in-progress element. |
 | R2 | `cloud-scene-store.ts` | Each save uploads the whole compressed scene (ADR 008 trade-off); fine for boards up to tens of MB. |
 | R3 | `features/mcp-bridge` | The bridge connects to `ws://127.0.0.1:8787` unless `VITE_MCP_BRIDGE_URL` is set; see the MCP area doc for bridge authentication. |
-| R4 | `use-board-persistence.ts` live access | Opening a shared board attaches up to four small Firestore listeners (board and project views and member records), about 2–5 extra reads per open. Each change re-reads the policies once (debounced). |
+| R4 | `use-access-watch.ts` | Opening a shared board attaches up to four small Firestore listeners (board and project views and member records), about 2–5 extra reads per open. Each change re-reads the policies once (debounced). |
 | R5 | `library.ts` | Starter libraries are fetched from `libraries.excalidraw.com` on every open until the user changes the library. |
 
 ### Doc and code disagreements

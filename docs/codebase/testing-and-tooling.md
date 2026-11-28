@@ -11,7 +11,7 @@ How OpenExcalidraw is built, linted, type-checked and tested. All paths are rela
 | `tests/*.test.ts` | Pure Node unit tests run through `tsx` (`board-history-model`, `collab-load-simulation`, `mcp-tools-suite`, `slides-model`, `storage-scene-merge`) |
 | `tests/v2-client/` | Board-core unit tests (`merge`, `cloud-scene-store`, `v2-board-session`, `parity`, with `fakes.ts`) and emulator tests (`emulator-sync`, `emulator-room`) |
 | `tests/v2-wire/` | Editor-wiring unit tests (`scene-adapter`, `boundary`) and the browser E2E (`e2e.mjs`, 20 scenarios; `legacy-fixture.mjs` seeds v1 data with admin writes) |
-| `tests/v2-backend/` | Rules, checkpoint trigger, cleanup, migration, format contract, notes parity, integration, operator script, security findings #11/#13; `trigger.e2e.mjs` against the functions emulator |
+| `tests/v2-backend/` | Rules, checkpoint trigger, cleanup, migration, format contract, notes parity, integration, operator scripts, security findings #11/#13, project claims, storage access, purge of deleted boards (`purge-deleted.test.mjs`, including the `V2_PURGE_ENABLED` switch since `08fba71`); `trigger.e2e.mjs` against the functions emulator |
 | `tests/security-fixes/` | C1 MCP bridge (`mcp-bridge.test.ts`) and C2/C3 backend (`backend.test.mjs`) |
 | `tests/editor/` | `m2-mcp-dispatch.test.ts` (unit) and the browser smoke (`browser-smoke.mjs` via `run-smoke.mjs`) |
 | `tests/*.test.mjs`, `tests/*.mjs` | Puppeteer browser suites (regression list), emulator suites, probes |
@@ -64,7 +64,7 @@ node tests/v2-wire/run-e2e.mjs        # emulators + Vite 5190 + 20 E2E scenarios
 | `test:e2e:metadata` | Build, then `metadata-assets.test.mjs` |
 | `check:images:deployment` | `python3 tests/image-deployment-status.py` (read-only audit of dev and prod) |
 
-Package scripts: `apps/whiteboard` (`dev`, `build`, `check`), `packages/mcp` (`dev`, `build`), `packages/storage` (`build`, `check`), `functions` (`build`, `check`, `backfill:access`).
+Package scripts: `apps/whiteboard` (`dev`, `build`, `check`), `packages/mcp` (`dev`, `build`), `packages/storage` (`build`, `check`), `functions` (`build`, `check`, `backfill:access`, which runs the share-view backfill with `--views-only`, its only mode since `08fba71`).
 
 ## 4. Orchestrators
 
@@ -163,7 +163,7 @@ Every job uploads `.system_generated/**` on failure. The workflow runs on push, 
 
 - **`pnpm-workspace.yaml`**: packages `apps/*`, `functions`, `packages/*`; `patchedDependencies` for `@excalidraw/excalidraw@0.18.1`.
 - **`.worktreeinclude`**: copies the four git-ignored Firebase env files (dev and prod, web and functions) into new worktrees.
-- **`scripts/`**: `generate-code-index.mjs`, `measure/` (metrics harness), `v2/migrate-all.mjs` (operator migration). The `scene-maintenance-*` scripts were deleted.
+- **`scripts/`**: `generate-code-index.mjs`, `measure/` (metrics harness), `proof/` (old-vs-new proof tooling), and the operator scripts in `v2/`: `migrate-all.mjs`, `purge-deleted.mjs` (dry run by default; independent of `V2_PURGE_ENABLED`), `backfill-project-claims.mjs`, `backfill-storage-access.mjs`, `revoke-all-download-tokens.mjs`. The `scene-maintenance-*` scripts were deleted.
 
 ## 10. Observed risks
 

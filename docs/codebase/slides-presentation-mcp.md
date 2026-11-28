@@ -1,6 +1,6 @@
 # Slides, presentations and the MCP agent bridge
 
-Scope: `apps/whiteboard/src/features/slides/*`, `apps/whiteboard/src/routes/presentation.tsx`, `apps/whiteboard/src/features/mcp-bridge/*`, `packages/mcp/src/index.ts`, `packages/mcp/package.json`, `functions/src/slide-notes.ts`, and the wiring in `apps/whiteboard/src/routes/board-editor.tsx`. Code was read on 2026-11-21 at `fcddd8b`; the speaker-notes, presentation and touchpoint parts were updated after the core rework (Phase 3, 2026-11-22). Where the code and the docs disagree, this file follows the code and lists the difference in section 9.
+Scope: `apps/whiteboard/src/features/slides/*`, `apps/whiteboard/src/routes/presentation.tsx`, `apps/whiteboard/src/features/mcp-bridge/*`, `packages/mcp/src/*`, `packages/mcp/package.json`, `functions/src/slide-notes.ts`, and the wiring in `apps/whiteboard/src/routes/board-editor.tsx`. Code was read on 2026-11-21 at `fcddd8b`; the speaker-notes, presentation and touchpoint parts were updated after the core rework (Phase 3, 2026-11-22). The file inventory (§2) was updated for `caa06c2` (2026-11-28), which split `packages/mcp/src/index.ts` into `bridge.ts`, `schemas.ts` and `tools-*.ts`, and split the slides panel, the notes editor, the shared presentation page and the MCP operation handlers into smaller files without changing behaviour. Where the code and the docs disagree, this file follows the code and lists the difference in section 9.
 
 ## 1. Purpose and summary
 
@@ -22,8 +22,8 @@ The MCP bridge is a stdio MCP server (`packages/mcp`) that also runs a WebSocket
 
 ```mermaid
 flowchart LR
-  Agent[MCP client / agent] -- stdio JSON-RPC --> MCP[packages/mcp index.ts<br/>McpServer + WebSocketServer :8787]
-  MCP -- "operation {id,type,...}" --> EA[Editor adapter<br/>board-editor.tsx:2078]
+  Agent[MCP client / agent] -- stdio JSON-RPC --> MCP[packages/mcp index.ts<br/>McpServer + tools-*.ts<br/>BrowserBridge bridge.ts, WebSocketServer :8787]
+  MCP -- "operation {id,type,...}" --> EA[Editor adapter<br/>mcp-bridge/use-mcp-bridge.ts]
   MCP -- "operation" --> PA[Presentation adapter<br/>presentation-data-bridge.ts]
   EA -- "scene / operation_result" --> MCP
   PA -- "scene / operation_result" --> MCP
@@ -39,22 +39,37 @@ flowchart LR
 
 | File | Lines | Responsibility | Key exports |
 |---|---|---|---|
-| `apps/whiteboard/src/features/slides/slide-model.ts` | 95 | Defines a slide (tagged frame), the rational order-key math, ordering, labels and the active-slide fallback | `Slide`, `SlideMetadata`, `slideMetadata`, `compareOrder`, `orderBetween`, `getSlides`, `slideCustomData`, `newSlideData`, `slideLabel`, `activeSlideAfterChange` |
-| `apps/whiteboard/src/features/slides/slide-commands.ts` | 241 | Undoable scene mutations: move, place, remove, convert frames, duplicate, create (shared by the UI and MCP) | `SlideCommand`, `applySlideCommand`, `commitSlideCommand`, `convertSelectedFramesToSlides`, `normalizeDuplicatedSlides`, `duplicateSlide`, `createSlide` |
-| `apps/whiteboard/src/features/slides/notes-store.ts` | 187 | IndexedDB note drafts (`agentic-whiteboard:slide-notes`), the `slideNotes` callable wrapper, note copying, compare-and-swap, dirty scan, bulk replace | `MAX_NOTE_LENGTH`, `NoteDraft`, `RemoteNote`, `noteKey`, `readNoteDraft`, `writeNoteDraft`, `acknowledgeNote`, `callNote`, `copySlideNotes`, `replaceNoteDraft`, `hasDirtyBoardNotes`, `replaceBoardNoteDrafts` |
-| `apps/whiteboard/src/features/slides/slide-notes.tsx` | 295 | Notes editor: autosave, cloud sync every 15 s, conflict UI, read-only mode | `SlideNotes` |
+| `apps/whiteboard/src/features/slides/slide-model.ts` | 108 | Defines a slide (tagged frame), the rational order-key math, ordering, labels and the active-slide fallback | `Slide`, `SlideMetadata`, `slideMetadata`, `compareOrder`, `orderBetween`, `getSlides`, `slideCustomData`, `newSlideData`, `slideLabel`, `activeSlideAfterChange` |
+| `apps/whiteboard/src/features/slides/slide-commands.ts` | 242 | Undoable scene mutations: move, place, remove, convert frames, duplicate, create (shared by the UI and MCP) | `SlideCommand`, `applySlideCommand`, `commitSlideCommand`, `convertSelectedFramesToSlides`, `normalizeDuplicatedSlides`, `duplicateSlide`, `createSlide` |
+| `apps/whiteboard/src/features/slides/notes-store.ts` | 284 | IndexedDB note drafts (`agentic-whiteboard:slide-notes`), the `slideNotes` callable wrapper, note copying, compare-and-swap, the local note log, board-wide note reads and restores for history | `MAX_NOTE_LENGTH`, `NoteDraft`, `RemoteNote`, `noteKey`, `readNoteDraft`, `writeNoteDraft`, `acknowledgeNote`, `callNote`, `copySlideNotes`, `replaceNoteDraft`, `appendNoteLog`, `readLoggedNotesAt`, `readBoardNoteDrafts` |
+| `apps/whiteboard/src/features/slides/slide-notes.tsx` | 148 | Notes editor component: text area, autosave timers (cloud write 600 ms after typing, retry every 15 s), status line, conflict UI, read-only mode | `SlideNotes` |
+| `apps/whiteboard/src/features/slides/notes-session.ts` | 170 | Loading and syncing one slide's notes, split out of `slide-notes.tsx` in `caa06c2`: draft load, cloud write, conflict and failure status | `NotesSession`, `NotesTarget`, `NotesUi` |
 | `apps/whiteboard/src/features/slides/slide-preview-cache.ts` | 40 | Byte-bounded LRU of preview blobs (32 MiB) | `createSlidePreviewCache` |
 | `apps/whiteboard/src/features/slides/slide-preview.tsx` | 103 | Lazy thumbnail or large preview component, IntersectionObserver, blob URL lifetime | `SlidePreviewCacheContext`, `SlidePreview` |
-| `apps/whiteboard/src/features/slides/slide-renderer.ts` | 91 | Frame-cropped PNG export, content fingerprint, serial render queue that runs foreground jobs first | `renderSlide`, `slideRenderKey`, `queuedSlideRender` |
-| `apps/whiteboard/src/features/slides/slides-panel.tsx` | 468 | Slides sidebar tab, navigation, reorder/duplicate/remove, in-editor fullscreen stage, Presenter view launch | `SlidesPanel` |
+| `apps/whiteboard/src/features/slides/slide-renderer.ts` | 92 | Frame-cropped PNG export, content fingerprint, serial render queue that runs foreground jobs first | `renderSlide`, `slideRenderKey`, `queuedSlideRender` |
+| `apps/whiteboard/src/features/slides/slides-panel.tsx` | 383 | Slides sidebar tab, navigation, reorder/duplicate/remove, in-editor fullscreen stage, Presenter view launch | `SlidesPanel` |
+| `apps/whiteboard/src/features/slides/slides-panel-parts.tsx` | 180 | Pieces of the panel since `caa06c2`: presentation controls, per-slide actions, the slideshow stage | `PresentControls`, `SlideActions`, `SlideshowStage` |
 | `apps/whiteboard/src/features/slides/speaker-view.tsx` | 256 | Popup window lifecycle hook and the Presenter view portal (preview, filmstrip, timer, read-only notes) | `useSpeakerWindow`, `SpeakerView` |
 | `apps/whiteboard/src/routes/presentation.tsx` | 491 | Editor-free presentation page for Present-role recipients and `/presentations/$boardId` | `PresentationPage`, `PresentationView` |
-| `apps/whiteboard/src/features/mcp-bridge/mcp-operations.ts` | 292 | Pure helpers for `insert_library_item` templates and `auto_layout` | `ArchitectureTemplateType`, `AutoLayoutOptions`, `generateArchitecturalTemplate`, `computeAutoLayout` |
-| `apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts` | 250 | Data-only MCP operations (slides, notes, preview, sharing) shared by editor and presentation adapters | `SlideDataContext`, `slideDataOperations`, `describeSlides`, `createSlideDataHandler` |
-| `apps/whiteboard/src/features/mcp-bridge/presentation-data-bridge.ts` | 88 | WebSocket adapter for the presentation page (data operations only) | `usePresentationDataBridge` |
-| `packages/mcp/src/index.ts` | 775 | MCP server (32 tools), WebSocket bridge, revision counter, dispatch/timeout | none (entrypoint) |
+| `apps/whiteboard/src/features/slides/presentation-model.ts` | 63 | Pure helpers of the presentation page, moved out of `presentation.tsx` in `caa06c2`: scene and theme, role, render order, key navigation, clock | `presentationScene`, `presentationTheme`, `presentationRole`, `renderOrder`, `navigationTarget`, `formatClock` |
+| `apps/whiteboard/src/features/slides/shared-presenter-view.tsx` | 171 | Views of the presentation page, moved out in `caa06c2`: slide stage, slideshow controls, the Presenter View in the speaker window | `SlideStage`, `SlideshowControls`, `SharedPresenterView` |
+| `apps/whiteboard/src/features/mcp-bridge/use-mcp-bridge.ts` | 228 | The editor's bridge socket: connect, backoff, reconnect on focus, scene publication, dispatch | `useMcpBridge`, `useMcpBridgeSender` |
+| `apps/whiteboard/src/features/mcp-bridge/bridge-protocol.ts`, `operation-dispatch.ts` | 182, 70 | Bridge URL and strict parsing of incoming operations; dispatch to handlers with uniform error replies | `resolveMcpBridgeUrl`, `parseBridgeMessage`, `dispatchBridgeOperation` |
+| `apps/whiteboard/src/features/mcp-bridge/operation-handlers.ts` | 313 | One handler per drawing and slide operation, and the handler map | `editorOperationHandlers`, `editorBridgeOperationTypes` |
+| `apps/whiteboard/src/features/mcp-bridge/workspace-operation-handlers.ts` | 81 | Handlers for `list_projects`, `list_boards`, `create_board`, `rename_board` and `switch_board` (split out in `caa06c2`) | `workspaceHandlers` |
+| `apps/whiteboard/src/features/mcp-bridge/editor-operation-context.ts` | 58 | The editor services every handler receives (split out in `caa06c2`) | `EditorOperationContext`, `Handler` |
+| `apps/whiteboard/src/features/mcp-bridge/mcp-operations.ts` | 206 | Pure helpers for `insert_library_item` templates and `auto_layout` | `ArchitectureTemplateType`, `AutoLayoutOptions`, `generateArchitecturalTemplate`, `computeAutoLayout` |
+| `apps/whiteboard/src/features/mcp-bridge/slide-data-operations.ts` | 298 | Data-only MCP operations (slides, notes, preview, sharing) shared by editor and presentation adapters | `SlideDataContext`, `slideDataOperations`, `describeSlides`, `createSlideDataHandler` |
+| `apps/whiteboard/src/features/mcp-bridge/presentation-data-bridge.ts` | 82 | WebSocket adapter for the presentation page (data operations only) | `usePresentationDataBridge` |
+| `packages/mcp/src/index.ts` | 31 | Entrypoint since `caa06c2`: creates the `McpServer` and the `BrowserBridge`, registers the tool groups, starts the WebSocket server with the bridge security policy | none |
+| `packages/mcp/src/bridge.ts` | 163 | The browser side of the server: connected adapters, the cached scene and selection, the revision counter, `dispatch` with the revision check and timeout, acknowledgements | `BrowserBridge`, `json`, `failure`, `offline` |
+| `packages/mcp/src/tools-canvas.ts` | 266 | 14 tools: capabilities, schema, canvas, selection read, element add/update/delete, clear, slides and notes | `registerCanvasTools` |
+| `packages/mcp/src/tools-layout.ts` | 215 | 10 tools: selection, zoom, find, group/ungroup, export, background, templates, `auto_layout`, `validate_dag` | `registerLayoutTools`, `registerAnalysisTools` |
+| `packages/mcp/src/tools-workspace.ts` | 155 | 8 tools: projects, boards and sharing | `registerWorkspaceTools` |
+| `packages/mcp/src/schemas.ts` | 8 | The shared `expectedRevision` zod schema | `expectedRevision` |
+| `packages/mcp/src/bridge-security.ts` | 131 | Loopback bind, Origin allowlist, optional pairing token | `resolveBridgeSecurityConfig`, `createBridgeClientVerifier`, `isLoopbackHost` |
 | `packages/mcp/package.json` | 26 | `@agentic-whiteboard/mcp`, bin `agentic-whiteboard-mcp` → `dist/index.js`; deps `@modelcontextprotocol/sdk ^1.25.1`, `ws ^8.18.3`, `zod ^3.24.2` | none |
-| `functions/src/slide-notes.ts` | 124 | `slideNotes` onCall: access check, revision CAS, idempotency receipts, history snapshot publish | `slideNotes`, `MAX_NOTE_LENGTH` |
+| `functions/src/slide-notes.ts` | 134 | `slideNotes` onCall: access check, revision CAS, idempotency receipts, history snapshot publish | `slideNotes`, `MAX_NOTE_LENGTH` |
 | `apps/whiteboard/src/routes/board-editor.tsx` (excerpts) | 3762 | Wires the slide tool, labels, duplication hook, `SlidesPanel` and the editor WebSocket adapter | see section 8 |
 
 ## 3. Slide data model
@@ -155,15 +170,17 @@ flowchart LR
 
 ## 5. MCP
 
-> **Line references.** The `board-editor.tsx:<line>` references in this section and in §9 point at the pre-Phase-1 editor (`fcddd8b`). Phase 1 (`fc3513b`) moved the bridge socket and the operation switch to `features/mcp-bridge/use-mcp-bridge.ts`, `operation-dispatch.ts` and `operation-handlers.ts` (and fixed B2: a throwing handler no longer leaves `operationRef` set); Phase 3 did not change the tools. Match the handlers by operation name.
+> **Line references.** The `board-editor.tsx:<line>` references in this section and in §9 point at the pre-Phase-1 editor (`fcddd8b`). Phase 1 (`fc3513b`) moved the bridge socket and the operation switch to `features/mcp-bridge/use-mcp-bridge.ts`, `operation-dispatch.ts` and `operation-handlers.ts` (and fixed B2: a throwing handler no longer leaves `operationRef` set); Phase 3 did not change the tools. `caa06c2` moved the five workspace handlers (`list_projects`, `list_boards`, `create_board`, `rename_board`, `switch_board`) to `workspace-operation-handlers.ts`. Match the handlers by operation name.
+>
+> The `index.ts:<line>` references point at the single-file server before `caa06c2`. The tools now live in `packages/mcp/src/tools-canvas.ts`, `tools-layout.ts` and `tools-workspace.ts` (see §2 for which tools are where); the revision check, dispatch, timeouts, routing and socket handling are in `bridge.ts` (`BrowserBridge`); the `expectedRevision` schema is in `schemas.ts`. The bridge exposure described in §5.2 and S1/S2 was fixed in `2a59f2b` (`bridge-security.ts`: loopback bind, Origin allowlist, optional pairing token). Match the code by tool name.
 
 ### 5.1 Tool catalogue
 
 Revision notes:
 
-- "scene rev" means the server-global `revision`. It is checked **only on the MCP server, against its cached value, before dispatch** (`packages/mcp/src/index.ts:37-46`). The browser does not check it again.
-- Every successful tool response gets `revision` merged in (`index.ts:91`). For responses acknowledged by a scene message, `revision` is the value after the increment.
-- Timeouts are 12 s unless noted as 25 s (`index.ts:44`).
+- "scene rev" means the server-global `revision`. It is checked **only on the MCP server, against its cached value, before dispatch** (`BrowserBridge.dispatch` in `packages/mcp/src/bridge.ts`). The browser does not check it again.
+- Every successful tool response gets `revision` merged in (`bridge.ts`). For responses acknowledged by a scene message, `revision` is the value after the increment.
+- Timeouts are 12 s unless noted as 25 s (the `timeoutMs` default of `dispatch`).
 
 | Tool | Inputs (zod) | Output | Browser operation (file:line) | Revision / conflict semantics |
 |---|---|---|---|---|
@@ -398,7 +415,7 @@ sequenceDiagram
 | Sharing / permissions | `sharingService.getShareConfig`, `saveShareConfig`, `subscribeToSharedBoard` (reads the policy views and the v2 head: `loadV2Scene` plus an `onSnapshot` on `sceneHeads/{id}`); `projectService.manage`; `policyRole` / `strongestRole`; `canReadSpeakerNotes` / `canAccessAsset` in `functions/src/asset-policy.ts` |
 | Auth | `ensureAuthenticatedUser` (anonymous sign-in) before note calls (`presentation.tsx:210`, `slide-data-operations.ts:206`) |
 | Workspace | `workspaceApi.listWorkspace`, `createBoard`, `createProject` and `renameBoard` for the board MCP tools |
-| Settings | `use-mcp-status.ts` probes the same bridge URL and opens throwaway sockets that briefly register as adapters. `vite.config.ts` has `/api/mcp/start` and `/api/mcp/stop` |
+| Settings | `use-mcp-status.ts` probes the same bridge URL and opens throwaway sockets that briefly register as adapters; `mcp-settings-section.tsx` shows the result (split out of `settings-page.tsx` in `caa06c2`). `vite.config.ts` has `/api/mcp/start` and `/api/mcp/stop` |
 | App chrome / theme | `useAppChrome().setPresentationActive` hides the header (`presentation.tsx:42-46`); `useTheme` |
 | Window events | `slide-notes-updated` (MCP note writes → `SlideNotes` reload and presentation notes refetch). The v1 `board-history-local-save` and `board-history-editing-state` events are gone |
 

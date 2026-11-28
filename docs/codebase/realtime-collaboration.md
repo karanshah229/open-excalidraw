@@ -1,6 +1,6 @@
 # Realtime collaboration
 
-Scope: presence, cursors, live element sync, LWW merge, reconnect handling, room cleanup and the Realtime Database (RTDB) rules that enforce them. Rewritten after the core rework (Phase 3, 2026-11-22): the v1 lobby (`activeSessions`), connection epochs, admission and maintenance fences, generation rooms and the abandoned-room compactors are deleted. Design: [ADR 008 §2.3](../decisions/008-simple-board-core.md). File and function names were checked against the tree; line numbers are omitted.
+Scope: presence, cursors, live element sync, LWW merge, reconnect handling, room cleanup and the Realtime Database (RTDB) rules that enforce them. Rewritten after the core rework (Phase 3, 2026-11-22): the v1 lobby (`activeSessions`), connection epochs, admission and maintenance fences, generation rooms and the abandoned-room compactors are deleted. Design: [ADR 008 §2.3](../decisions/008-simple-board-core.md). Updated for `95fbb76` (2026-11-28): `live-room.ts` was split into `room-elements.ts` and `room-presence.ts`, the session into `session-*` files, and the editor's room state moved to `use-room-state.ts`; behaviour did not change. File and function names were checked against the tree; line numbers are omitted.
 
 ## 1. Purpose and summary
 
@@ -10,7 +10,7 @@ Live collaboration runs over RTDB `rooms/{boardId}`. The durable scene is the Fi
 - **Presence** (`rooms/{id}/presence/{sessionId}`): name, colour, avatar, cursor, selection, role, `lastSeen`. Only in collaboration mode.
 - **Element records** (`rooms/{id}/elements/{elementId}` = `{ version, versionNonce, data, updatedBy, updatedAt }`): one complete element per id, written by a transaction that only accepts a winner under LWW (higher `version`, or lower `versionNonce` on a tie).
 
-**Lazy collaboration (B56).** The room runs only for shared cloud boards (`collaboration` in `use-board-persistence.ts`: `isShared`, cloud mode, project not deleted). Private boards have no `boardAccess` mirror, so the rules would deny them. A solo tab subscribes only to `sessions`. When the list reaches two, `LiveRoomController` attaches the element and presence listeners and seeds the elements it has that the persisted head lacks; when the list drops back to one, it tears them down and the session saves the merged scene.
+**Lazy collaboration (B56).** The room runs only for shared cloud boards (`collaboration` from `accessFlags` in `v2/status-map.ts`: `isShared`, cloud mode, project not deleted). Private boards have no `boardAccess` mirror, so the rules would deny them. A solo tab subscribes only to `sessions`. When the list reaches two, `LiveRoomController` attaches the element and presence listeners and seeds the elements it has that the persisted head lacks; when the list drops back to one, it tears them down and the session saves the merged scene.
 
 There are no tokens or fences on writes. Stale writes are harmless because a record must win LWW against what is stored, and every element version is preserved in the next head save.
 
@@ -18,19 +18,23 @@ There are no tokens or fences on writes. Stale writes are harmless because a rec
 
 | File | Responsibility | Key exports |
 |---|---|---|
-| `features/board-core/live-room.ts` | Solo/collab switching, element dedupe against the rendered scene, lost-race re-assertion, presence throttle, idle and blur clearing, reconnect detection, spectator cap | `LiveRoomController`, `isSpectatorSession`, `browserActivitySource`, `RoomIdentity` |
+| `features/board-core/live-room.ts` | Solo/collab switching, session record and role (`canEdit`), reconnect detection, spectator cap; delegates elements and presence to the two modules below | `LiveRoomController`, `isSpectatorSession`, `browserActivitySource`, `RoomIdentity` |
+| `features/board-core/room-elements.ts` | Element records: LWW writes throttled per element (`ELEMENT_WRITE_INTERVAL_MS` 66), oversized records skipped (B54), incoming records deduplicated against the rendered scene (B40), version-checked cleanup after a save | `RoomElements`, `ELEMENT_WRITE_INTERVAL_MS` |
+| `features/board-core/room-presence.ts` | This tab's cursor and selection: throttle, idle and blur clearing (B47), republish on reconnect and on visible (B45); spectators publish nothing | `RoomPresence` |
 | `features/board-core/room-transport.ts` | Transport port and wire helpers | `RoomTransport`, `serializeElement`, `parseElementRecord`, `cleanPayload` |
 | `features/board-core/firebase-room-transport.ts` | RTDB implementation: sessions with `onDisconnect` armed before every write (B49), LWW transactions safe on a cold `null`, version-checked removal, presence; listener counters for tests | `createFirebaseRoomTransport` |
 | `features/board-core/merge.ts` | LWW and version bookkeeping | `mergeElements`, `winsOver`, `compareStamps`, `VersionGuard`, `unpersistedElements` |
-| `features/board-core/v2-board-session.ts` | Owns the room; merges room records into its view, peer persistence fallback, recovery of abandoned-room records on open, reconnect re-read | `createV2BoardSession` |
+| `features/board-core/v2-board-session.ts` | Owns the room; merges room records into its view (`session-view.ts`), peer persistence fallback, recovery of abandoned-room records on open, reconnect re-read (`session-recovery.ts`) | `createV2BoardSession` |
 | `features/board-core/format.ts` | Room record types and constants (`MAX_LIVE_EDITORS` 10, `PRESENCE_THROTTLE_MS` 33, `CURSOR_IDLE_MS` 8,000, `PEER_PERSIST_FALLBACK_MS` 5,000 + `PEER_PERSIST_JITTER_MS` 1,500) | — |
-| `features/editor/persistence/use-board-persistence.ts` | Room mode, peers, spectator flag, collaboration banner, Excalidraw `collaborators` map, `room.setCursor` on pointer moves | `useBoardPersistence` |
+| `features/editor/persistence/use-room-state.ts` | Room mode, peers, spectator flag, collaboration banner, Excalidraw `collaborators` map, `room.setCursor` on pointer moves | `useRoomState` |
+| `features/editor/persistence/use-access-watch.ts` | Re-resolves access while collaborating (share-view listeners, polling while denied) | `useAccessWatch` |
+| `features/editor/persistence/v2/room-prefetch.ts` | Starts the room's first element read while access is still being resolved | `prefetchRoomElements`, `releaseRoomPrefetch` |
 | `features/editor/persistence/v2/scene-adapter.ts` | Applies remote records with `captureUpdate: NEVER`; remote-apply guard with a hidden-tab fallback | `createV2SceneAdapter`, `GUARD_FALLBACK_MS` |
 | `features/collaboration/anonymous-user.ts` | Anonymous names and colours, silent anonymous sign-in, `resolveCollabUser` | `ensureAuthenticatedUser`, `resolveCollabUser` |
 | `features/collaboration/collaborator-bar.tsx`, `types.ts`, `index.ts` | Avatar bar and the `CollaboratorPresence` type | `CollaboratorBar` |
 | `functions/src/v2/room-cleanup.ts` | Conditional RTDB removal with the cold-cache pattern (B22); abandoned-room cleanup | `cleanupRoom`, `removeIf`, `recordPersistedByHead` |
 | `functions/src/v2/cleanup-board.ts` | Daily per-board cleanup, which calls the room cleanup | `cleanupBoard` |
-| `functions/src/project-access.ts`, `index.ts` | The `boardAccess`/`projectAccess` mirror the rules read (`mirrorBoardAccessToRtdb`, `mirrorProjectAccess`) | — |
+| `functions/src/sharing/policy.ts`, `sharing/triggers.ts`, `index.ts` | The `boardAccess`/`projectAccess` mirror the rules read (`mirrorCurrentPolicy`, `mirrorBoardAccessToRtdb`, `mirrorProjectAccess`); `project-access.ts` re-exports them | — |
 
 ## 3. RTDB data tree
 
@@ -86,9 +90,9 @@ The first `.info/connected = true` is not a reconnect (B61). A later one re-join
 |---|---|---|
 | Presence avatars | Other sessions only (own session filtered by session id; your other tabs show). At most 5 avatars plus a `+N` badge | `collaborator-bar.tsx`, `peers$` |
 | Anonymous names and colours | `Anonymous <City>` and a colour from a hash of the uid; signed-in users use their name | `anonymous-user.ts` |
-| Remote cursors and selection | Throttled to 33 ms; cleared on blur, hidden tab and after 8 s idle (B47); republished on reconnect and when visible (B45); no client-clock pruning (B46) | `live-room.ts` `setCursor`, Excalidraw `collaborators` |
+| Remote cursors and selection | Throttled to 33 ms; cleared on blur, hidden tab and after 8 s idle (B47); republished on reconnect and when visible (B45); no client-clock pruning (B46) | `room-presence.ts` `setCursor` (through `LiveRoomController.setCursor`), Excalidraw `collaborators` |
 | Spectator cap | The first 10 editing sessions (`canEdit: true`) by server `joinedAt` (ties by session id) edit; viewer sessions are not ranked; later ones get view mode, the "Viewing mode (Room at editor capacity)" banner, no element writes and no presence. They become editors when a slot frees. DEV/emulator builds read a lower cap from `localStorage["board-core:max-live-editors"]` | `isSpectatorSession`, `spectator$`, `editor-banners.tsx` |
-| Collaboration banner | 700 ms, informational | `use-board-persistence.ts` |
+| Collaboration banner | 700 ms, informational | `use-room-state.ts` |
 | Reconnect banner | "Refreshing board…" while the server head is re-read; read-only | `editor-banners.tsx`, `status.kind === 'reconnecting'` |
 | Hidden tabs | A hidden tab runs no animation frames, so the remote-apply guard also ends after 100 ms (`ca0c937`); without this a background tab swallowed later edits while showing "Synced" | `scene-adapter.ts` |
 | Undo | Native Excalidraw history; remote applies never enter it; cleared on disconnect, `offline`, board change, restore and unmount | `undoReset$`, `scene-adapter.ts` `clearUndo` |
@@ -135,7 +139,7 @@ Rules deny further writes; the session's save is denied and the store goes to `b
 
 ## 8. Cross-area touchpoints
 
-- **Sharing and access**: rules read the `boardAccess`/`projectAccess` mirrors written by `mirrorBoardAccessToRtdb` and `mirrorProjectAccess` (`functions/src/project-access.ts`). Sharing a board while it is open re-resolves access (`markShared`) and restarts the session with the room.
+- **Sharing and access**: rules read the `boardAccess`/`projectAccess` mirrors written by `mirrorBoardAccessToRtdb` and `mirrorProjectAccess` (`functions/src/sharing/policy.ts`, re-exported by `project-access.ts`). A purged board loses its room and `boardAccess` mirror; the `projectAccess` mirror of a purged project is rewritten from its tombstone ([backend-functions.md §3.6](backend-functions.md#36-purge-of-deleted-boards-and-projects)). Sharing a board while it is open re-resolves access (`markShared`) and restarts the session with the room.
 - **Scene persistence**: the session saves the head; `cleanupPersisted` follows each save.
 - **Presentation**: the Present role uses no room; it follows the head through `sharingService.subscribeToSharedBoard`.
 - **Export**: reads the head plus this device's pending local edits, not room records.
