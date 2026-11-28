@@ -15,6 +15,14 @@ export interface FirstOpenCreate {
 }
 
 /**
+ * The board document still carries a scene of its own: a board drawn on before v2 (v1 kept the
+ * scene in the workspace document). Such a board is not opened before its head exists.
+ */
+export function hasLocalScene(document: Pick<BoardDocument, 'scene'>): boolean {
+  return Boolean(document.scene?.elements?.length)
+}
+
+/**
  * The metadata to create, or null when this is not a never-synced board of this user: the board is
  * active, local-only (or its first sync failed) at revision 0, and its project is this user's own
  * live, unshared project (boards of shared projects are created by the server already).

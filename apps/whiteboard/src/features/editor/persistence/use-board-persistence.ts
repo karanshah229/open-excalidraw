@@ -4,7 +4,8 @@
  *
  * Open: resolve access and metadata (use-board-open.ts, v2/board-access.ts) → lazy migration
  * (`migrateBoardToV2`) when the board has no head yet → `useBoardSession` loads the head (+ pending
- * local edits) → the loaded scene becomes Excalidraw's `initialData`.
+ * local edits) → the loaded scene becomes Excalidraw's `initialData`. A board created on this
+ * device opens from this device's copy at once while its head is created in the background.
  * Edit: Excalidraw `onChange` → `session.saveLocal` after real interaction only.
  * Remote: `remote$` / restore / undo resets → the Excalidraw API with
  * `captureUpdate: NEVER` (v2/scene-adapter.ts).
@@ -222,12 +223,15 @@ export function useBoardPersistence(options: BoardPersistenceOptions): BoardPers
     ownerUid: opened?.uid ?? null,
     projectId: allowed?.projectId ?? null,
     boardOwnerId: allowed?.ownerId ?? null,
-    collaboration: flags.collaboration,
+    // A board created here and opened before its head exists becomes shared once the head is
+    // created (use-board-open.ts `creating`): the same session then keeps working.
+    collaboration: flags.collaboration || Boolean(opened?.creating && opened.boardId === boardId),
     getRenderedElements: () => (refs.apiRef.current?.getSceneElementsIncludingDeleted() as any[]) ?? [],
     onRemote: (update) => adapter.applyRemote(update),
     onUndoReset: () => adapter.clearUndo(),
     legacyLocalScene: legacySceneSource(boardId, isLocalOnly, sessionRole === 'viewer'),
     initialHead: open.takeInitialHead,
+    creation: open.takeCreation,
     maxLiveEditors: liveEditorCapOverride(),
     epoch: sessionEpoch,
   })

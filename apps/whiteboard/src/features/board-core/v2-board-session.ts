@@ -21,7 +21,7 @@ import type {
   SaveLocalResult,
   SyncStatus,
 } from './board-session'
-import { CloudSceneStore } from './cloud-scene-store'
+import { CloudSceneStore, type InitialCloudHead } from './cloud-scene-store'
 import { PEER_PERSIST_FALLBACK_MS, PEER_PERSIST_JITTER_MS, type SaveReason, type SceneElement } from './format'
 import { createCloudHistory, createLocalHistory, type HistoryHost, type HistorySaveOptions } from './history-client'
 import { LiveRoomController } from './live-room'
@@ -38,6 +38,7 @@ import {
   type Clock,
   type Connectivity,
 } from './runtime'
+import { SessionCreation, type BoardCreation } from './session-creation'
 import { DeviceWrites } from './session-device-writes'
 import { SessionRecovery } from './session-recovery'
 import {
@@ -53,6 +54,7 @@ import { cloudSyncStatus, notLoadedStatus } from './session-status'
 import { SessionView } from './session-view'
 
 export { BoardLoadError, MAX_SEED_ELEMENTS, type V2BoardSessionOptions } from './session-parts'
+export type { BoardCreation, CreationResult } from './session-creation'
 
 type LocalRecord<E extends SceneElement> = LocalSceneRecord<E> | undefined
 
@@ -92,6 +94,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private peerTimer: unknown = null
   /** B18/B60: re-reads the head after a reconnect (cloud boards). */
   private readonly recovery: SessionRecovery<boolean>
+  /** A board created on this device opened before its head existed: the head's creation (session-creation.ts). */
+  private creation: SessionCreation<E> | null = null
 
   constructor(private readonly options: V2BoardSessionOptions<E>) {
     this.boardId = options.boardId
@@ -221,13 +225,16 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- load ----
 
   async load(): Promise<LoadedBoard<E>> {
+    const cloud = this.cloud
+    const creation = cloud ? this.options.creation?.() : null
     // The abandoned-room read (B21) runs while the scene loads; its result is applied after the
-    // load exactly as before, and ignored when the board turns out read-only.
-    const roomRead = this.liveRoom?.readRecords() ?? null
+    // load exactly as before, and ignored when the board turns out read-only. A board whose head is
+    // still being created has no room access yet: its room is read once the head exists.
+    const roomRead = creation ? null : (this.liveRoom?.readRecords() ?? null)
     roomRead?.catch(() => {})
     const record = await this.local.read()
-    const cloud = this.cloud
     if (!cloud) return this.loadLocalOnly(record)
+    if (creation) return this.loadBeforeHead(cloud, record, creation)
 
     if (record) this.view.reset(record.scene)
     let source: LoadedBoard<E>['source'] = record ? 'local' : 'empty'
@@ -287,6 +294,63 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     console.warn('[board-core] cloud load failed; using the local copy', errorMessage(error))
   }
 
+  /**
+   * A board created on this device (session-creation.ts): this device's copy, or the empty board
+   * (plus any unsynced v1 draft, as on a cloud load), opens at once. The head is created in the
+   * background; the cloud store queues saves until it exists and then saves through the usual CAS.
+   * The head listener and the live room start once the head exists (the rules and the room access
+   * mirror need the board's metadata, which the creation call writes).
+   */
+  private async loadBeforeHead(
+    cloud: CloudSceneStore<E>,
+    record: LocalRecord<E>,
+    source: BoardCreation<E>,
+  ): Promise<LoadedBoard<E>> {
+    cloud.awaitHead()
+    const scene = record
+      ? record.scene
+      : (
+          await withDeviceEdits(undefined, EMPTY_SCENE as BoardScene<E>, {
+            now: this.clock.now(),
+            role: this.role,
+            legacyLocalScene: this.options.legacyLocalScene,
+            isDirty: (merged) => this.view.isDirty(merged),
+          })
+        ).scene
+    this.view.observe(scene.elements)
+    this.view.reset(scene)
+    this.loaded = true
+    // Pending until the head holds it: everything the view has beyond the (empty) base.
+    this.localPending = Boolean(record?.pending) || this.view.isDirty()
+    const creation = new SessionCreation<E>(source, {
+      clock: this.clock,
+      online: () => this.connectivity.online(),
+      stopped: () => this.disposed,
+      created: (initial) => this.headCreated(cloud, initial),
+      failed: (failure) => {
+        cloud.creationFailed(failure)
+        this.refreshStatus()
+      },
+    })
+    this.creation = creation
+    this.watchConnectivity()
+    if (this.liveRoom) this.startRoomOnceDownloaded(cloud, this.liveRoom)
+    void creation.run()
+    this.refreshStatus()
+    return this.loadedBoard(record ? 'local' : 'empty', null, this.status$.get().pending)
+  }
+
+  /** The head exists: it becomes the base (a head with content merges LWW into the view), and what waited is saved. */
+  private async headCreated(cloud: CloudSceneStore<E>, initial: InitialCloudHead<E>): Promise<void> {
+    await cloud.headCreated(initial)
+    if (this.disposed) return
+    this.watchHead(cloud)
+    this.localPending = this.view.isDirty()
+    if (this.localPending) void this.persistView('edit', { immediate: true })
+    this.refreshStatus()
+    await this.recoverRoomRecords(null)
+  }
+
   private async loadLocalOnly(record: LocalRecord<E>): Promise<LoadedBoard<E>> {
     let scene = record?.scene ?? null
     let source: LoadedBoard<E>['source'] = record ? 'local' : 'empty'
@@ -317,6 +381,13 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   }
 
   private startWatchers(cloud: CloudSceneStore<E>): void {
+    if (!this.options.cloud) return
+    this.watchHead(cloud)
+    this.watchConnectivity()
+    if (this.liveRoom) this.startRoomOnceDownloaded(cloud, this.liveRoom)
+  }
+
+  private watchHead(cloud: CloudSceneStore<E>): void {
     const backend = this.options.cloud
     if (!backend) return
     this.unsubscribers.push(
@@ -325,12 +396,16 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         (head) => cloud.notifyHead(head),
         (error) => console.warn('[board-core] head listener failed', error),
       ),
+    )
+  }
+
+  private watchConnectivity(): void {
+    this.unsubscribers.push(
       this.connectivity.subscribe((online) => {
         if (!online) this.handleDisconnect()
         else void this.recover()
       }),
     )
-    if (this.liveRoom) this.startRoomOnceDownloaded(cloud, this.liveRoom)
   }
 
   /** B10: no live room (no broadcast, no seeding) until this session has downloaded the head. */
@@ -500,8 +575,16 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.refreshStatus()
   }
 
-  /** B18/B60: re-read the head from the server before accepting edits again. */
+  /**
+   * B18/B60: re-read the head from the server before accepting edits again. While the head of a
+   * board created here is still being created there is no head to re-read: the creation runs now.
+   */
   private recover(): Promise<void> {
+    if (this.creation && !this.creation.created) {
+      this.cloud?.creationRetrying()
+      this.refreshStatus()
+      return this.creation.run()
+    }
     return this.cloud ? this.recovery.run() : Promise.resolve()
   }
 
@@ -541,6 +624,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.role = role
     if (this.readOnly === 'blocked' && role !== 'viewer') this.readOnly = null
     if (this.canWrite()) this.cloud?.resume()
+    if (this.canWrite() && this.creation && !this.creation.created) void this.recover()
     this.liveRoom?.roleChanged() // the room session's canEdit follows the role
     this.refreshStatus()
   }
@@ -559,6 +643,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     this.disposed = true
     if (this.peerTimer != null) this.clock.clearTimeout(this.peerTimer)
     this.recovery.dispose()
+    this.creation?.dispose()
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
     void this.liveRoom?.stop()
     this.cloud?.dispose()

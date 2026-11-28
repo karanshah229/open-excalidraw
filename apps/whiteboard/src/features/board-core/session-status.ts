@@ -34,6 +34,9 @@ function cloudKind({ cloud, sessionReadOnly, online }: CloudStatusInput, pending
   if (sessionReadOnly === 'blocked' || cloud.phase === 'blocked') return 'blocked'
   if (sessionReadOnly === 'invalid-scene' || cloud.phase === 'conflict') return 'conflict'
   if (sessionReadOnly === 'reconnecting') return 'reconnecting'
+  // A board created on this device whose head is still being created: saves wait for it (B10).
+  // Never "synced"; "saving" while the creation is under way, "error" while it is retried.
+  if (!cloud.hasBase && cloud.creating) return !online ? 'offline' : cloud.phase === 'error' ? 'error' : 'saving'
   // No head downloaded in this session (opened offline, or the download keeps failing after a
   // reconnect): never "synced". Saves wait for the download (B10); recover() retries it.
   if (!cloud.hasBase) return online ? 'error' : 'offline'

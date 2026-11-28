@@ -2,10 +2,20 @@
  * The cloud reads of a board's first open, around the access decision (board-access.ts): the head
  * and its scene object are read in parallel with the access reads, and the lazy migration makes
  * sure the board has a head before the session loads (`prepareV2Scene`).
+ *
+ * A board created on this device (first-open.ts) does not wait for its head: the editor opens this
+ * device's copy at once and the head is created in the background (`CreatingBoard`; the session
+ * queues saves until it exists, board-core/session-creation.ts).
  */
 import { preconnectFirebaseRtdb } from '../../../../lib/firebase'
 import { firestoreValue, workspaceApi } from '../../../workspace/workspace-api'
-import { ensureV2Head, readV2Head, readV2Object, type MigrationOutcome } from '../../../scenes/scene-reader-v2'
+import {
+  ensureV2Head,
+  readV2Head,
+  readV2Object,
+  type MigrationCreate,
+  type MigrationOutcome,
+} from '../../../scenes/scene-reader-v2'
 import type { InitialCloudHead } from '../../../board-core/cloud-scene-store'
 import type { SceneHead } from '../../../board-core/format'
 import { initialFromMigration } from '../../../board-core/scene-reader-core'
@@ -17,12 +27,14 @@ import {
   type PrefetchedHead,
   type V2Access,
 } from './board-access'
-import { firstOpenCreate } from './first-open'
+import { creatingBoard, type CreatingBoard } from './board-creation'
+import { firstOpenCreate, hasLocalScene } from './first-open'
 import { openMark } from './open-marks'
 import { prefetchRoomElements } from './room-prefetch'
 
 export interface V2OpenPrefetch {
-  head: PrefetchedHead
+  /** The head read from the server while access was resolved (never rejects). */
+  head: Promise<PrefetchedHead> | null
   /** The head's scene object, downloading since the head arrived; undefined if it could not be read. */
   object: Promise<InitialCloudHead | undefined> | null
   /**
@@ -30,12 +42,18 @@ export interface V2OpenPrefetch {
    * and empty head, started together with the access reads. Resolves null when it failed.
    */
   created?: Promise<MigrationOutcome | null> | null
+  /**
+   * That board's metadata as the call sends it, when the board is genuinely new on this device (no
+   * local v1 scene): the editor then opens without waiting for the call (`CreatingBoard`).
+   */
+  createdFresh?: MigrationCreate | null
 }
 
 interface OpenReads {
   head: Promise<PrefetchedHead>
   object: Promise<InitialCloudHead | undefined>
   created: Promise<MigrationOutcome | null> | null
+  createdFresh: MigrationCreate | null
 }
 
 /**
@@ -61,15 +79,17 @@ export async function openV2Board(
       started.reads = startOpenReads(boardId, context)
       return started.reads.head
     },
+    createdHere: () => Boolean(started.reads?.createdFresh),
   })
   openMark('access-done')
   const reads = started.reads
   return {
     access,
     prefetch: {
-      head: reads ? await reads.head : undefined,
+      head: reads?.head ?? null,
       object: reads?.object ?? null,
       created: reads?.created ?? null,
+      createdFresh: reads?.createdFresh ?? null,
     },
   }
 }
@@ -79,15 +99,30 @@ export async function openV2Board(
  * also reads the head and object (`openV2Board`) and runs the lazy migration (`prepareV2Scene`),
  * whose head goes to `onInitialHead` for the session's first load; after a migration the access is
  * read again. Stops early (returning the access read so far) once `isActive` turns false.
+ *
+ * A board created on this device (`backgroundCreation`) skips the wait: its creation goes to
+ * `onCreation` and the access returns at once; the editor re-reads the access once the head exists.
  */
 export async function openForEditor(
   boardId: string,
   authUser: AuthUser,
-  options: { refresh: boolean; isActive: () => boolean; onInitialHead: (initial: PreparedV2Scene['initial']) => void },
+  options: {
+    refresh: boolean
+    isActive: () => boolean
+    onInitialHead: (initial: PreparedV2Scene['initial']) => void
+    /** A board created on this device opens before its head exists; the session takes this creation. */
+    onCreation?: (creation: CreatingBoard) => void
+  },
 ): Promise<V2Access> {
   if (options.refresh) return resolveV2BoardAccess(boardId, authUser)
   const { access, prefetch } = await openV2Board(boardId, authUser)
   if (!options.isActive() || access.kind !== 'allowed') return access
+  const creation = options.onCreation ? backgroundCreation(boardId, access, prefetch) : null
+  if (creation) {
+    options.onCreation!(creation)
+    openMark('prepared')
+    return access
+  }
   const { migrated, initial } = await prepareV2Scene(boardId, access, prefetch)
   if (!options.isActive()) return access
   options.onInitialHead(initial)
@@ -105,7 +140,8 @@ export async function openForEditor(
 function startOpenReads(boardId: string, { uid, local }: { uid: string; local: LocalBoard | null }): OpenReads {
   preconnectFirebaseRtdb()
   prefetchRoomElements(boardId)
-  const created = startFirstOpenCreate(boardId, uid, local)
+  const create = local ? firstOpenCreate(local, uid, firestoreValue) : null
+  const created = create && local ? startFirstOpenCreate(boardId, local, create) : null
   const head = readV2Head(boardId).then(
     (value) => {
       openMark('head')
@@ -114,7 +150,8 @@ function startOpenReads(boardId: string, { uid, local }: { uid: string; local: L
     () => undefined,
   )
   const object = head.then((value) => (value ? readObject(boardId, value) : undefined))
-  return { head, object, created }
+  const createdFresh = created && local && !hasLocalScene(local.document) ? create : null
+  return { head, object, created, createdFresh }
 }
 
 async function readObject(boardId: string, head: SceneHead): Promise<InitialCloudHead | undefined> {
@@ -125,14 +162,28 @@ async function readObject(boardId: string, head: SceneHead): Promise<InitialClou
 
 function startFirstOpenCreate(
   boardId: string,
-  uid: string,
-  local: LocalBoard | null,
-): Promise<MigrationOutcome | null> | null {
-  const create = firstOpenCreate(local, uid, firestoreValue)
-  if (!create || !local) return null
+  local: LocalBoard,
+  create: MigrationCreate,
+): Promise<MigrationOutcome | null> {
   return ensureV2Head(boardId, local.document.projectId, { knownMissing: true, create }).catch((error) => {
     console.warn('[board-core] first-open call failed; using the metadata sync', error)
     return null
+  })
+}
+
+/**
+ * The fast open of a board created on this device: only its owner, only a cloud board that is not
+ * shared yet and not in a deleted project, and only when the opener knows the board is new here
+ * (`firstOpenCreate` matched and the board has no local v1 scene). Everything else, legacy boards
+ * that need a migration included, keeps waiting for `prepareV2Scene`.
+ */
+function backgroundCreation(boardId: string, access: AllowedV2Access, prefetch: V2OpenPrefetch): CreatingBoard | null {
+  if (access.mode !== 'cloud' || access.role !== 'owner' || access.isShared || access.projectDeleted) return null
+  const create = prefetch.createdFresh
+  if (!prefetch.created || !create) return null
+  return creatingBoard(prefetch.created, {
+    create: () => ensureV2Head(boardId, access.projectId, { create }),
+    migrate: () => migrateOnOpen(boardId, access, false),
   })
 }
 
@@ -169,7 +220,7 @@ export async function prepareV2Scene(
     const outcome = await prefetch.created
     if (outcome && outcome.status !== 'skipped') return preparedFrom(outcome)
   }
-  const prefetched = prefetch?.head
+  const prefetched = prefetch?.head ? await prefetch.head : undefined
   if (prefetched) return { migrated: false, initial: initialWithObject(prefetched, prefetch?.object) }
   const current = prefetched === undefined ? await readV2Head(boardId).catch(() => undefined) : prefetched
   if (current) return { migrated: false, initial: { head: current } }
@@ -193,7 +244,7 @@ function preparedFrom(outcome: MigrationOutcome): PreparedV2Scene {
   return { migrated, initial: initialFromMigration(outcome.head, migrated && outcome.empty) }
 }
 
-async function migrateOnOpen(
+export async function migrateOnOpen(
   boardId: string,
   access: AllowedV2Access,
   knownMissing: boolean,

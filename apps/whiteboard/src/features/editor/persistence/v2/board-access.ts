@@ -61,6 +61,12 @@ export interface AccessOptions {
   prefetchHead?: (context: { uid: string; local: LocalBoard | null }) => Promise<PrefetchedHead>
   /** First open only (see `parentPolicyFor`): an owner without a local copy does not wait for the parent policy. */
   ownerSkipsParent?: boolean
+  /**
+   * First open only: this device's own board that was never synced (`prefetchHead` started its
+   * first-open call). It has no share policy before that call writes one, so the owner's access is
+   * known without the policy read; the editor reads the access again once the call answered.
+   */
+  createdHere?: () => boolean
 }
 
 type BoardPolicy = BoardShareConfig & { deletedAt?: unknown }
@@ -110,6 +116,7 @@ export async function resolveV2BoardAccess(
   // that project's policy. An owner's own board reads the owner-only policy documents together
   // with their views. An early read that turns out not to be needed is ignored.
   const headRead = caller.uid ? options.prefetchHead?.({ uid: caller.uid, local }) : undefined
+  if (local && caller.uid && caller.ownsLocal && options.createdHere?.()) return ownCopyAccess(local, caller.uid, undefined)
   const readParent = parentPolicyReader()
   if (local?.document.projectId) void readParent(local.document.projectId, caller.ownsLocal)
   const board = await readBoardPolicy(boardId, caller, (view) => readViewParent(view, caller, readParent))

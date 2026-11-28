@@ -78,6 +78,8 @@ export interface CloudState {
   revision: number | null
   /** A server head has been downloaded in this session (saves allowed). */
   hasBase: boolean
+  /** A board created on this device whose head is still being created (saves wait for it; `awaitHead`). */
+  creating?: boolean
   error?: string
   retryAt?: number
 }
@@ -145,6 +147,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   private baseObject: SceneObject<E> | null = null
   private baseFiles: Record<string, SceneFile> = {}
   private hasBase = false
+  /** The head of a board created on this device is being created: no save starts and no empty base is assumed. */
+  private awaitingHead = false
   private inFlight: Promise<void> | null = null
   /** `flush()` was called while a save was in flight: save the newer pending edits right after. */
   private flushRequested = false
@@ -180,7 +184,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       uploadMetadata: () => this.uploadMetadata(),
     })
     this.state$ = new ValueStore<CloudState>(
-      { phase: 'idle', pending: false, revision: null, hasBase: false },
+      { phase: 'idle', pending: false, revision: null, hasBase: false, creating: false },
       shallowEqual,
     )
   }
@@ -229,6 +233,44 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   /**
+   * A board created on this device opens before its head exists (session-creation.ts): edits are
+   * queued as usual, but no save starts, and no empty base is assumed, until `headCreated` hands
+   * over the head the server read or wrote. Then the queued edits go through the normal CAS path.
+   */
+  awaitHead(): void {
+    if (this.hasBase) return
+    this.awaitingHead = true
+    this.publish({})
+  }
+
+  /** The head now exists (the creation call's reply): adopt it as the base and save what waited. */
+  async headCreated(initial: InitialCloudHead<E>): Promise<void> {
+    await this.adoptHead(initial.head, initial.object)
+    this.checkContext()
+    if (!this.awaitingHead) return
+    this.awaitingHead = false
+    this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
+    if (this.pending.snapshot) void this.flush()
+  }
+
+  /** Creating the head failed; the session retries (`retryAt`) or waits for the next reconcile (denied). */
+  creationFailed(failure: { message: string; denied: boolean; retryAt: number | null }): void {
+    if (!this.awaitingHead || this.disposed) return
+    this.publish({
+      phase: failure.denied ? 'blocked' : 'error',
+      error: failure.message,
+      retryAt: failure.retryAt ?? undefined,
+    })
+  }
+
+  /** A creation attempt starts again (reconnect, focus): clear its last failure. */
+  creationRetrying(): void {
+    if (!this.awaitingHead || this.disposed) return
+    const phase = this.state$.get().phase
+    if (phase === 'blocked' || phase === 'error') this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
+  }
+
+  /**
    * Re-reads the head from the server (never the cache; B18, B60) and adopts it
    * if newer. Pending edits are kept (B09).
    */
@@ -236,8 +278,10 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     const head = await this.options.backend.readHead(this.boardId, 'server')
     this.checkContext()
     if (head) await this.adoptHead(head)
-    else if (!this.hasBase) {
-      // New board: an empty base is authoritative only because the server has no head.
+    else if (!this.hasBase && !this.awaitingHead) {
+      // New board: an empty base is authoritative only because the server has no head. Not while
+      // the head is being created (awaitHead): its metadata may not be in the cloud yet, so a client
+      // head would be refused, and the server is about to write the empty head itself.
       this.hasBase = true
       this.baseObject = emptySceneObject<E>()
       this.publish({})
@@ -440,7 +484,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       this.publish({ phase: 'offline' })
       return false
     }
-    return true
+    // B10: the head is still being created; `headCreated` starts the save.
+    return !this.awaitingHead
   }
 
   /** Attempts until committed; a lost CAS backs off, a newer head is merged first (bounded, B16). */
@@ -713,6 +758,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       pending: this.pending.snapshot !== null,
       revision: this.head?.revision ?? null,
       hasBase: this.hasBase,
+      creating: this.awaitingHead,
     })
   }
 }

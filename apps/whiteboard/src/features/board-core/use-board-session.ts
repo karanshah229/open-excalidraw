@@ -10,7 +10,7 @@ import type { InitialCloudHead } from './cloud-scene-store'
 import type { SceneElement } from './format'
 import type { RoomIdentity } from './live-room'
 import { defaultBoardCoreServices, localKeyValueBackend, type BoardCoreServices } from './services'
-import { createV2BoardSession } from './v2-board-session'
+import { createV2BoardSession, type BoardCreation } from './v2-board-session'
 
 export interface UseBoardSessionOptions<E extends SceneElement> {
   enabled?: boolean
@@ -32,6 +32,8 @@ export interface UseBoardSessionOptions<E extends SceneElement> {
   legacyLocalScene?: () => Promise<BoardScene<E> | null>
   /** One-shot head (and known object) for the first load; see `V2BoardSessionOptions.initialHead`. */
   initialHead?: () => InitialCloudHead<E> | Promise<InitialCloudHead<E> | null | undefined> | null | undefined
+  /** A board created on this device that may have no head yet; see `V2BoardSessionOptions.creation`. */
+  creation?: () => BoardCreation<E> | null | undefined
   /** Live editor cap (tests); defaults to MAX_LIVE_EDITORS. */
   maxLiveEditors?: number
   /** Changing it recreates the session (re-reads the head and this device's pending record). */
@@ -98,6 +100,7 @@ export function useBoardSession<E extends SceneElement = SceneElement>(
       getRenderedElements: () => latest.current.getRenderedElements?.() ?? [],
       legacyLocalScene: current.legacyLocalScene,
       initialHead: current.initialHead,
+      creation: current.creation,
       maxLiveEditors: current.maxLiveEditors,
     })
     let cancelled = false

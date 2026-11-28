@@ -25,6 +25,7 @@ const suites = [
       'tests/v2-client/merge.test.ts',
       'tests/v2-client/parity.test.ts',
       'tests/v2-client/v2-board-session.test.ts',
+      'tests/v2-client/fast-create.test.ts',
     ],
   ],
   ['v2-wire', [tsx, '--test', 'tests/v2-wire/scene-adapter.test.ts', 'tests/v2-wire/boundary.test.ts']],

@@ -12,6 +12,7 @@ import { mergeScenes, type LocalSceneRecord } from './local-scene-store'
 import type { LocalWriteSchedulerOptions } from './local-write-scheduler'
 import { rebaseStaleLocal } from './merge'
 import type { RoomTransport } from './room-transport'
+import type { BoardCreation } from './session-creation'
 import { ValueStore, errorMessage, type Clock, type Connectivity, type ErrorClass } from './runtime'
 
 export interface V2BoardSessionOptions<E extends SceneElement> {
@@ -46,6 +47,13 @@ export interface V2BoardSessionOptions<E extends SceneElement> {
    * board's empty head). Called once, by the first load; later loads read from the server.
    */
   initialHead?: () => InitialCloudHead<E> | Promise<InitialCloudHead<E> | null | undefined> | null | undefined
+  /**
+   * A board created on this device that may have no head yet (the opener knows its origin; never
+   * guessed from an empty scene). The first load then opens this device's copy without waiting for
+   * the head, creates the head in the background, and keeps saves queued until it exists
+   * (session-creation.ts). Called once, by the first load; null: load the head as usual.
+   */
+  creation?: () => BoardCreation<E> | null | undefined
   /** Live editor cap (default MAX_LIVE_EDITORS); later joiners are spectators. */
   maxLiveEditors?: number
   peerFallbackMs?: number

@@ -16,6 +16,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   base,
+  settleFirestore,
   target,
   createBoard,
   drawRectangle,
@@ -151,8 +152,11 @@ let projectId
 await scenario('create', 'create board + draw + reload persists; opening writes nothing (B02, B04)', async () => {
   ;({ boardId, projectId } = await createBoard(owner, 'V2 create'))
   await openBoard(owner, boardId)
+  // A board created here opens before its head exists (fast create); the head follows. Read it
+  // once the editor has it: the call publishes the board's Storage access before it answers.
+  await waitForEditorHead(owner)
   const head0 = await readHead(owner, boardId)
-  assert.ok(head0, 'the first head exists on open (lazy migration wrote it)')
+  assert.ok(head0, 'the first head exists after open (the first-open call wrote it)')
   assert.equal(head0.ownerId, ownerUser.uid, 'first head bound to the real owner (B20)')
   assert.equal(head0.projectId, projectId)
   await drawRectangle(owner, 500, 400)
@@ -173,6 +177,202 @@ await scenario('create', 'create board + draw + reload persists; opening writes 
   assert.equal((await readHead(owner, boardId)).revision, before, 'no revision written on open')
   await screenshot(owner, out, '1-create')
 })
+
+/** The open editor's session has a head (read, or written by the first-open call). */
+async function waitForEditorHead(page, timeout = 30_000) {
+  await page.waitForFunction(() => window.__boardCoreV2?.status?.revision != null, { timeout })
+}
+
+/** The canvas is ready, or the page's first-open call is held (the usual open path waits for it). */
+async function waitForCanvasOrHeldCall(page, hold, heldBefore, timeout = 60_000) {
+  const deadline = Date.now() + timeout
+  for (;;) {
+    if (hold.count > heldBefore) return 'held'
+    const ready = await page
+      .evaluate(
+        () =>
+          Boolean(window.__excalidrawAPI) &&
+          window.__excalidrawAPI.getAppState().isLoading === false &&
+          window.__boardCoreV2?.status?.kind !== 'loading',
+      )
+      .catch(() => false)
+    if (ready) return 'canvas'
+    if (Date.now() > deadline) throw new Error('neither a canvas nor a held first-open call')
+    await sleep(50)
+  }
+}
+
+/** Holds `migrateBoardToV2` requests of held pages until `release()`, so a board's head cannot exist meanwhile. */
+function callHold() {
+  const waiting = []
+  const hold = {
+    on: false,
+    get count() {
+      return waiting.length
+    },
+    pass(request) {
+      if (hold.on) waiting.push(request)
+      else void request.continue().catch(() => {})
+    },
+    release() {
+      hold.on = false
+      for (const request of waiting.splice(0)) void request.continue().catch(() => {}) // a reloaded page's request is gone
+    },
+  }
+  return hold
+}
+
+/** A page in `context` whose `migrateBoardToV2` calls go through `hold`. Real Firebase stays unreachable. */
+async function heldPage(context, role, hold) {
+  const page = await context.newPage()
+  await page.setViewport({ width: 1400, height: 900 })
+  page.on('dialog', (dialog) => dialog.accept())
+  page.on('pageerror', (error) => pageErrors.push({ role, error: error.message }))
+  if (target === 'dev') return page
+  await page.setRequestInterception(true)
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (/googleapis\.com|firebaseio\.com|cloudfunctions\.net/.test(url.hostname)) return void request.abort()
+    if (/migrateBoardToV2/.test(url.pathname)) hold.pass(request)
+    else void request.continue().catch(() => {})
+  })
+  return page
+}
+
+/** Live elements of this device's v2 record of the board (what a reload opens before the head exists). */
+const deviceLiveCount = (page, id) =>
+  page.evaluate(async (boardId) => {
+    const firebase = await import('/src/lib/firebase.ts')
+    const key = `${firebase.getFirebaseAuth().currentUser.uid}:${boardId}`
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('open-excalidraw-board-core-v2', 1)
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    try {
+      const record = await new Promise((resolve, reject) => {
+        const request = db.transaction('scenes').objectStore('scenes').get(key)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      return record?.scene.elements.filter((element) => !element.isDeleted).length ?? 0
+    } finally {
+      db.close()
+    }
+  }, id)
+
+async function waitForDeviceRecord(page, id, count, timeout = 10_000) {
+  const deadline = Date.now() + timeout
+  while ((await deviceLiveCount(page, id)) < count) {
+    if (Date.now() > deadline) throw new Error(`device record of ${id} never held ${count} elements`)
+    await sleep(50)
+  }
+}
+
+/** Open-path marks of the current page (DEV builds): ms from the start of access to each milestone. */
+const openTiming = (page) =>
+  page.evaluate(() => {
+    const at = (name) => performance.getEntriesByName(`open:${name}`).at(-1)?.startTime ?? null
+    const start = at('access-start')
+    const since = (name) => (start == null || at(name) == null ? null : Math.round(at(name) - start))
+    const names = ['local-workspace', 'auth', 'access-done', 'prepared', 'opened', 'session-loaded', 'migrated']
+    return {
+      sessionLoadedMs: since('session-loaded'),
+      migratedMs: since('migrated'),
+      marks: Object.fromEntries(names.map((name) => [name, since(name)])),
+    }
+  })
+
+await scenario(
+  'fastcreate',
+  'a board created here opens before its head exists: edits before the head survive a reload, a second tab converges, the head gets them',
+  async () => {
+    const hold = callHold()
+    const context = await browser.createBrowserContext()
+    const page = await heldPage(context, 'fast-a', hold)
+    track('fast-a', page)
+    try {
+      await signIn(page, ownerUser)
+      step('fastcreate: create -> canvas (call not held)')
+      const quick = await createBoard(page, 'V2 fast create')
+      const opened = Date.now()
+      await openBoard(page, quick.boardId)
+      const canvasWallMs = Date.now() - opened
+      const sessions = await page.evaluate(() => window.__boardCoreV2?.sessions)
+      const quickTiming = await openTiming(page)
+      console.log(`  fastcreate: open -> canvas ${canvasWallMs} ms (page load included); marks ${JSON.stringify(quickTiming.marks)}`)
+      await waitForEditorHead(page)
+      // The call also wrote the share policy; the editor re-reads the access and keeps its session.
+      await page.waitForFunction(() => window.__boardCoreV2?.roomMode && window.__boardCoreV2.roomMode !== 'off', {
+        timeout: 15_000,
+      })
+      await sleep(1500)
+      assert.equal(await page.evaluate(() => window.__boardCoreV2?.sessions), sessions, 'the session was not re-created')
+
+      step('fastcreate: open with the creation call held')
+      hold.on = true
+      const { boardId: id } = await createBoard(page, 'V2 fast create held')
+      await openBoard(page, id)
+      assert.equal(await adminDoc(`sceneHeads/${id}`), null, 'the canvas is ready before the head exists')
+      const held = await openTiming(page)
+      assert.ok(held.sessionLoadedMs != null && held.migratedMs == null, `the canvas did not wait for the head (${JSON.stringify(held)})`)
+      assert.equal(await page.evaluate(() => window.__excalidrawAPI.getAppState().viewModeEnabled), false, 'editable before the head exists')
+      await drawRectangle(page, 500, 400)
+      await waitForLiveCount(page, 1, 5000)
+      assert.equal((await status(page)).pending, true, 'the edit waits for the head: close warning armed (B67)')
+      await waitForDeviceRecord(page, id, 1)
+
+      // Reload while the call is still held. Before the workspace sync stored the board's metadata
+      // the reload opens this device's copy at once; after it, the usual path waits for the head.
+      step('fastcreate: reload before the head exists')
+      let heldBefore = hold.count
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const reloaded = await waitForCanvasOrHeldCall(page, hold, heldBefore)
+      console.log(`  fastcreate: after the reload: ${reloaded === 'canvas' ? 'canvas before the head' : 'usual path, waiting for the head'}`)
+      if (reloaded === 'canvas') await waitForLiveCount(page, 1, 15000)
+      assert.equal(await adminDoc(`sceneHeads/${id}`), null, 'still no head after the reload')
+      await settleFirestore(page)
+
+      // A second tab of the same device (same context) opens the board while it is being created.
+      step('fastcreate: a second tab opens the board while it is being created')
+      const second = await heldPage(context, 'fast-b', hold)
+      track('fast-b', second)
+      heldBefore = hold.count
+      await second.goto(`${base}/boards/${id}`, { waitUntil: 'domcontentloaded' })
+      await waitForCanvasOrHeldCall(second, hold, heldBefore)
+
+      step('fastcreate: release the call; the edit made before the head reaches it')
+      hold.release()
+      // Same window: only the front tab renders (Excalidraw finishes loading on an animation frame).
+      await waitForCanvas(second)
+      await waitForLiveCount(second, 1, 15000)
+      await page.bringToFront()
+      await waitForCanvas(page)
+      await waitForLiveCount(page, 1, 15000)
+      await waitForSynced(page, 40_000)
+      assert.deepEqual((await readHead(page, id)).live.length, 1, 'the edit made before the head is in it')
+
+      step('fastcreate: both tabs edit and converge')
+      // Two tabs share one window: only the front one renders (and reports its edits), and keyboard
+      // shortcuts do not reach it reliably, so the element is added through the API.
+      await second.bringToFront()
+      await addElements(second, [{ id: 'fast-second-tab', x: 900, y: 900 }])
+      await waitForLiveCount(second, 2, 5000)
+      await waitForSynced(second, 40_000)
+      await waitConverged([page, second])
+      assert.equal((await readHead(page, id)).live.length, 2)
+      await page.bringToFront()
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await waitForCanvas(page)
+      await waitForLiveCount(page, 2, 15000)
+    } finally {
+      hold.release()
+    }
+    untrack('fast-a')
+    untrack('fast-b')
+    await context.close()
+  },
+)
 
 await scenario('flash', 'delete all + reload shows an empty canvas from the first frame (B01)', async () => {
   await drawRectangle(owner, 300, 600)
