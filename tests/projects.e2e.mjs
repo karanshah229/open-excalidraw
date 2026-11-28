@@ -1,4 +1,5 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
+import { warmFirestoreTriggers } from './helpers/warm-firestore-triggers.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,9 @@ const installed = await fetch(`http://127.0.0.1:29000/.settings/rules.json?ns=${
   body: rules,
 })
 assert.equal(installed.status, 200, 'Repository RTDB rules must compile and install')
+// Trigger effects are awaited with short timeouts below; boot every trigger's worker first.
+const warmup = await warmFirestoreTriggers(db, rtdb)
+console.log(`Firestore triggers warmed in ${warmup.durationMs} ms`)
 const imageData =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOioAAAAASUVORK5CYII='
 const password = 'Project-fixture-123!'
@@ -325,8 +329,11 @@ try {
         async () => (await ref.get()).data()?.ownerId === identities.owner.uid,
         'legacy ownership metadata repaired',
       )
+      // Replaces the policy publishProjectBoard wrote for the board. It keeps the board's project
+      // binding: v2 callables deny a policy bound to no project when the caller names one (B20).
       const policy = {
         boardId: board,
+        projectId: id,
         ownerId: identities.owner.uid,
         boardName: 'Legacy owner board',
         generalAccess: 'restricted',
@@ -1072,6 +1079,9 @@ try {
       async () => (await db.doc(`boardShares/${boardId}`).get()).data().inheritProjectAccess === false,
       'board override committed',
     )
+    // The field above lands in the callable's first (pending) phase, when every store still blocks
+    // access; Done re-enables once manageBoardAccess has committed and refreshed storage access.
+    await owner.waitForFunction(() => !document.querySelector('.google-share-done-btn').disabled)
     const config = (await db.doc(`boardShares/${boardId}`).get()).data()
     assert.ok(config.invitedEmails.includes(identities.viewer.email), 'Restricted preserves individual invitees')
     assert.equal(config.generalAccess, 'restricted')
