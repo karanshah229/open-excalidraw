@@ -21,7 +21,6 @@ import { readCurrentBoardNotes, readVersionBoardNotes, restoreBoardNotes } from 
 import type { EditorRefs } from '../editor-refs'
 import type { EditorInitialData } from '../editor-types'
 import { prepareInitialElements } from '../initial-elements'
-import { loadLibraryItems } from '../library'
 import { useAccessWatch } from './use-access-watch'
 import { useBoardOpen, FALLBACK_IDENTITY } from './use-board-open'
 import { useBoardRename } from './board-rename'
@@ -92,7 +91,6 @@ function initialDataFor(scene: BoardScene<any>, theme: 'light' | 'dark'): Editor
       theme,
       viewBackgroundColor: (scene.appState as Record<string, unknown>).viewBackgroundColor || 'transparent',
     },
-    libraryItems: loadLibraryItems(),
   }
 }
 

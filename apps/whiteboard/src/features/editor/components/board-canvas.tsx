@@ -16,7 +16,7 @@ import type { createSceneSession } from '../../scene/scene-session'
 import type { EditorRefs } from '../editor-refs'
 import type { EditorInitialData } from '../editor-types'
 import type { BoardPersistence } from '../persistence/use-board-persistence'
-import { saveLibraryItems } from '../library'
+import { createLazyLibrary } from '../library'
 import { BoardMainMenu } from './board-main-menu'
 
 const slideFrameTool = { label: 'Slide', createCustomData: newSlideData }
@@ -145,6 +145,8 @@ export const BoardCanvas = memo(function BoardCanvas(props: BoardCanvasProps) {
   const history = persistence.history
   const restorationBlocked = history.restorationBlocked
   const [isSlideStageOpen, setIsSlideStageOpen] = useState(false)
+  // One per Excalidraw mount (same key as <Excalidraw>).
+  const library = useMemo(createLazyLibrary, [boardId, canvasEpoch])
   const canEditMenu = !isReadOnly && !isSpectator
 
   return (
@@ -236,6 +238,7 @@ export const BoardCanvas = memo(function BoardCanvas(props: BoardCanvasProps) {
         }}
         excalidrawAPI={(api) => {
           apiRef.current = api
+          library.attach(api)
           if (import.meta.env.DEV) {
             ;(window as any).__excalidrawAPI = api
             ;(window as any).__centerBoardContent = () => {
@@ -256,7 +259,7 @@ export const BoardCanvas = memo(function BoardCanvas(props: BoardCanvasProps) {
           sendScene()
           triggerAutoCenter()
         }}
-        onLibraryChange={saveLibraryItems}
+        onLibraryChange={library.onLibraryChange}
       >
         <BoardMainMenu canEdit={canEditMenu} onOpenFile={() => importInputRef.current?.click()} />
         <SlidesPanel

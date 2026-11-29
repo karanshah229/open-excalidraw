@@ -16,6 +16,5 @@ export interface EditorInitialData {
   elements: any[]
   appState: any
   files?: BinaryFiles
-  libraryItems: Promise<any[]>
   scrollToContent?: boolean
 }
