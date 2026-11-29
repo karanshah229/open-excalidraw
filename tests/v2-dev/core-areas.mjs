@@ -721,8 +721,11 @@ async function concurrencyOne(ctx, n, secs) {
     for (const id of r.created) {
       const want = r.own[id]
       const got = byId.get(id)
-      if (!got) lost.push(id)
-      else if (want.d && !got.isDeleted) resurrected.push(id)
+      // Absent and deleted are the same to a reader: an element created and deleted between two
+      // saves is never persisted (dirty.ts: a never-persisted tombstone has nothing to persist).
+      if (!got) {
+        if (!want.d) lost.push(id)
+      } else if (want.d && !got.isDeleted) resurrected.push(id)
       else if (!want.d && got.isDeleted) lost.push(`${id} (deleted)`)
       else if (!want.d && (got.x !== want.x || got.y !== want.y)) wrong.push(id)
     }
@@ -763,9 +766,12 @@ async function concurrencyOne(ctx, n, secs) {
   return res
 }
 
+/** Stamp differences; a missing element equals a tombstone (never-persisted deletions are not saved). */
 function diffStamps(a, b) {
   const out = []
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) out.push(`${k}: ${a[k]} vs ${b[k]}`)
+  const gone = (stamp) => stamp === undefined || stamp.endsWith(':D')
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
+    if (a[k] !== b[k] && !(gone(a[k]) && gone(b[k]))) out.push(`${k}: ${a[k]} vs ${b[k]}`)
   return out
 }
 
