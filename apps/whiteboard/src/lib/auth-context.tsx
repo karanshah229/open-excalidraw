@@ -77,7 +77,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOutUser = async () => {
     const auth = getFirebaseAuth()
     if (auth) {
+      const uid = auth.currentUser?.uid
       await signOut(auth)
+      // The signed-out user's cached scene objects are not needed by whoever uses this device next.
+      // Loaded on demand: this module is on the first page, the cache code need not be.
+      if (uid) void import('../features/board-core/object-cache').then((m) => m.deviceObjectCache()?.clearUser(uid))
     }
     setUser(null)
   }

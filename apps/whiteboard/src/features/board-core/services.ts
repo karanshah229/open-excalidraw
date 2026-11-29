@@ -22,6 +22,7 @@ import type { CloudBackend } from './cloud-backend'
 import { createFirebaseCloudBackend } from './firebase-cloud-backend'
 import { createFirebaseRoomTransport, type InstrumentedRoomTransport } from './firebase-room-transport'
 import { MemoryKeyValueBackend, createIndexedDbBackend, type KeyValueBackend } from './local-scene-store'
+import { deviceObjectCache, withObjectCache } from './object-cache'
 
 export interface BoardCoreServices {
   uid(): string | null
@@ -43,9 +44,11 @@ export function defaultBoardCoreServices(): BoardCoreServices | null {
   const rtdb = getFirebaseRtdb()
   if (!auth || !firestore || !storage || !rtdb) return null
   const uid = () => auth.currentUser?.uid ?? null
+  const cloud = createFirebaseCloudBackend({ firestore, storage, uid })
+  const objects = deviceObjectCache()
   return {
     uid,
-    cloud: createFirebaseCloudBackend({ firestore, storage, uid }),
+    cloud: objects ? withObjectCache(cloud, objects) : cloud,
     createRoom: (boardId, sessionId) => createFirebaseRoomTransport({ rtdb, boardId, uid, sessionId }),
     local: localKeyValueBackend(),
   }

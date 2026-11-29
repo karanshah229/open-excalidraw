@@ -109,7 +109,7 @@ export function createCloudHistory<E extends SceneElement>(options: CloudHistory
     const version = await options.backend.readVersion(options.boardId, revision)
     if (!version) throw new Error(`Version ${versionId} not found`)
     const object = (await decodeSceneObjectOffThread(
-      await options.backend.getObject(version.objectPath),
+      await options.backend.getObject(version.objectPath, version.sha256),
     )) as SceneObject<E>
     const known = options.knownFiles()
     const files: Record<string, SceneFile> = {}

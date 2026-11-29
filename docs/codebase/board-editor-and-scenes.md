@@ -69,6 +69,7 @@ Cloud scenes are one immutable object per revision, Storage `boards/{boardId}/sc
 | `board-core/cloud-save-queue.ts` | The newest unsaved scene and its waiters (B07), and the save cadence (B06) | `PendingSaves`, `SaveCadence`, `SAVE_MAX_WAIT_MS` |
 | `board-core/local-scene-store.ts` | Local-first records and local checkpoints | `LocalSceneStore`, `mergeScenes` (re-exports the backends) |
 | `board-core/local-backend.ts` | The device key-value port: IndexedDB in the browser, memory in tests | `createIndexedDbBackend`, `MemoryKeyValueBackend`, `KeyValueBackend` |
+| `board-core/object-cache.ts` | Device cache of scene base objects keyed `{uid}:{objectPath}`: a reopen whose head names a cached object (same SHA-256) skips the Storage download. Newest base per user and board, 200 MB LRU cap, every failure a miss; cleared on sign-out | `ObjectCache`, `withObjectCache`, `deviceObjectCache` |
 | `board-core/local-write-scheduler.ts` | Coalesced local writes: 200 ms after the last edit, at most once per 1–5 s while edits continue | `LocalWriteScheduler` |
 | `board-core/live-room.ts`, `room-elements.ts`, `room-presence.ts` | The live room; see [realtime-collaboration.md](realtime-collaboration.md) | `LiveRoomController`, `RoomElements`, `RoomPresence` |
 
@@ -135,6 +136,7 @@ Since `95fbb76` the effects live in the hooks that `useBoardPersistence` compose
 |---|---|---|
 | IndexedDB `open-excalidraw-board-core-v2`, store `scenes` | One record per (uid or `local`, board): scene with image bytes, content-based `pending`, `downloaded`, base revision and time | `local-scene-store.ts` (`LocalSceneStore`), `local-backend.ts` (`createIndexedDbBackend`); writes coalesced by `local-write-scheduler.ts` |
 | Same database, store `checkpoints` | Capped local versions (`LOCAL_CHECKPOINT_CAP` = 50) | `addCheckpoint`, `maybeCheckpoint` |
+| IndexedDB `open-excalidraw-object-cache-v1`, stores `entries` and `bytes` | Scene base objects this device downloaded or committed, per user (a separate database so adding it needed no upgrade of the scene database, which an older open tab would block) | `object-cache.ts`, wired in `services.ts` (`withObjectCache`) |
 | RxDB `agentic-whiteboard-v2` (`projects`, `boards`) | Workspace metadata: names, projects, owner. No v2 scene content | `packages/storage/src/index.ts`, `workspace-database.ts`, `workspace-api.ts` |
 | v1 stores (`agentic-whiteboard:shared-drafts`, board history) | Read once by `legacy-draft.ts` on the first v2 open of a cloud board; never written | `readV1CloudDraft` |
 | localStorage | `agentic-whiteboard:library:v1`, theme, sidebar pin; DEV-only `board-core:max-live-editors` | `library.ts`, `use-board-persistence.ts` (`liveEditorCapOverride`) |

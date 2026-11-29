@@ -43,7 +43,11 @@ export interface CloudBackend {
   commitHead(boardId: string, baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome>
   /** `metadata` becomes Storage custom metadata (uploaderUid, ownerId, projectId for rules). */
   putObject(path: string, bytes: Uint8Array, contentType: string, metadata?: Record<string, string>): Promise<void>
-  getObject(path: string): Promise<Uint8Array>
+  /**
+   * `sha256` (a head's or version's) lets a device cache answer with bytes it already holds and
+   * that hash to it (object-cache.ts); without it, or without a cache, the object is downloaded.
+   */
+  getObject(path: string, sha256?: string | null): Promise<Uint8Array>
   deleteObject(path: string): Promise<void>
   objectExists(path: string): Promise<boolean>
   /** Versions ordered by revision desc, strictly below `beforeRevision` when given. */

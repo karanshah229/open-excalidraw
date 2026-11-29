@@ -117,9 +117,9 @@ const INSTRUMENT = () => {
           throw error
         }
       })
-      wrap(backend, 'getObject', async (orig, path) => {
+      wrap(backend, 'getObject', async (orig, path, sha256) => {
         const t0 = t()
-        const out = await orig(path)
+        const out = await orig(path, sha256) // sha256 lets the device object cache answer, as in the app
         S.c.getObject++
         S.c.getObjectBytes += out.byteLength
         S.events.push({ k: 'get', t0, t1: t(), bytes: out.byteLength, scene: path.includes('/scenes/') })

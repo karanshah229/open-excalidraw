@@ -322,10 +322,10 @@ Total: about 30 files, **15–20 engineer-days**.
 
 **Yes.** A base object's path (`boards/{id}/scenes/{revision}-{uuid}.json.gz`) is never reused or overwritten: the Storage rules allow create once and no update. So bytes cached under that path are exactly the bytes in the cloud.
 
-- **Store.** A new IndexedDB store `objects` in `open-excalidraw-board-core-v2` (`local-backend.ts`), keyed `{uid}:{objectPath}`, holding the gzip bytes and their SHA-256. Keep the newest base per board, with an overall size cap (for example 200 MB, least recently used out).
+- **Store (as built, `object-cache.ts`).** A separate IndexedDB database `open-excalidraw-object-cache-v1` (stores `entries` and `bytes`), keyed `{uid}:{objectPath}`. Not a store in `open-excalidraw-board-core-v2`: adding one needs a version upgrade, which an open older tab would block, stalling the scene store. Keeps the newest base per user and board, with a 200 MB cap (least recently used out).
 - **Use.** On open, the head read still happens: it applies the rules (revoked access still shows "access denied") and names the current base. If that path is cached and its SHA-256 matches the head's `sha256`, the Storage download is skipped. A mismatch drops the entry and downloads.
 - **Gain.** One Storage round trip and its transfer: about 0.3–1.2 s on dev and 0.91 MB at 5,000 elements. The decode (about 50 ms tasks in a worker, `scene-decode.ts`) still runs.
-- **Exposure.** No new data on the device: the local scene record (`local-scene-store.ts`) already holds the merged scene with image bytes per user. The cache is keyed by user like that record and is cleared with it.
+- **Exposure.** No new data on the device: the local scene record (`local-scene-store.ts`) already holds the merged scene with image bytes per user. The cache is keyed by user like that record. The local scene record is never cleared in code today, so the cache instead drops the signed-out user's entries on sign-out.
 
 **Fit with deltas.** The cache holds bases; deltas are always read fresh, which is small. A board edited by others since the last visit usually has a new compacted base, so that reload downloads once and caches it. Solo and quiet boards hit the cache. A later step could skip even that download: the server writes a digest of the base's element stamps into the head, and a tab that rebuilds the same content from its cached base plus the deltas it knows adopts the head without a download.
 

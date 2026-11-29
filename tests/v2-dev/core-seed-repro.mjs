@@ -28,6 +28,8 @@ await L.waitForSynced(B, 300_000)
 await B.goto(L.base, { waitUntil: 'domcontentloaded' })
 await L.settleFirestore(B)
 // Block B's scene object downloads (a Storage hiccup) and reopen.
+// Drop the device object cache first, or the reopen would not download the object at all.
+await B.evaluate(() => new Promise((done) => { const r = indexedDB.deleteDatabase('open-excalidraw-object-cache-v1'); r.onsuccess = r.onerror = r.onblocked = () => done() }))
 await B.setRequestInterception(true)
 B.on('request', (request) => {
   const url = request.url()

@@ -93,10 +93,8 @@ export async function readCurrentObject<E extends SceneElement>(
 ): Promise<{ head: SceneHead; object: SceneObject<E> }> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return {
-        head,
-        object: (await decodeSceneObjectOffThread(await backend.getObject(head.objectPath))) as SceneObject<E>,
-      }
+      const bytes = await backend.getObject(head.objectPath, head.sha256)
+      return { head, object: (await decodeSceneObjectOffThread(bytes)) as SceneObject<E> }
     } catch (error) {
       if (classifyError(error) !== 'not-found' || attempt >= 5) throw error
       head = await nextHead(backend, boardId, head, error, () => wait(200 * (attempt + 1)))
