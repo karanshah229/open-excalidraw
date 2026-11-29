@@ -1,5 +1,6 @@
 /** Firebase implementation of `CloudBackend` (Firestore head/versions + Storage objects). */
 import {
+  Bytes,
   collection,
   doc,
   getDoc,
@@ -21,7 +22,9 @@ import {
 import { deleteObject, getBytes, getMetadata, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage'
 import type { CloudBackend, CommitOutcome, HeadWrite, SceneDeltaRecord } from './cloud-backend'
 import {
+  DELTA_FORMAT_VERSION,
   SCENE_FORMAT_VERSION,
+  sceneDeltaPath,
   sceneDeltasPath,
   sceneHeadPath,
   sceneVersionPath,
@@ -118,6 +121,34 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
     },
 
     /**
+     * A set in a transaction without reads, as commitHead: one commit request that fails fast
+     * offline and is never applied to the local cache, so the delta listener only sees accepted
+     * deltas. The rules allow create only; a set on an existing id is an update, which they deny.
+     */
+    async createDelta(boardId, deltaId, delta) {
+      const uid = deps.uid()
+      if (!uid) throw new NotSignedInError()
+      const reference = doc(firestore, sceneDeltaPath(boardId, deltaId))
+      await runTransaction(firestore, (transaction) => {
+        transaction.set(reference, {
+          formatVersion: DELTA_FORMAT_VERSION,
+          baseRevision: delta.baseRevision,
+          body: Bytes.fromUint8Array(delta.body),
+          sizeBytes: delta.body.byteLength,
+          elementCount: delta.elementCount,
+          createdAt: serverTimestamp(),
+          createdBy: uid,
+        })
+        return Promise.resolve()
+      })
+    },
+
+    async readDelta(boardId, deltaId) {
+      const snapshot = await getDocFromServer(doc(firestore, sceneDeltaPath(boardId, deltaId)))
+      return snapshot.exists() ? deltaRecord(snapshot) : null
+    },
+
+    /**
      * One write, with the security rules as the compare-and-swap (dev stress 2026-11-27, finding 8:
      * the read + commit transaction took 1.5 s and capped a board at 20-35 commits per minute).
      *
@@ -138,7 +169,7 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
       const uid = deps.uid()
       if (!uid) throw new NotSignedInError()
       const fields = {
-        formatVersion: SCENE_FORMAT_VERSION,
+        formatVersion: write.formatVersion ?? SCENE_FORMAT_VERSION,
         revision: (baseRevision ?? 0) + 1,
         objectPath: write.objectPath,
         sha256: write.sha256,

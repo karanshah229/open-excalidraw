@@ -16,7 +16,8 @@ import type { SaveReason, SceneElement } from './format'
  * - Minimum interval 2 s between the starts of two debounced saves, and at least twice the
  *   previous save's duration (capped at 15 s): a save on dev takes about 1-2 s (upload + CAS), so
  *   the loop spends at most about half its time saving, and large boards whose saves take longer
- *   (packing and uploading 5-9 MB) back off on their own.
+ *   (packing and uploading 5-9 MB) back off on their own. A delta save (one Firestore create,
+ *   about 0.4 s) stays at the 2 s floor with the same formula.
  * `flush()` (pagehide, collaboration, restore, named checkpoints) ignores both and saves now.
  */
 export const SAVE_MAX_WAIT_MS = 3_000
@@ -28,6 +29,8 @@ export interface SaveRequest {
   label?: string | null
   /** Write a revision even if content equals the head (named checkpoints). */
   force?: boolean
+  /** A new base object and head even when delta saves are on (a whole scene, e.g. Make a copy). */
+  fullWrite?: boolean
 }
 
 export interface PendingSave<E extends SceneElement> {
@@ -37,6 +40,7 @@ export interface PendingSave<E extends SceneElement> {
   label: string | null
   /** Write a revision even if content equals the head (named checkpoints). */
   force: boolean
+  fullWrite: boolean
   resolvers: Array<{ resolve: () => void; reject: (error: unknown) => void }>
 }
 
@@ -103,6 +107,7 @@ function nextPending<E extends SceneElement>(
     reason: keepPrevious ? previous.reason : reason,
     label: request.label ?? (keepPrevious ? previous.label : null),
     force: Boolean(request.force || previous?.force),
+    fullWrite: Boolean(request.fullWrite || previous?.fullWrite),
     resolvers: [...(previous?.resolvers ?? []), resolver],
   }
 }

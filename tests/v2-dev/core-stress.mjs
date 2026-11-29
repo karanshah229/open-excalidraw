@@ -51,7 +51,8 @@ async function userPage(label, b = browser) {
 }
 
 const withTimeout = (p, ms) => Promise.race([p, sleep(ms).then(() => 'timeout')])
-const commitsSince = async (page, t0) => (await L.events(page, t0)).filter((e) => e.k === 'commit')
+// A save is a head commit or, with delta saves on, a delta document.
+const commitsSince = async (page, t0) => (await L.events(page, t0)).filter((e) => e.k === 'commit' || e.k === 'delta')
 
 async function waitCommit(page, t0, predicate = () => true, timeout = 600_000) {
   const deadline = Date.now() + timeout
@@ -102,6 +103,7 @@ async function sizeArea() {
       log(`size ${n}: create board`)
       const { boardId } = await L.createBoard(owner, `Size ${n}`)
       row.boardId = boardId
+      row.deltaSaves = await L.pageDeltaSaves(owner)
       await L.openBoard(owner, boardId)
       await L.waitForSynced(owner)
       const before = await L.counters(owner)
@@ -136,8 +138,10 @@ async function sizeArea() {
         headElementCount: headScene.head.elementCount,
         revision: headScene.head.revision,
       }
+      row.storage.pendingDeltas = (await L.adminDeltas(boardId)).length
+      row.storage.savedAs = commit.k
       const ownerEls = await L.pageElements(owner)
-      row.headVsEditor = L.compareElements(ownerEls, headScene.object.elements)
+      row.headVsEditor = L.compareElements(ownerEls, (await L.adminScene(boardId)).object.elements)
       row.pack = await benchPack(owner)
       // A single small edit on the big board: edit → commit, main-thread cost.
       const pt1 = await L.pageNow(owner)
@@ -152,6 +156,8 @@ async function sizeArea() {
       const c1 = await waitCommit(owner, t1)
       await L.waitForSynced(owner, 300_000)
       row.singleEdit = {
+        savedAs: c1.k,
+        bytes: c1.bytes,
         editToCommitMs: Math.round(c1.t1 - t1),
         ...L.ltSummary(await L.longtasks(owner, pt1)),
       }
@@ -168,7 +174,7 @@ async function sizeArea() {
       await owner.evaluate(() => window.__excalidrawAPI.setActiveTool({ type: 'selection' }))
       await L.waitForSynced(owner, 300_000)
       const finalEls = await L.pageElements(owner)
-      const finalHead = await L.adminHeadScene(boardId)
+      const finalHead = await L.adminScene(boardId)
       row.finalHeadVsEditor = L.compareElements(finalEls, finalHead.object.elements)
       // Cold open in a fresh context.
       log(`size ${n}: cold open`)
@@ -224,6 +230,7 @@ async function imagesArea() {
   const fileUploads = ev.filter((e) => e.k === 'putFile')
   const res = {
     boardId,
+    deltaSaves: await L.pageDeltaSaves(owner),
     images: count,
     avgImageKB: L.kb(files.reduce((t, f) => t + f.bytes, 0) / count),
     addMs,
@@ -232,8 +239,8 @@ async function imagesArea() {
     counters: L.diffCounters(await L.counters(owner), before),
     mainThread: L.ltSummary(await L.longtasks(owner, pt0)),
   }
-  const headScene = await L.adminHeadScene(boardId)
-  res.head = { gzKB: L.kb(headScene.gzBytes), fileIds: headScene.object.fileIds.length, docBytes: headScene.head._docBytes }
+  const headScene = await L.adminScene(boardId)
+  res.head = { gzKB: L.kb(headScene.gzBytes), fileIds: headScene.object.fileIds.length, docBytes: headScene.head._docBytes, pendingDeltas: headScene.pendingDeltas }
   const stored = await L.adminObjects(boardId, 'files')
   res.storedFiles = stored.length
   res.storedFilesMB = L.mb(stored.reduce((t, f) => t + f.size, 0))

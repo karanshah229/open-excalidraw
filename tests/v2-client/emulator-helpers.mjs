@@ -198,7 +198,7 @@ export async function seedBoard({ ownerId, boardId, projectId, share = null }) {
 export function session(
   c,
   boardId,
-  { projectId, ownerId, role = 'owner', room = false, local, connectivity, getRenderedElements } = {},
+  { projectId, ownerId, role = 'owner', room = false, local, connectivity, getRenderedElements, deltaSaves = false } = {},
 ) {
   const remotes = []
   const options = {
@@ -215,8 +215,17 @@ export function session(
     connectivity: connectivity ?? new ManualConnectivity(true),
     activity: { subscribe: () => () => {} },
     getRenderedElements,
-    // Fast save cadence, kept well below the (shortened) peer fallback as in production.
-    cloudOptions: { debounceMs: 30, maxWaitMs: 200, minIntervalMs: 50, conflictBaseMs: 20, retryBaseMs: 200, retryMaxMs: 1000 },
+    // Fast save cadence, kept well below the (shortened) peer fallback as in production. Delta saves
+    // are chosen per session (not from VITE_DELTA_SAVES), so the full-write suites stay as they are.
+    cloudOptions: {
+      debounceMs: 30,
+      maxWaitMs: 200,
+      minIntervalMs: 50,
+      conflictBaseMs: 20,
+      retryBaseMs: 200,
+      retryMaxMs: 1000,
+      deltaSaves,
+    },
     peerFallbackMs: 400,
     peerJitterMs: 100,
   }

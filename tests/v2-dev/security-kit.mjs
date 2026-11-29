@@ -393,6 +393,28 @@ export async function commitHead(actor, boardId, baseRevision, write, { revision
   })
 }
 
+/**
+ * A delta document as the app writes it (delta saves): a set in a transaction without reads, so the
+ * rules evaluate a create (an existing id is an update, which they deny). `fields` overrides keys.
+ */
+export async function createDeltaAs(actor, boardId, { id = `sec-${uuid()}`, baseRevision = 1, elements = [rect('d')], fields = {} } = {}) {
+  const body = format.encodeDeltaBody({ elements, files: {}, fileIds: [] })
+  const reference = fbFs.doc(actor.fs, 'sceneHeads', boardId, 'deltas', id)
+  await fbFs.runTransaction(actor.fs, async (tx) => {
+    tx.set(reference, {
+      formatVersion: 1,
+      baseRevision,
+      body: fbFs.Bytes.fromUint8Array(body),
+      sizeBytes: body.byteLength,
+      elementCount: elements.length,
+      createdAt: fbFs.serverTimestamp(),
+      createdBy: actor.uid,
+      ...fields,
+    })
+  })
+  return id
+}
+
 /** Full client save: read head, upload object, CAS head. Returns { revision, objectPath }. */
 export async function saveScene(actor, boardId, elements, { reason = 'edit', label = null, files = {} } = {}) {
   const head = await readHeadAs(actor, boardId)

@@ -52,6 +52,9 @@ const INSTRUMENT = () => {
       getObjectBytes: 0,
       deleteObject: 0,
       readHead: 0,
+      deltaOk: 0,
+      deltaBytes: 0,
+      deltaError: 0,
       roomWrite: 0,
       roomWriteBytes: 0,
       roomWriteFail: 0,
@@ -94,6 +97,21 @@ const INSTRUMENT = () => {
         } catch (error) {
           S.c.commitError++
           S.events.push({ k: 'commitError', t0, t1: t(), msg: String(error?.code ?? error?.message ?? error) })
+          throw error
+        }
+      })
+      // Delta saves (VITE_DELTA_SAVES on the dev server): one Firestore create per save.
+      wrap(backend, 'createDelta', async (orig, boardId, deltaId, delta) => {
+        const t0 = t()
+        try {
+          const out = await orig(boardId, deltaId, delta)
+          S.c.deltaOk++
+          S.c.deltaBytes += delta.body.byteLength
+          S.events.push({ k: 'delta', t0, t1: t(), n: delta.elementCount, bytes: delta.body.byteLength })
+          return out
+        } catch (error) {
+          S.c.deltaError++
+          S.events.push({ k: 'deltaError', t0, t1: t(), msg: String(error?.code ?? error?.message ?? error) })
           throw error
         }
       })
@@ -401,6 +419,54 @@ export async function adminHeadScene(boardId) {
   if (!head) return null
   const { object, gzBytes, jsonBytes } = await adminObject(head.objectPath)
   return { head, object, gzBytes, jsonBytes }
+}
+
+/** Pending delta documents of a test board (delta saves): count and body bytes. */
+export async function adminDeltas(boardId) {
+  assertTestBoard(await adminHead(boardId))
+  const snap = await devAdmin().db.collection(`sceneHeads/${boardId}/deltas`).get()
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+}
+
+/**
+ * What a reader shows: the head's object with the pending deltas folded in (the server's fold, as
+ * compaction writes it). Without deltas it is the head's object (adminHeadScene).
+ */
+export async function adminScene(boardId) {
+  const scene = await adminHeadScene(boardId)
+  if (!scene) return null
+  const deltas = await adminDeltas(boardId)
+  if (!deltas.length) return { ...scene, pendingDeltas: 0, pendingDeltaBytes: 0 }
+  const format = await import(new URL('../../functions/lib/v2/format.js', import.meta.url).href)
+  const { foldDeltas } = await import(new URL('../../functions/lib/v2/merge.js', import.meta.url).href)
+  const foldable = deltas.map((d) => ({
+    id: d.id,
+    createdAtMs: d.createdAt?.toMillis?.() ?? Date.now(),
+    body: format.decodeDeltaBody(new Uint8Array(d.body)),
+  }))
+  return {
+    ...scene,
+    object: foldDeltas(scene.object, foldable, Date.now()),
+    pendingDeltas: deltas.length,
+    pendingDeltaBytes: deltas.reduce((t, d) => t + (d.sizeBytes ?? 0), 0),
+  }
+}
+
+/** The page's build saves deltas (VITE_DELTA_SAVES=true on the dev server). */
+export const pageDeltaSaves = (page) =>
+  page.evaluate(async () => (await import('/src/features/board-core/cloud-scene-store.ts')).deltaSavesEnabled())
+
+/** Saves (head commits or deltas), bytes and pending deltas from page counter diffs and the board. */
+export async function saveStats(boardId, counters, minutes) {
+  const saves = counters.commitOk + counters.deltaOk
+  const deltas = await adminDeltas(boardId)
+  return {
+    savesPerMin: +(saves / minutes).toFixed(1),
+    deltasPerMin: +(counters.deltaOk / minutes).toFixed(1),
+    headCommitsPerMin: +(counters.commitOk / minutes).toFixed(1),
+    bytesPerSave: saves ? Math.round((counters.putSceneBytes + counters.deltaBytes) / saves) : null,
+    deltasPending: deltas.length,
+  }
 }
 
 export async function adminVersions(boardId) {

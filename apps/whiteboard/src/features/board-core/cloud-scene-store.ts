@@ -24,9 +24,15 @@
  * base object merged LWW with every pending delta of the board. Loads and recoveries read the
  * deltas in parallel with the head; the session's delta listener feeds `notifyDeltas`. Saves,
  * dirtiness and the room's "already persisted" checks all compare with that persisted scene.
+ *
+ * Delta writes (phase 3, behind `deltaSaves` / VITE_DELTA_SAVES; design §2.2, §4.2-4.7): a plain
+ * edit on a board with a head writes one delta document with this tab's changed elements instead of
+ * a base object and a head move. Restore, import, named versions, forced and whole-scene writes, a
+ * new board's first save and a delta whose gzip body exceeds MAX_DELTA_BODY_BYTES stay full writes.
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend, CommitOutcome, DeltaChanges, HeadWrite, SceneDeltaRecord } from './cloud-backend'
+import { SceneContentTracker } from './dirty'
 import { CloudFiles } from './cloud-files'
 import {
   PendingSaves,
@@ -37,6 +43,7 @@ import {
   type SaveRequest,
 } from './cloud-save-queue'
 import {
+  composeSceneDelta,
   composeSceneObject,
   emptySceneObject,
   fullJitter,
@@ -45,11 +52,14 @@ import {
   sameObjectContent,
 } from './cloud-object'
 import {
+  MAX_DELTA_BODY_BYTES,
   SAVE_DEBOUNCE_MS,
   SCENE_CONTENT_TYPE,
+  encodeDeltaBody,
   packSceneObject,
   sceneObjectPath,
   type PersistedAppState,
+  type SceneDeltaBody,
   type SceneElement,
   type SceneFileMetadata,
   type SceneHead,
@@ -73,6 +83,17 @@ import {
 export { readCurrentObject } from './cloud-object'
 
 export { SAVE_MAX_INTERVAL_MS, SAVE_MAX_WAIT_MS, SAVE_MIN_INTERVAL_MS } from './cloud-save-queue'
+
+/**
+ * Delta saves (phase 3) are off unless the build sets VITE_DELTA_SAVES=true. Node scripts and tests
+ * may set the same variable in their environment, or pass `deltaSaves` explicitly.
+ */
+export function deltaSavesEnabled(): boolean {
+  const flag =
+    import.meta.env?.VITE_DELTA_SAVES ??
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.VITE_DELTA_SAVES
+  return flag === 'true'
+}
 
 /** Re-reads after a CAS denial while the head still shows our base (a server read can lag). */
 const DENIAL_RECHECK_DELAYS_MS = [250, 500]
@@ -110,6 +131,14 @@ export interface CloudRemoteHead<E extends SceneElement> extends CloudSnapshot<E
   changed?: readonly E[]
 }
 
+/** A delta this store writes; kept while its create outcome is unknown (B17). */
+interface OwnDelta<E extends SceneElement> {
+  id: string
+  baseRevision: number
+  body: SceneDeltaBody<E>
+  bytes: Uint8Array
+}
+
 /** A list read of the pending deltas, started at `mark` (DeltaSet.sync); null records: none to read. */
 interface DeltaRead {
   mark: number
@@ -133,6 +162,13 @@ export interface CloudSceneStoreOptions<E extends SceneElement> {
   conflictBaseMs?: number
   retryBaseMs?: number
   retryMaxMs?: number
+  /** Write plain edits as delta documents (default: deltaSavesEnabled()). */
+  deltaSaves?: boolean
+  /**
+   * The element is a peer's live copy from the room, not this tab's edit: deltas leave it to its
+   * author (design §4.5; the session's peer fallback adopts it when the author vanished).
+   */
+  isPeerCopy?: (element: E) => boolean
   /** Viewers and read-only states return false; saves are skipped (B59). */
   canSave?: () => boolean
   /** File bytes already known locally; reused instead of downloading, never replaced by empty (B85). */
@@ -190,6 +226,13 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   private seenRevision = 0
   /** Saves waiting for their upload, told when a newer head is announced. */
   private readonly headWaiters = new Set<() => void>()
+  private readonly deltaSaves: boolean
+  /** Delta ids are `{sessionId}-{seq}`: unique per store instance (one board in one tab). */
+  private readonly sessionId = randomId()
+  private deltaSeq = 0
+  /** A delta whose create reply was lost: sent again, same id and body, before any newer delta (B17). */
+  private inDoubt: OwnDelta<E> | null = null
+  private readonly tracker = new SceneContentTracker()
 
   constructor(private readonly options: CloudSceneStoreOptions<E>) {
     this.clock = options.clock ?? systemClock
@@ -199,6 +242,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       options.minIntervalMs ?? SAVE_MIN_INTERVAL_MS,
     )
     this.maxConflictRetries = options.maxConflictRetries ?? 6
+    this.deltaSaves = options.deltaSaves ?? deltaSavesEnabled()
     this.uidAtStart = options.backend.uid()
     this.files = new CloudFiles({
       boardId: options.boardId,
@@ -337,6 +381,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private async takeDeltaChanges(changes: DeltaChanges): Promise<void> {
+    this.deltas.retime(changes.added)
     const added = await decodeDeltas<E>(changes.added.filter((record) => !this.deltas.has(record.id)))
     const files = await this.deltaFiles(added)
     this.checkContext()
@@ -364,6 +409,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     })
     this.checkContext()
     if (!records || (!records.length && !this.deltas.size)) return
+    this.deltas.retime(records)
     const listed = await decodeDeltas<E>(records)
     const files = await this.deltaFiles(listed.filter((delta) => !this.deltas.has(delta.id)))
     this.checkContext()
@@ -624,6 +670,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private async saveAttempt(snapshot: PendingSave<E>): Promise<AttemptOutcome> {
+    if (this.deltaEligible(snapshot) && (await this.deltaAttempt(snapshot))) return 'done'
     const baseRevision = this.head?.revision ?? null
     // Onto the persisted scene, deltas included: the new base then holds them too (a delta merged
     // again later changes nothing).
@@ -648,6 +695,90 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     if (!(await this.uploadObject(path, encoded.bytes, baseRevision))) return 'superseded'
     this.unconfirmed.set(path, object)
     return this.commitAttempt(snapshot, baseRevision, path, encoded)
+  }
+
+  // ---- Delta writes ----
+
+  /** A plain edit on a board with a head; everything else (and a too-large delta) is a full write. */
+  private deltaEligible(snapshot: PendingSave<E>): boolean {
+    return (
+      this.deltaSaves &&
+      this.head !== null &&
+      this.persisted !== null &&
+      snapshot.reason === 'edit' &&
+      !snapshot.force &&
+      !snapshot.fullWrite
+    )
+  }
+
+  /**
+   * One delta document with this tab's changes against the persisted scene, after the images it
+   * references are in Storage (design §4.7). No CAS: concurrent deltas merge by LWW (§4.2). False
+   * when the gzip body exceeds MAX_DELTA_BODY_BYTES: the caller writes a full base instead.
+   */
+  private async deltaAttempt(snapshot: PendingSave<E>): Promise<boolean> {
+    await this.settleInDoubt()
+    const persisted = this.persisted!
+    const body = composeSceneDelta(snapshot.scene, persisted, this.clock.now(), (element) => this.ownChange(element))
+    if (!body) {
+      // Nothing of ours is missing (at most peers' live edits, which their authors save).
+      this.acknowledge(snapshot, null)
+      return true
+    }
+    await this.files.upload(
+      snapshot.scene.files,
+      body.fileIds,
+      (id) => persisted.fileIds.includes(id),
+      (id, file) => {
+        this.baseFiles[id] = file
+      },
+    )
+    const bytes = await encodeDeltaBody(body)
+    if (bytes.byteLength > MAX_DELTA_BODY_BYTES) return false
+    this.checkContext()
+    const id = `${this.sessionId}-${++this.deltaSeq}`
+    await this.writeDelta({ id, baseRevision: this.head!.revision, body, bytes })
+    this.acknowledge(snapshot, null)
+    return true
+  }
+
+  /** This tab's edit newer than the persisted scene (content, not transport fields; B35). */
+  private ownChange(element: E): boolean {
+    if (this.options.isPeerCopy?.(element)) return false
+    return this.tracker.isElementDirty(element, this.persisted?.elements ?? [])
+  }
+
+  /** A delta whose create outcome is unknown is written again first (one document per delta, B17). */
+  private async settleInDoubt(): Promise<void> {
+    const delta = this.inDoubt
+    if (!delta) return
+    if (this.deltas.has(delta.id)) this.inDoubt = null // the listener already delivered it
+    else await this.writeDelta(delta)
+  }
+
+  /**
+   * Creates the delta. A failure with an unknown outcome keeps it in doubt for the next attempt; a
+   * denied create of an id that exists and is ours is a retry of a write that landed: done.
+   */
+  private async writeDelta(delta: OwnDelta<E>): Promise<void> {
+    this.inDoubt = delta
+    const write = { baseRevision: delta.baseRevision, body: delta.bytes, elementCount: delta.body.elements.length }
+    try {
+      await this.options.backend.createDelta(this.boardId, delta.id, write)
+    } catch (error) {
+      if (classifyError(error) !== 'denied') throw error
+      const stored = await this.options.backend.readDelta(this.boardId, delta.id)
+      if (stored?.createdBy !== this.uidAtStart) {
+        this.inDoubt = null // refused and never written: the next save recomputes from the view
+        throw error
+      }
+    }
+    this.checkContext()
+    this.inDoubt = null
+    // Part of the persisted scene now. The listener delivers it later with its server time
+    // (DeltaSet.retime); applying it again changes nothing.
+    this.deltas.add([{ id: delta.id, createdAt: this.clock.now(), body: delta.body }])
+    this.refold()
   }
 
   /** Uploads a scene object. False (the upload is deleted) when it can no longer be committed. */
@@ -712,6 +843,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       label: snapshot.reason === 'named' ? snapshot.label : null,
       ownerId,
       projectId,
+      formatVersion: this.deltaSaves ? 3 : 2,
     })
     const committed = outcome.ok ? outcome.head : outcome.current
     if (committed?.objectPath === path) {
@@ -734,6 +866,9 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.refold()
     this.dropLostAttempts(head)
     this.unconfirmed.clear()
+    // The new base holds what a delta in doubt carried (it came from the view); should that delta
+    // have landed after all, it merges again harmlessly.
+    this.inDoubt = null
     this.acknowledge(snapshot, head)
   }
 

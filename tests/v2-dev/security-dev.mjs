@@ -14,6 +14,7 @@ import {
   closeAll,
   commitHead,
   createBoard,
+  createDeltaAs,
   createProject,
   DEV_BUCKET,
   ensureHead,
@@ -154,6 +155,37 @@ async function matrix(label, actor, board, role, section = 'matrix') {
     return commitHead(actor, b, current.revision, fakeWrite(boardOther.boardId, current.revision + 1))
   })
   await check('fs sceneHeads delete', 'deny', () => fbFs.deleteDoc(fsDoc(actor, 'sceneHeads', b)))
+  await check('fs sceneHeads CAS formatVersion 3 (delta saves)', can(role, EDITORS), async () => {
+    const current = await head()
+    const write = can(role, EDITORS) === 'allow' ? await adminObjectFor(b, current.revision + 1) : fakeWrite(b, current.revision + 1)
+    return commitHead(actor, b, current.revision, write, { extra: { formatVersion: 3 } })
+  })
+  await check('fs sceneHeads foldedCount from a client', 'deny', async () => {
+    const current = await head()
+    return commitHead(actor, b, current.revision, fakeWrite(b, current.revision + 1), { extra: { foldedCount: 3 } })
+  })
+  await check('fs sceneHeads reason compact', 'deny', async () => {
+    const current = await head()
+    return commitHead(actor, b, current.revision, fakeWrite(b, current.revision + 1, { reason: 'compact' }))
+  })
+  // deltas (delta saves): readers list; editors create once, with the exact shape; nobody updates or deletes.
+  const baseRevision = (await head()).revision
+  const deltaId = `sec-${uuid()}`
+  const deltaRef = () => fsDoc(actor, 'sceneHeads', b, 'deltas', deltaId)
+  const noWrite = ['deny', 'notfound'] // an update of a delta the actor could not create may report not-found
+  await check('fs deltas list', can(role, READERS), () => fbFs.getDocsFromServer(fbFs.collection(actor.fs, 'sceneHeads', b, 'deltas')))
+  await check('fs delta create', can(role, EDITORS), () => createDeltaAs(actor, b, { id: deltaId, baseRevision }))
+  await check('fs delta create again (same id)', 'deny', () => createDeltaAs(actor, b, { id: deltaId, baseRevision }))
+  await check('fs delta createdBy another uid', 'deny', () => createDeltaAs(actor, b, { baseRevision, fields: { createdBy: thirdParty(actor) } }))
+  await check('fs delta sizeBytes not the body size', 'deny', () => createDeltaAs(actor, b, { baseRevision, fields: { sizeBytes: 1 } }))
+  await check('fs delta body over 256 KiB', 'deny', () =>
+    createDeltaAs(actor, b, { baseRevision, fields: { body: fbFs.Bytes.fromUint8Array(new Uint8Array(262_145)), sizeBytes: 262_145 } }),
+  )
+  await check('fs delta formatVersion 2', 'deny', () => createDeltaAs(actor, b, { baseRevision, fields: { formatVersion: 2 } }))
+  await check('fs delta extra key', 'deny', () => createDeltaAs(actor, b, { baseRevision, fields: { foldedBy: 'x' } }))
+  await check('fs delta bad id', 'deny', () => createDeltaAs(actor, b, { id: 'bad.id', baseRevision }))
+  await check('fs delta update', noWrite, () => fbFs.updateDoc(deltaRef(), { elementCount: 9 }))
+  await check('fs delta delete', 'deny', () => fbFs.deleteDoc(deltaRef()))
   // versions
   await check('fs versions list', can(role, READERS), () => fbFs.getDocsFromServer(fbFs.collection(actor.fs, 'sceneHeads', b, 'versions')))
   await check('fs version create', 'deny', () => fbFs.setDoc(fsDoc(actor, 'sceneHeads', b, 'versions', '999999'), { revision: 999999, label: 'x' }))
@@ -329,6 +361,7 @@ if (only.has('matrix')) {
   await L.check('head-create', 'editorInv', 'create head revision 2', 'deny', () => createHead(A.editorInv, { revision: 2, objectPath: format.sceneObjectPath(F, 2, uuid()) }))
   await L.check('head-create', 'editorInv', 'create head foreign ownerId', 'deny', () => createHead(A.editorInv, { ownerId: A.editorInv.uid }))
   await L.check('head-create', 'editorInv', 'create head with lastCheckpointAt', 'deny', () => createHead(A.editorInv, { lastCheckpointAt: fbFs.serverTimestamp() }))
+  await L.check('head-create', 'editorInv', 'delta create on a board without a head', 'deny', () => createDeltaAs(A.editorInv, F))
   await L.check('head-create', 'editorInv', 'create head revision 1 (valid)', 'allow', () => createHead(A.editorInv))
 
   // Oversized uploads (owner only: a denial for anyone else proves nothing about the size limit).

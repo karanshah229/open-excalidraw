@@ -26,6 +26,8 @@ This runs the browser E2E, the security matrix and the server checks in parallel
 
 Pass options after `--`, for example `pnpm test:dev -- --suites=e2e`.
 
+**Delta saves (phase 3).** The app saves deltas only when the Vite dev server was started with `VITE_DELTA_SAVES=true` (default off). The security matrix checks delta documents for every role either way; the stress areas (`size`, `images`, `concurrency`, `rapid`, `rapid-real`) report `deltaSaves`, saves/min, deltas/min, bytes per save, pending deltas and (concurrency) compactions, and compare editors with the head's object plus its pending deltas.
+
 ## Prerequisites
 
 - **Credentials:** gcloud Application Default Credentials with access to dev (`gcloud auth application-default login`).

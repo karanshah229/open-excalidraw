@@ -138,7 +138,8 @@ export async function commitWholeScene<E extends SceneElement = SceneElement>(
   let unsubscribe = () => {}
   try {
     await store.load(options.initial)
-    const saved = store.enqueue(scene, { reason: options.reason ?? 'edit', immediate: true })
+    // A whole scene becomes a new base (and the copy's first version), never a delta.
+    const saved = store.enqueue(scene, { reason: options.reason ?? 'edit', immediate: true, fullWrite: true })
     const failure = new Promise<never>((_, reject) => {
       const check = () => {
         const state = store.state$.get()

@@ -27,7 +27,14 @@ import { createCloudHistory, createLocalHistory, type HistoryHost, type HistoryS
 import { LiveRoomController } from './live-room'
 import { LocalSceneStore, type LocalSceneRecord } from './local-scene-store'
 import { LOCAL_WRITE_DEBOUNCE_MS } from './local-write-scheduler'
-import { buildVersionIndex, copyElements, unpersistedElements, winsOver } from './merge'
+import {
+  buildVersionIndex,
+  compareStamps,
+  copyElements,
+  unpersistedElements,
+  winsOver,
+  type VersionIndex,
+} from './merge'
 import {
   ValueStore,
   browserConnectivity,
@@ -92,6 +99,12 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   private remoteSeq = 0
   private readonly unsubscribers: Array<() => void> = []
   private peerTimer: unknown = null
+  /**
+   * Stamps of the peers' live copies (room records) the view holds: a delta save carries this tab's
+   * edits only, so ten tabs do not resend each other's work (delta saves, design §4.5). The peer
+   * fallback and the end of a collaboration adopt them, to save a vanished author's edits.
+   */
+  private readonly peerCopies = new Map<string, { version: number; versionNonce: number }>()
   /** B18/B60: re-reads the head after a reconnect (cloud boards). */
   private readonly recovery: SessionRecovery<boolean>
   /** A board created on this device opened before its head existed: the head's creation (session-creation.ts). */
@@ -162,6 +175,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       clock: this.clock,
       connectivity: this.connectivity,
       canSave: () => this.canWrite(),
+      isPeerCopy: (element) => this.isPeerCopy(element),
       knownFiles: () => this.view.scene.files,
       onRemoteHead: ({ head, scene, changed }) => this.applyRemote('head', scene, head.revision, head.reason, changed),
       onCommitted: (head, object) => {
@@ -175,7 +189,11 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         this.devices.noteCommit(head?.revision ?? null)
         this.localPending = this.view.isDirty()
         this.devices.requestViewWrite()
-        if (this.liveRoom) void this.liveRoom.cleanupPersisted(buildVersionIndex(object.elements))
+        if (this.liveRoom) {
+          const persisted = buildVersionIndex(object.elements)
+          void this.liveRoom.cleanupPersisted(persisted)
+          this.prunePeerCopies(persisted)
+        }
         this.refreshStatus()
       },
     })
@@ -447,6 +465,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       const records = await this.liveRoom.recoverRecords(read ?? undefined)
       const newer = records.filter((element) => winsOver(element, this.view.get(element.id)))
       if (newer.length) this.applyRemote('room', { elements: newer, appState: {}, files: {} })
+      // Their authors are gone: these are saved like this tab's own edits.
+      for (const element of newer) this.peerCopies.delete(element.id)
     } catch (error) {
       console.warn('[board-core] room recovery read failed', error)
     }
@@ -538,6 +558,8 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
    * live edit not yet in the head is unsaved here until someone persists it.
    */
   private noteRoomEdit(winners: readonly E[]): void {
+    for (const element of winners)
+      this.peerCopies.set(element.id, { version: element.version ?? 0, versionNonce: element.versionNonce ?? 0 })
     if (winners.length && !this.localPending && this.view.isDirty()) this.localPending = true
     this.devices.requestViewWrite()
   }
@@ -555,8 +577,30 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       this.clock.random() * (this.options.peerJitterMs ?? PEER_PERSIST_JITTER_MS)
     this.peerTimer = this.clock.setTimeout(() => {
       this.peerTimer = null
-      this.persistNowIfDirty()
+      this.adoptPeerCopies()
     }, delay)
+  }
+
+  /** The view's copy of this element is a peer's live edit, not ours: a delta leaves it to its author. */
+  private isPeerCopy(element: E): boolean {
+    const copy = this.peerCopies.get(element.id)
+    return copy?.version === (element.version ?? 0) && copy.versionNonce === (element.versionNonce ?? 0)
+  }
+
+  /** Saves what peers left unsaved (a vanished author, the end of a collaboration) as this tab's edits. */
+  private adoptPeerCopies(): void {
+    this.peerCopies.clear()
+    this.persistNowIfDirty()
+  }
+
+  /** Forgets peer copies that are persisted, or that the view no longer holds (replaced by a newer copy). */
+  private prunePeerCopies(persisted: VersionIndex): void {
+    for (const [id, stamp] of this.peerCopies) {
+      const copy = this.view.get(id)
+      const replaced = copy?.version !== stamp.version || copy.versionNonce !== stamp.versionNonce
+      const saved = persisted.has(id) && compareStamps(persisted.get(id)!, stamp) >= 0
+      if (replaced || saved) this.peerCopies.delete(id)
+    }
   }
 
   private persistNowIfDirty(): void {
@@ -576,7 +620,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       this.seedUnpersisted()
     } else if (mode !== 'collab' && previous === 'collab') {
       // B58: last person standing persists the merged scene with current appState and files.
-      this.persistNowIfDirty()
+      this.adoptPeerCopies()
     }
   }
 

@@ -21,6 +21,8 @@ const suites = [
     [
       tsx,
       '--test',
+      // A stuck test fails with its name instead of stalling the whole run.
+      '--test-timeout=60000',
       'tests/v2-client/cloud-scene-store.test.ts',
       'tests/v2-client/merge.test.ts',
       'tests/v2-client/parity.test.ts',
@@ -28,10 +30,11 @@ const suites = [
       'tests/v2-client/fast-create.test.ts',
       'tests/v2-client/object-cache.test.ts',
       'tests/v2-client/deltas.test.ts',
+      'tests/v2-client/delta-saves.test.ts',
       'tests/v2-client/scene-readers.test.ts',
     ],
   ],
-  ['v2-wire', [tsx, '--test', 'tests/v2-wire/scene-adapter.test.ts', 'tests/v2-wire/boundary.test.ts']],
+  ['v2-wire', [tsx, '--test', '--test-timeout=60000', 'tests/v2-wire/scene-adapter.test.ts', 'tests/v2-wire/boundary.test.ts']],
 ]
 const only = process.env.UNIT_TESTS?.split(',')
 const output = resolve(root, '.system_generated/unit')

@@ -459,7 +459,7 @@ async function simulateSaveLoop(p, secs) {
   const nonce = () => crypto.getRandomValues(new Uint32Array(1))[0] % 1e9
   let head = null
   const objects = new Map()
-  const stats = { commits: [], uploads: 0, upBytes: 0, conflicts: 0 }
+  const stats = { commits: [], uploads: 0, upBytes: 0, conflicts: 0, deltas: [], deltaBytes: 0 }
   const backend = {
     uid: () => 'sim',
     async readHead() {
@@ -471,6 +471,14 @@ async function simulateSaveLoop(p, secs) {
       return []
     },
     watchDeltas: () => () => {},
+    async createDelta(_b, _id, delta) {
+      await delay(150)
+      stats.deltas.push(Date.now())
+      stats.deltaBytes += delta.body.byteLength
+    },
+    async readDelta() {
+      return null
+    },
     async commitHead(_b, base, w) {
       await delay(150)
       if ((head?.revision ?? null) !== base) {
@@ -543,10 +551,11 @@ async function simulateSaveLoop(p, secs) {
   const bytesDuring = stats.upBytes
   const gaps = []
   let prev = t0
-  for (const c of stats.commits) {
+  for (const c of [...stats.commits, ...stats.deltas].sort((a, b) => a - b)) {
     gaps.push(c - prev)
     prev = c
   }
+  const savesDuring = commitsDuring + stats.deltas.length
   gaps.push(lastEditAt - prev)
   const pendingWhenEditingStopped = store.hasPending
   await store.flush()
@@ -555,6 +564,9 @@ async function simulateSaveLoop(p, secs) {
     seconds: Math.round(runMs / 1000),
     edits,
     headWritesPerMin: +(commitsDuring / (runMs / 60000)).toFixed(1),
+    deltasPerMin: +(stats.deltas.length / (runMs / 60000)).toFixed(1),
+    savesPerMin: +(savesDuring / (runMs / 60000)).toFixed(1),
+    bytesPerSave: savesDuring ? Math.round((bytesDuring + stats.deltaBytes) / savesDuring) : null,
     objectsPerMin: +(uploadsDuring / (runMs / 60000)).toFixed(1),
     uploadKBPerMin: +(bytesDuring / 1024 / (runMs / 60000)).toFixed(1),
     longestStretchWithoutCommitS: +(Math.max(...gaps) / 1000).toFixed(1),
@@ -688,7 +700,7 @@ async function concurrencyOne(ctx, n, secs) {
   let divergence = null
   while (Date.now() - tSettle < 180_000) {
     const stamps = await Promise.all(pages.map(L.pageStamps))
-    const hs = await L.adminHeadScene(boardId)
+    const hs = await L.adminScene(boardId)
     const headStamps = Object.fromEntries(hs.object.elements.map((e) => [e.id, `${e.version}:${e.versionNonce}:${e.isDeleted ? 'D' : 'L'}`]))
     const diffs = stamps.map((s) => diffStamps(headStamps, s))
     if (diffs.every((d) => !d.length)) {
@@ -700,7 +712,7 @@ async function concurrencyOne(ctx, n, secs) {
   }
   res.convergedAfterS = converged ? Math.round((Date.now() - tSettle) / 1000) : null
   if (!converged) res.divergence = divergence
-  const hs = await L.adminHeadScene(boardId)
+  const hs = await L.adminScene(boardId)
   const byId = new Map(hs.object.elements.map((e) => [e.id, e]))
   const lost = []
   const resurrected = []
@@ -731,6 +743,11 @@ async function concurrencyOne(ctx, n, secs) {
   res.commitMs = { p50: Math.round(L.percentile(commitMs, 50)), p95: Math.round(L.percentile(commitMs, 95)), n: commitMs.length }
   res.headWrites = hs.head.revision - head0.revision
   res.commitsPerMin = +((res.headWrites / res.editPhaseS) * 60).toFixed(1)
+  // Delta saves: saves/min, bytes per save, deltas still pending; compactions are the head moves
+  // no client made (only clients and the compaction trigger move the head).
+  res.deltaSaves = await L.pageDeltaSaves(owner.page)
+  Object.assign(res, await L.saveStats(boardId, res.counters, res.editPhaseS / 60))
+  res.compactions = Math.max(0, res.headWrites - res.counters.commitOk)
   res.storageObjectsDelta = (await L.adminObjects(boardId)).length - objects0
   // Scene objects neither the head nor a version references (orphans; the trigger's own deletes of
   // replaced objects take about a second, so wait a little first).
@@ -829,7 +846,7 @@ export async function rapidRealArea(ctx) {
     window.__setUserInteracted()
     window.__excalidrawAPI.setActiveTool({ type: 'freedraw' })
   })
-  const out = { boardId, patterns: [] }
+  const out = { boardId, deltaSaves: await L.pageDeltaSaves(page), patterns: [] }
   for (const p of [
     { name: 'continuous strokes (≈1 s stroke, 150 ms gap)', gap: 150 },
     { name: 'strokes with pauses (≈1 s stroke, 700 ms gap)', gap: 700 },
@@ -848,7 +865,7 @@ export async function rapidRealArea(ctx) {
       await page.mouse.up()
       strokes++
       await L.sleep(p.gap)
-      const commits = (await L.events(page, lastCommitAt)).filter((e) => e.k === 'commit')
+      const commits = (await L.events(page, lastCommitAt)).filter((e) => e.k === 'commit' || e.k === 'delta')
       if (commits.length) lastCommitAt = commits.at(-1).t1
       longestNoCommit = Math.max(longestNoCommit, Date.now() - lastCommitAt)
     }
@@ -867,6 +884,7 @@ export async function rapidRealArea(ctx) {
       pendingWhenStopped: pendingAtStop,
       syncedAfterStopS: +((Date.now() - tStop) / 1000).toFixed(1),
       conflicts: c.commitConflict,
+      ...(await L.saveStats(boardId, c, runMin)),
     })
     ctx.log('rapid-real', JSON.stringify(out.patterns.at(-1)))
   }

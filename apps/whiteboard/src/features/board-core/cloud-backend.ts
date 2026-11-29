@@ -5,7 +5,7 @@
  * without emulators.
  */
 import type { Unsubscribe } from './board-session'
-import type { SaveReason, SceneHead, SceneVersion } from './format'
+import type { HeadFormatVersion, SaveReason, SceneHead, SceneVersion } from './format'
 
 export interface HeadWrite {
   objectPath: string
@@ -18,6 +18,16 @@ export interface HeadWrite {
   /** Used only when creating the head: binds the board to its real owner/project (B20). */
   ownerId: string
   projectId: string | null
+  /** 3 from a client that saves deltas (delta saves); 2 when absent. */
+  formatVersion?: HeadFormatVersion
+}
+
+/** One delta save as written; the backend adds `createdAt` (server time) and `createdBy`. */
+export interface DeltaWrite {
+  baseRevision: number
+  /** gzip JSON of a SceneDeltaBody, at most MAX_DELTA_BODY_BYTES. */
+  body: Uint8Array
+  elementCount: number
 }
 
 /** A delta document as read (`sceneHeads/{id}/deltas/{deltaId}`); `body` is still gzip (scene-deltas.ts decodes it). */
@@ -61,6 +71,14 @@ export interface CloudBackend {
     onChanges: (changes: DeltaChanges) => void,
     onError: (error: unknown) => void,
   ): Unsubscribe
+  /**
+   * Creates `sceneHeads/{boardId}/deltas/{deltaId}` as a transaction without reads: it fails fast
+   * offline and listeners never see it before the server accepted it. An id that exists is denied
+   * like any refused create; `readDelta` tells a retry of our own earlier write apart (B17).
+   */
+  createDelta(boardId: string, deltaId: string, delta: DeltaWrite): Promise<void>
+  /** One delta document from the server; null when it does not exist. */
+  readDelta(boardId: string, deltaId: string): Promise<SceneDeltaRecord | null>
   /**
    * Transaction: if the stored revision equals `baseRevision` (null = no head),
    * write `revision = (baseRevision ?? 0) + 1` with `write`; the first write

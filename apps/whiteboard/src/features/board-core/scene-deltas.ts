@@ -129,6 +129,19 @@ export class DeltaSet<E extends SceneElement = SceneElement> {
     return fresh
   }
 
+  /**
+   * Server times for known deltas: our own delta is added at commit with the local clock (delta
+   * saves) and takes its `createdAt` when the listener or a list read delivers it, so the fold
+   * order (appState) matches the server's.
+   */
+  retime(records: readonly { id: string; createdAt: number }[]): void {
+    for (const record of records) {
+      const entry = this.deltas.get(record.id)
+      if (entry && entry.delta.createdAt !== record.createdAt)
+        entry.delta = { ...entry.delta, createdAt: record.createdAt }
+    }
+  }
+
   /** Deleted on the server (compaction). */
   markDeleted(ids: readonly string[]): void {
     for (const id of ids) if (this.deltas.has(id)) this.deleted.add(id)

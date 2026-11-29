@@ -3,10 +3,12 @@ import type {
   CloudBackend,
   CommitOutcome,
   DeltaChanges,
+  DeltaWrite,
   HeadWrite,
   SceneDeltaRecord,
 } from '../../apps/whiteboard/src/features/board-core/cloud-backend'
 import {
+  MAX_DELTA_BODY_BYTES,
   decodeSceneObject,
   encodeDeltaBody,
   packSceneObject,
@@ -55,7 +57,7 @@ export class MemoryCloudBackend implements CloudBackend {
   objects = new Map<string, Uint8Array>()
   versions = new Map<string, SceneVersion[]>()
   watchers = new Map<string, Set<(head: SceneHead | null) => void>>()
-  calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0 }
+  calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0, createDelta: 0, readDelta: 0 }
   offline = false
   deny = false
   /** Apply the next N commits but throw as if the reply was lost (B17). */
@@ -82,6 +84,12 @@ export class MemoryCloudBackend implements CloudBackend {
   /** The next N delta list reads fail as a dropped connection does. */
   failDeltaReads = 0
   private deltaClock = 1_000_000
+  /** Apply the next N delta creates but throw as if the reply was lost (B17). */
+  loseDeltaReplies = 0
+  /** Fail the next N delta creates before applying them. */
+  failDeltaCreates = 0
+  /** Holds delta creates until released (to test in-flight edits). */
+  deltaGate: Promise<void> | null = null
 
   uid() {
     return this.currentUid
@@ -124,7 +132,7 @@ export class MemoryCloudBackend implements CloudBackend {
       return { ok: false, current: current ? structuredClone(current) : null }
     }
     const head: SceneHead = {
-      formatVersion: 2,
+      formatVersion: write.formatVersion ?? 2,
       ownerId: current?.ownerId ?? write.ownerId,
       projectId: current?.projectId ?? write.projectId,
       revision: (baseRevision ?? 0) + 1,
@@ -258,6 +266,36 @@ export class MemoryCloudBackend implements CloudBackend {
     if (options.notify !== false) this.notifyDeltas(boardId, { added: [structuredClone(record)], removed: [] })
     return record
   }
+  /** A client delta save, checked as the rules do: needs a head, a fresh id; createdBy is the caller. */
+  async createDelta(boardId: string, deltaId: string, delta: DeltaWrite) {
+    this.calls.createDelta++
+    if (this.deltaGate !== null) await this.deltaGate
+    this.check()
+    if (this.failDeltaCreates > 0) {
+      this.failDeltaCreates--
+      throw sdkError('unavailable')
+    }
+    if (!this.heads.has(boardId) || this.deltas.get(boardId)?.has(deltaId)) throw sdkError('permission-denied')
+    if (delta.body.byteLength > MAX_DELTA_BODY_BYTES) throw sdkError('permission-denied')
+    const record = await this.putDelta(boardId, deltaId, { elements: [] }, { raw: delta.body, createdBy: this.currentUid! })
+    record.baseRevision = delta.baseRevision
+    record.elementCount = delta.elementCount
+    if (this.loseDeltaReplies > 0) {
+      this.loseDeltaReplies--
+      throw sdkError('unavailable')
+    }
+  }
+  async readDelta(boardId: string, deltaId: string) {
+    this.calls.readDelta++
+    this.check()
+    const record = this.deltas.get(boardId)?.get(deltaId)
+    return record ? structuredClone(record) : null
+  }
+  /** Delta documents written by clients (createdBy set), oldest first, decoded. */
+  async clientDeltas(boardId: string) {
+    return decodeDeltas(this.sortedDeltas(boardId).filter((record) => record.createdBy !== 'user-delta'))
+  }
+
   /** Deletes delta documents (what compaction does after its head commit). */
   deleteDeltas(boardId: string, ids: string[]) {
     const board = this.deltas.get(boardId)
@@ -290,6 +328,20 @@ export class MemoryCloudBackend implements CloudBackend {
       foldedThrough: records.at(-1)?.createdAt ?? null,
     }
     this.heads.set(boardId, next)
+    // As the checkpoint trigger may (reason compact is treated like edit): keep the previous base.
+    const list = this.versions.get(boardId) ?? []
+    list.unshift({
+      revision: head.revision,
+      objectPath: head.objectPath,
+      createdAt: Date.now(),
+      createdBy: head.updatedBy,
+      elementCount: head.elementCount,
+      sizeBytes: head.sizeBytes,
+      reason: head.reason,
+      label: null,
+      expiresAt: null,
+    })
+    this.versions.set(boardId, list)
     queueMicrotask(() => this.watchers.get(boardId)?.forEach((listener) => listener(structuredClone(next))))
     if (!options.keepDeltas)
       this.deleteDeltas(

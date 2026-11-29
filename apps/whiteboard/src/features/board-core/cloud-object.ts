@@ -5,6 +5,7 @@ import {
   SCENE_FORMAT_VERSION,
   pickPersistedAppState,
   type PersistedAppState,
+  type SceneDeltaBody,
   type SceneElement,
   type SceneFileMetadata,
   type SceneHead,
@@ -43,6 +44,34 @@ export function composeSceneObject<E extends SceneElement>(
     files,
     fileIds: fileIds.filter((id) => files[id]),
   }
+}
+
+/**
+ * A delta body (delta saves, docs/rework/delta-saves-design.md §2.2): the elements `changed` selects
+ * (this tab's edits newer than the persisted scene), old tombstones pruned as in a full write; the
+ * persisted appState keys whose value differs (none when unchanged); the metadata of the files those
+ * elements reference. Null when there is nothing to write.
+ */
+export function composeSceneDelta<E extends SceneElement>(
+  scene: BoardScene<E>,
+  persisted: SceneObject<E>,
+  now: number,
+  changed: (element: E) => boolean,
+): SceneDeltaBody<E> | null {
+  const elements = pruneTombstones(scene.elements.filter(changed), now)
+  const picked = pickPersistedAppState(scene.appState as Record<string, unknown>) as Record<string, unknown>
+  const base = persisted.appState as Record<string, unknown>
+  const keys = Object.keys(picked).filter((key) => canonicalStringify(picked[key]) !== canonicalStringify(base[key]))
+  if (!elements.length && !keys.length) return null
+  const files: Record<string, SceneFileMetadata> = {}
+  for (const id of referencedFileIds(elements)) {
+    const local = scene.files[id]
+    const meta = local ? toMetadata(local) : persisted.files[id]
+    if (meta) files[id] = meta
+  }
+  const body: SceneDeltaBody<E> = { elements, files, fileIds: Object.keys(files) }
+  if (keys.length) body.appState = Object.fromEntries(keys.map((key) => [key, picked[key]])) as PersistedAppState
+  return body
 }
 
 function toMetadata(file: SceneFile): SceneFileMetadata {

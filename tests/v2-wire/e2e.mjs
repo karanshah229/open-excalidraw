@@ -49,6 +49,11 @@ import {
 } from './e2e-helpers.mjs'
 import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
+/** Delta saves (phase 3): the runner hands VITE_DELTA_SAVES to Vite, so the app under test saves deltas. */
+const deltaSaves = process.env.VITE_DELTA_SAVES === 'true'
+/** Admin delta writes need the emulator (some scenarios shadow `target`). */
+const onEmulator = target !== 'dev'
+
 /** The default sort order (UTF-16 code units), written out. */
 const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
 
@@ -659,6 +664,15 @@ await scenario(
 await scenario('history', 'history list/preview/restore while a collaborator edits concurrently', async () => {
   await waitForSynced(owner)
   trace('history 1')
+  // Delta saves: edits move no head, so versions come from compactions. An old (empty) delta makes
+  // the trigger compact now instead of after 64 deltas or 5 minutes.
+  if (deltaSaves && onEmulator) {
+    const versions = await owner.evaluate(
+      async () => (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.length,
+    )
+    if (!versions)
+      await adminPutDeltas(boardId, [{ id: `srv-history-${Date.now()}`, elements: [], createdAtMs: Date.now() - 6 * 60_000 }])
+  }
   // Versions are written by the checkpoint trigger, which can lag (functions emulator stalls of
   // ~45 s were seen; real Firebase ~1-2 s): wait for the first one instead of reading once.
   await owner
@@ -1018,7 +1032,9 @@ await scenario('legacy', 'a legacy board migrates on first open (owner and viewe
     await waitForLiveCount(v2, 3)
     const after = await readHead(v2, legacyId)
     assert.equal(after.live.length, 3)
-    assert.ok(after.revision > migrated.revision)
+    // Delta saves: the edit is a delta on the migrated base (readHead folds it in).
+    if (deltaSaves) assert.equal(after.revision, migrated.revision)
+    else assert.ok(after.revision > migrated.revision)
   } finally {
     await v2.browserContext().close()
     untrack('legacy-owner')
@@ -1560,7 +1576,9 @@ if (target !== 'dev')
     await shows([first, 'delta-a'])
     await waitForSynced(owner)
     const before = await adminDoc(`sceneHeads/${id}`)
-    step('deltas: a 6-minute-old delta makes the trigger compact both')
+    // With delta saves on, the page's own first edit is pending as a delta too.
+    const pending = (await adminList(`sceneHeads/${id}/deltas`)).length
+    step('deltas: a 6-minute-old delta makes the trigger compact all pending deltas')
     await adminPutDeltas(id, [{ id: 'srv-2', elements: [element('b', 600)], createdAtMs: Date.now() - 6 * 60_000 }])
     await shows(['delta-b'])
     const compacted = await waitForAdminDoc(
@@ -1568,7 +1586,7 @@ if (target !== 'dev')
       (doc) => doc?.fields?.reason?.stringValue === 'compact',
       90_000,
     )
-    assert.equal(compacted.fields.foldedCount.integerValue, '2')
+    assert.equal(compacted.fields.foldedCount.integerValue, String(pending + 1))
     assert.equal(Number(compacted.fields.revision.integerValue), Number(before.fields.revision.integerValue) + 1)
     const deadline = Date.now() + 30_000
     while ((await adminList(`sceneHeads/${id}/deltas`)).length) {
@@ -1587,15 +1605,152 @@ if (target !== 'dev')
     step('deltas: a reload after the compaction shows the same board')
     await openBoard(owner, id)
     await shows([first, 'delta-a', 'delta-b'])
-    step('deltas: an edit after a compaction is accepted (the client resets the fold fields)')
+    step('deltas: an edit after a compaction is accepted (a full write resets the fold fields)')
     await addElements(owner, [{ x: 900, y: 0 }])
     await waitForSynced(owner)
     const edited = await adminDoc(`sceneHeads/${id}`)
-    assert.equal(edited.fields.reason.stringValue, 'edit')
-    assert.equal(edited.fields.foldedCount.integerValue, '0')
-    assert.ok('nullValue' in edited.fields.foldedThrough)
+    if (deltaSaves) {
+      // Flag on: the edit is a delta on the compacted base; the head stays as compaction wrote it.
+      assert.equal(edited.fields.reason.stringValue, 'compact')
+      assert.equal((await adminList(`sceneHeads/${id}/deltas`)).length, 1)
+    } else {
+      assert.equal(edited.fields.reason.stringValue, 'edit')
+      assert.equal(edited.fields.foldedCount.integerValue, '0')
+      assert.ok('nullValue' in edited.fields.foldedThrough)
+    }
     await screenshot(owner, out, 'h-deltas')
   })
+
+// Delta saves phase 3: writers save deltas when the build sets VITE_DELTA_SAVES=true (the runner
+// passes the variable to Vite). The compaction and the version are the real triggers.
+if (deltaSaves && target !== 'dev')
+  await scenario(
+    'deltawrite',
+    'delta saves: two tabs edit concurrently as delta documents and converge; a fresh browser loads the same scene; the real trigger compacts and history shows a version; a big paste is a full write',
+    async () => {
+      const pages = []
+      try {
+        const { boardId: id } = await createBoard(owner, 'V2 delta writes')
+        await openBoard(owner, id)
+        await waitForEditorHead(owner)
+        const [first] = await addElements(owner, [{ x: 0, y: 0 }])
+        await waitForSynced(owner)
+        // The first head of a board created here is the server's migration head; edits are deltas.
+        const revisionOf = async () => Number((await adminDoc(`sceneHeads/${id}`)).fields.revision.integerValue)
+        const createdRevision = await revisionOf()
+
+        step('deltawrite: a link editor joins')
+        await shareAsLinkEditor(owner, id, 'editor')
+        const editorPage = await newPage(browser, 'delta-editor', pageErrors)
+        pages.push(editorPage)
+        track('delta-editor', editorPage)
+        await signIn(editorPage, await signUpUser('delta-editor'))
+        await openBoard(editorPage, id)
+        await waitForSynced(editorPage)
+
+        step('deltawrite: both edit at the same time')
+        for (let i = 0; i < 4; i++) {
+          await Promise.all([
+            addElements(owner, [{ x: 200 + i * 150, y: 0 }]),
+            addElements(editorPage, [{ x: 200 + i * 150, y: 300 }]),
+          ])
+          await sleep(250)
+        }
+        await waitForSynced(owner, 40_000)
+        await waitForSynced(editorPage, 40_000)
+        await waitConverged([owner, editorPage])
+        assert.equal((await liveIds(owner)).length, 9)
+        assert.equal(await revisionOf(), createdRevision, 'edits wrote no head')
+        const deltas = await adminList(`sceneHeads/${id}/deltas`)
+        const writers = new Set(deltas.map((delta) => delta.fields.createdBy.stringValue))
+        assert.ok(deltas.length >= 2, `delta documents: ${deltas.length}`)
+        assert.equal(writers.size, 2, 'each tab saved its own edits')
+        const live = await liveIds(owner)
+
+        step('deltawrite: a fresh browser loads the same scene (base + deltas)')
+        const fresh = await newPage(browser, 'delta-fresh', pageErrors)
+        pages.push(fresh)
+        track('delta-fresh', fresh)
+        await signIn(fresh, ownerUser)
+        await openBoard(fresh, id)
+        await waitForLiveCount(fresh, live.length, 30_000)
+        assert.deepEqual(await liveIds(fresh), live)
+        await fresh.browserContext().close()
+        untrack('delta-fresh')
+
+        step('deltawrite: a 6-minute-old delta makes the trigger compact all pending deltas')
+        const template = await owner.evaluate(
+          (elementId) => window.__excalidrawAPI.getSceneElements().find((element) => element.id === elementId),
+          first,
+        )
+        const old = { ...template, id: 'delta-old', x: -400, version: 2, versionNonce: 4242, updated: Date.now() }
+        await adminPutDeltas(id, [{ id: 'srv-old-1', elements: [old], createdAtMs: Date.now() - 6 * 60_000 }])
+        const compacted = await waitForAdminDoc(
+          `sceneHeads/${id}`,
+          (doc) => doc?.fields?.reason?.stringValue === 'compact',
+          90_000,
+        )
+        assert.equal(Number(compacted.fields.foldedCount.integerValue), deltas.length + 1)
+        await owner.waitForFunction(
+          (revision) => window.__boardCoreV2?.status?.revision === revision,
+          { timeout: 30_000 },
+          Number(compacted.fields.revision.integerValue),
+        )
+        await waitForSynced(owner)
+        assert.deepEqual(await liveIds(owner), [...live, 'delta-old'].sort(byCodeUnit))
+        step('deltawrite: history lists the version the checkpoint trigger kept')
+        await owner.waitForFunction(
+          async () => (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.length > 0,
+          { timeout: 90_000, polling: 1000 },
+        )
+        await openHistory(owner)
+        await owner.waitForSelector('[data-version-id]', { timeout: 20_000 })
+        await owner.keyboard.press('Escape')
+
+        step('deltawrite: a big paste (gzip body over 256 KiB) is a full write')
+        const before = await revisionOf()
+        await owner.evaluate(async () => {
+          const { prepareInitialElements } = await import('/src/features/editor/initial-elements.ts')
+          const noise = () => {
+            const bytes = crypto.getRandomValues(new Uint8Array(12_000))
+            return btoa(String.fromCharCode(...bytes))
+          }
+          const api = window.__excalidrawAPI
+          const pasted = prepareInitialElements(
+            Array.from({ length: 40 }, (_, i) => ({
+              id: `paste-${i}`,
+              type: 'rectangle',
+              x: i * 20,
+              y: 900,
+              width: 10,
+              height: 10,
+              customData: { blob: noise() },
+            })),
+          )
+          window.__setUserInteracted()
+          api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...pasted], captureUpdate: 'IMMEDIATELY' })
+        })
+        await waitForSynced(owner, 60_000)
+        const pastedHead = await waitForAdminDoc(
+          `sceneHeads/${id}`,
+          (doc) => Number(doc?.fields?.revision?.integerValue) > before,
+          30_000,
+        )
+        assert.equal(pastedHead.fields.reason.stringValue, 'edit')
+        assert.equal(pastedHead.fields.formatVersion.integerValue, '3')
+        assert.ok(
+          !(await adminList(`sceneHeads/${id}/deltas`)).some((delta) => Number(delta.fields.elementCount.integerValue) >= 40),
+          'no delta carries the paste',
+        )
+        await waitForLiveCount(editorPage, live.length + 1 + 40, 40_000)
+        await screenshot(owner, out, 'h-delta-writes')
+      } finally {
+        for (const page of pages) await page.browserContext().close().catch(() => {})
+        untrack('delta-editor')
+        untrack('delta-fresh')
+      }
+    },
+  )
 
 // Direct-board listing needs a verified email (listSharedProjects); emulator sign-ups have none.
 if (target === 'dev')

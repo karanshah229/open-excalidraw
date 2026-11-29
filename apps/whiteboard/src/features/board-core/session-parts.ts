@@ -68,6 +68,7 @@ export interface V2BoardSessionOptions<E extends SceneElement> {
       | 'conflictBaseMs'
       | 'retryBaseMs'
       | 'retryMaxMs'
+      | 'deltaSaves'
     >
   >
   /** Local write coalescing (tests); defaults in local-write-scheduler.ts. */

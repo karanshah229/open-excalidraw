@@ -1,9 +1,11 @@
 // Emulator integration: v2 scenes and history with two simulated clients (Firebase JS SDK in Node).
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { decodeSceneObject, sceneObjectPath } from '../../apps/whiteboard/src/features/board-core/format.ts'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime.ts'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store.ts'
+import { decodeDeltas } from '../../apps/whiteboard/src/features/board-core/scene-deltas.ts'
 import {
   adminDeleteDocs,
   adminPutDeltas,
@@ -333,4 +335,141 @@ void test('delta saves: Admin-written deltas reach real clients (load over sever
   assert.equal(head.foldedThrough, null)
   assert.ok(object.elements.some((element) => element.id === 'after'))
   assert.ok(object.elements.some((element) => element.id === 'live'))
+})
+
+void test('delta saves (flag on): two clients converge through delta documents under the real rules; a fresh client loads the same scene; a real compaction folds them; a big paste is a full write', async () => {
+  const boardId = newBoardId()
+  const projectId = newProjectId()
+  await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
+  const flag = { projectId, ownerId: owner.uid, deltaSaves: true }
+  const a = open(owner, boardId, flag)
+  await a.session.load()
+  // A new board's first save is a full write (no head yet).
+  a.session.saveLocal(scene([el('base', 1, 1)]))
+  await waitFor(() => settled(a.session) && a.session.status$.get().revision === 1, 10000, 'rev 1')
+  assert.equal((await owner.cloud.readHead(boardId, 'server')).formatVersion, 3, 'flag on: head format 3')
+
+  // Concurrent edits from both clients, including the same element (tie at version 2: lower nonce wins).
+  const b = open(guest, boardId, { ...flag, role: 'editor' })
+  await b.session.load()
+  for (let i = 0; i < 4; i++) {
+    a.session.saveLocal(scene([...viewOf(a.session), el(`a${i}`, 1, 1)]))
+    b.session.saveLocal(scene([...viewOf(b.session), el(`b${i}`, 1, 1)]))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+  }
+  a.session.saveLocal(scene([...viewOf(a.session).filter((e) => e.id !== 'base'), el('base', 2, 500, { x: 1 })]))
+  b.session.saveLocal(scene([...viewOf(b.session).filter((e) => e.id !== 'base'), el('base', 2, 100, { x: 2 })]))
+  const expected = ['a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3', 'base']
+  const sameView = (s) =>
+    viewOf(s)
+      .map((e) => `${e.id}:${e.version}:${e.versionNonce}`)
+      .sort(byCodeUnit)
+      .join()
+  await waitFor(
+    () =>
+      settled(a.session) &&
+      settled(b.session) &&
+      sameView(a.session) === sameView(b.session) &&
+      viewOf(a.session)
+        .map((e) => e.id)
+        .sort(byCodeUnit)
+        .join() === expected.join(),
+    20000,
+    'both converged',
+  )
+  assert.equal(shown(a.session, 'base').versionNonce, 100)
+  const head = await owner.cloud.readHead(boardId, 'server')
+  assert.equal(head.revision, 1, 'edits wrote deltas, not heads')
+  const records = await owner.cloud.listDeltas(boardId)
+  assert.ok(records.length >= 2, `delta documents: ${records.length}`)
+  assert.ok(records.every((record) => [owner.uid, guest.uid].includes(record.createdBy)))
+  assert.ok(records.every((record) => record.sizeBytes === record.body.byteLength && record.baseRevision === 1))
+  const elementsPerDelta = (await decodeDeltas(records)).map((delta) => delta.body.elements.length)
+  assert.ok(Math.max(...elementsPerDelta) <= 3, `each delta holds only its own save's changes: ${elementsPerDelta}`)
+
+  // A fresh client (another device) loads the same scene: base + deltas.
+  const c = open(owner, boardId, flag)
+  const loaded = await c.session.load()
+  assert.equal(
+    loaded.scene.elements
+      .map((e) => `${e.id}:${e.version}:${e.versionNonce}`)
+      .sort(byCodeUnit)
+      .join(),
+    sameView(a.session),
+  )
+
+  // Creating an id that exists is denied by the rules; the document reads back as ours (B17).
+  const write = { baseRevision: 1, body: records[0].body, elementCount: 0 }
+  await owner.cloud.createDelta(boardId, 'retry-test-1', write)
+  await assert.rejects(owner.cloud.createDelta(boardId, 'retry-test-1', write), (error) => error.code === 'permission-denied')
+  assert.equal((await owner.cloud.readDelta(boardId, 'retry-test-1')).createdBy, owner.uid)
+  assert.equal(await owner.cloud.readDelta(boardId, 'missing-1'), null)
+
+  // The real compaction folds every delta into a new base; the clients adopt it and save nothing.
+  const outcomes = await compactNow(boardId)
+  assert.ok(outcomes.some((outcome) => outcome.state === 'committed'), JSON.stringify(outcomes))
+  const compacted = await headScene(owner, boardId)
+  assert.equal(compacted.head.reason, 'compact')
+  assert.deepEqual(compacted.object.elements.map((e) => e.id).sort(byCodeUnit), expected)
+  assert.equal((await owner.cloud.listDeltas(boardId)).length, 0)
+  await waitFor(
+    () => [a, b].every((s) => s.session.status$.get().revision === compacted.head.revision && settled(s.session)),
+    15000,
+    'both adopted the compacted head',
+  )
+  assert.equal((await owner.cloud.readHead(boardId, 'server')).reason, 'compact', 'no client rewrote it')
+
+  // A big paste (gzip body over 256 KiB) is a full write: a new base and a head move.
+  const big = Array.from({ length: 40 }, (_, i) => el(`big-${i}`, 1, 1, { text: randomBytes(12_000).toString('base64') }))
+  a.session.saveLocal(scene([...viewOf(a.session), ...big]))
+  await waitFor(() => settled(a.session), 20000, 'big paste saved')
+  const afterPaste = await headScene(owner, boardId)
+  assert.equal(afterPaste.head.revision, compacted.head.revision + 1)
+  assert.equal(afterPaste.head.reason, 'edit')
+  assert.equal(afterPaste.head.formatVersion, 3)
+  assert.equal(afterPaste.object.elements.length, expected.length + 40)
+  assert.equal((await owner.cloud.listDeltas(boardId)).length, 0, 'no delta for the paste')
+  await waitFor(() => shown(b.session, 'big-39') !== undefined, 15000, 'b adopted the pasted base')
+})
+
+void test('delta saves (flag on): the rules refuse a viewer delta; offline edits sync as one delta after a reload', async () => {
+  const boardId = newBoardId()
+  const projectId = newProjectId()
+  await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'viewer' })
+  const flag = { projectId, ownerId: owner.uid, deltaSaves: true }
+  const local = new MemoryKeyValueBackend()
+  const a = open(owner, boardId, { ...flag, local })
+  await a.session.load()
+  a.session.saveLocal(scene([el('a', 1, 1), el('b', 1, 1)]))
+  await waitFor(() => settled(a.session) && a.session.status$.get().revision === 1, 10000, 'rev 1')
+  assert.equal((await guest.cloud.listDeltas(boardId)).length, 0, 'viewers may list deltas')
+  await assert.rejects(
+    guest.cloud.createDelta(boardId, 'viewer-1', { baseRevision: 1, body: new Uint8Array([31, 139]), elementCount: 0 }),
+    (error) => error.code === 'permission-denied',
+  )
+  a.session.dispose()
+
+  await owner.setNetwork(false)
+  const offline = open(owner, boardId, { ...flag, local, connectivity: new ManualConnectivity(false) })
+  const loaded = await offline.session.load()
+  offline.session.saveLocal(
+    scene([...loaded.scene.elements.filter((e) => e.id !== 'b'), el('b', 2, 1, { isDeleted: true }), el('c', 1, 1)]),
+  )
+  offline.session.saveLocal(scene([...viewOf(offline.session).filter((e) => e.id !== 'c'), el('c', 2, 1, { x: 5 })]))
+  await waitFor(() => offline.session.status$.get().kind === 'offline', 5000, 'offline pending')
+  await offline.session.flush()
+  offline.session.dispose()
+  await owner.setNetwork(true)
+
+  const reopened = open(owner, boardId, { ...flag, local })
+  await reopened.session.load()
+  await waitFor(() => settled(reopened.session), 15000, 'offline edits synced')
+  const deltas = await owner.cloud.listDeltas(boardId)
+  assert.equal(deltas.length, 1, 'one delta for the whole offline session')
+  const [delta] = await decodeDeltas(deltas)
+  assert.deepEqual(
+    delta.body.elements.map((e) => `${e.id}:${e.version}:${Boolean(e.isDeleted)}`).sort(byCodeUnit),
+    ['b:2:true', 'c:2:false'],
+  )
+  assert.equal((await owner.cloud.readHead(boardId, 'server')).revision, 1)
 })
