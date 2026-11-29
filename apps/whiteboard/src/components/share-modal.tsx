@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react'
+import { isEmailAddress } from '../lib/email-address'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
@@ -35,7 +36,6 @@ export interface ShareModalProps {
 type ResourceType = NonNullable<ShareModalProps['resourceType']>
 type Owner = { id: string; isCurrent: boolean; name: string; email: string; photo: string | undefined }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ROLE_LABELS: Record<ShareRole, string> = { viewer: 'Viewer', editor: 'Editor', presentation: 'Present' }
 const roleLabel = (role: ShareRole) => ROLE_LABELS[role] ?? 'Viewer'
 const ALL_ROLES: ShareRole[] = ['viewer', 'editor', 'presentation']
@@ -431,18 +431,19 @@ function GeneralAccess({
   )
 }
 
-function AddPeople({ onAdd }: { onAdd: (email: string) => boolean }) {
+function AddPeople({ onAdd }: { onAdd: (email: string) => void }) {
   const [emailInput, setEmailInput] = useState('')
   const [emailError, setEmailError] = useState<string | null>(null)
   const add = () => {
     const trimmed = emailInput.trim().toLowerCase()
     if (!trimmed) return
-    if (!EMAIL_REGEX.test(trimmed)) {
+    if (!isEmailAddress(trimmed)) {
       setEmailError('Please enter a valid email address')
       return
     }
     setEmailError(null)
-    if (onAdd(trimmed)) setEmailInput('')
+    onAdd(trimmed)
+    setEmailInput('')
   }
   return (
     <div className="google-share-input-section">
@@ -662,16 +663,15 @@ export function ShareModal(props: ShareModalProps) {
     const collaborators = { ...effectiveConfig.collaborators, [normalized]: { ...existing, role } }
     void applyChange(boardEdit({ collaborators }), 'Failed to update collaborator role:')
   }
-  /** Returns true when the input can be cleared. */
+  /** Adds a collaborator as viewer; the owner and people already invited are ignored. */
   const handleAddEmail = (email: string) => {
-    if (email === owner.email.toLowerCase() || effectiveConfig.invitedEmails.includes(email)) return true
+    if (email === owner.email.toLowerCase() || effectiveConfig.invitedEmails.includes(email)) return
     const collaborators = {
       ...effectiveConfig.collaborators,
       [email]: { email, role: 'viewer' as const, addedAt: new Date().toISOString() },
     }
     const invitedEmails = Array.from(new Set([...effectiveConfig.invitedEmails, email]))
     void applyChange(boardEdit({ collaborators, invitedEmails }), 'Failed to add collaborator:')
-    return true
   }
   const handleRemoveCollaborator = (emailToRemove: string) => {
     const normalized = emailToRemove.toLowerCase()

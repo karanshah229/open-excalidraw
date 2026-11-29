@@ -21,7 +21,7 @@ export function SignInScreen({ onContinueLocal }: { onContinueLocal: () => void 
           <span className="sign-in-google-mark" aria-hidden="true">
             G
           </span>
-          Continue with Google
+          <span>Continue with Google</span>
         </button>
         <button type="button" className="sign-in-button sign-in-button--secondary" onClick={onContinueLocal}>
           Continue without signing in

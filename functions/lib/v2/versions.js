@@ -10,7 +10,7 @@ export const headRef = (boardId) => getFirestore().doc(sceneHeadPath(boardId));
 export const versionRef = (boardId, revision) => getFirestore().doc(sceneVersionPath(boardId, revision));
 export const versionsCollection = (boardId) => getFirestore().collection(sceneVersionsPath(boardId));
 /** Millis of a Firestore Timestamp (or anything with `toMillis()`); NaN otherwise. */
-export const millis = (value) => typeof value?.toMillis === 'function' ? value.toMillis() : NaN;
+export const millis = (value) => typeof value?.toMillis === 'function' ? value.toMillis() : Number.NaN;
 export function writeReason(value) {
     return SCENE_WRITE_REASONS.includes(value) ? value : 'edit';
 }

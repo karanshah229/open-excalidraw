@@ -126,7 +126,7 @@ export async function ensureFirstOpenMetadata(boardId, projectId, uid, metadata)
     // A new policy needs the owner's name when the project policy has none (always, for a new
     // project): asked now, in parallel with the transaction's reads. Never rejects.
     const displayName = ownerDisplayName(uid);
-    return db.runTransaction(async (tx) => {
+    return await db.runTransaction(async (tx) => {
         const [snapshots, view] = await Promise.all([tx.getAll(...refs), readPolicyView(tx, 'board', boardId)]);
         const docs = new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot.data()]));
         const [project, board, projectShare, boardShare, legacy, head, access] = snapshots;

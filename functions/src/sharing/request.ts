@@ -27,6 +27,17 @@ export function identity(request: CallableRequest): string {
 
 export const verifiedEmail = (request: CallableRequest) => verifiedEmailOf(request.auth?.token)
 
+/**
+ * A collaborator email: exactly one "@" with text before it, no whitespace, "|" or "/" (member
+ * view documents are keyed by email), and a "." inside the domain with text on both sides. Same
+ * result as /^[^\s@|/]+@[^\s@|/]+\.[^\s@|/]+$/, without that pattern's backtracking.
+ */
+export function isCollaboratorEmail(value: string): boolean {
+  const at = value.indexOf('@')
+  if (at < 1 || value.includes('@', at + 1) || /[\s|/]/.test(value)) return false
+  return value.slice(at + 2, -1).includes('.')
+}
+
 function validShareRole(role: unknown) {
   if (!SHARE_ROLES.includes(String(role))) throw new HttpsError('invalid-argument', 'Unknown sharing role.')
   return role as 'viewer' | 'editor' | 'presentation'
@@ -36,8 +47,7 @@ export function sanitizePolicy(input: Policy): Policy {
   const collaborators: Policy = {}
   for (const [email, value] of Object.entries(input.collaborators ?? {}) as [string, Policy][]) {
     const normalized = email.trim().toLowerCase()
-    // `/` is excluded because member view documents are keyed by email.
-    if (!/^[^\s@|/]+@[^\s@|/]+\.[^\s@|/]+$/.test(normalized)) throw new HttpsError('invalid-argument', 'Invalid email.')
+    if (!isCollaboratorEmail(normalized)) throw new HttpsError('invalid-argument', 'Invalid email.')
     collaborators[normalized] = {
       email: normalized,
       role: validShareRole(value.role ?? 'viewer'),

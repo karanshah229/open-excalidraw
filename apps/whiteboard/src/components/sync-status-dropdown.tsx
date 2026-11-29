@@ -116,7 +116,7 @@ function formatBytes(bytes: number): string {
 function formatTimestamp(isoString?: string | null): { formatted: string; relative: string } {
   if (!isoString) return { formatted: '—', relative: '' }
   const date = new Date(isoString)
-  if (isNaN(date.getTime())) return { formatted: '—', relative: '' }
+  if (Number.isNaN(date.getTime())) return { formatted: '—', relative: '' }
 
   const formatted = new Intl.DateTimeFormat('en-US', {
     month: 'short',

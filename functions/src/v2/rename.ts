@@ -26,7 +26,7 @@ export const renameBoardV2 = onCall(
       throw new HttpsError('invalid-argument', 'Board name must contain 1 to 500 characters.')
     const actor = { uid: request.auth.uid, email: verifiedEmailOf(request.auth.token) }
     const db = getFirestore()
-    return db.runTransaction(async (tx) => {
+    return await db.runTransaction(async (tx) => {
       const head = readHead((await tx.get(headRef(boardId))).data())
       if (!head) throw new HttpsError('failed-precondition', 'Open the board once before renaming it.')
       const binding = { ownerId: head.ownerId, projectId: head.projectId ?? null }

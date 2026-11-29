@@ -106,7 +106,7 @@ export const slideNotes = onCall({ region: syncAccessFunctionRegion, enforceAppC
     if (!auth)
         throw new HttpsError('unauthenticated', 'Sign in to access speaker notes.');
     const note = parseRequest(request.data ?? {});
-    return getFirestore().runTransaction(async (tx) => {
+    return await getFirestore().runTransaction(async (tx) => {
         await authorize(tx, note, auth);
         if (note.operation === 'list')
             return { notes: await loadCurrentNotes(note.boardId, tx) };

@@ -29,7 +29,7 @@ export const versionsCollection = (boardId: string) => getFirestore().collection
 
 /** Millis of a Firestore Timestamp (or anything with `toMillis()`); NaN otherwise. */
 export const millis = (value: unknown): number =>
-  typeof (value as { toMillis?: unknown })?.toMillis === 'function' ? (value as { toMillis(): number }).toMillis() : NaN
+  typeof (value as { toMillis?: unknown })?.toMillis === 'function' ? (value as { toMillis(): number }).toMillis() : Number.NaN
 
 export function writeReason(value: unknown): SceneWriteReason {
   return (SCENE_WRITE_REASONS as readonly unknown[]).includes(value) ? (value as SceneWriteReason) : 'edit'

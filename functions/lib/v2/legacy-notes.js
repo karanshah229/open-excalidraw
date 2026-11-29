@@ -57,7 +57,7 @@ function flattenedNotes(legacy, docs) {
  */
 export async function flattenLegacyNotes(boardId) {
     const db = getFirestore();
-    return db.runTransaction(async (tx) => {
+    return await db.runTransaction(async (tx) => {
         const legacyHead = await readData(`boardScenes/${boardId}`, tx);
         if (typeof legacyHead?.notesRevisionId !== 'string')
             return 0;

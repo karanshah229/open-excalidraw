@@ -63,7 +63,7 @@ function flattenedNotes(legacy: LegacyNoteSnapshot, docs: Map<string, DocumentDa
  */
 export async function flattenLegacyNotes(boardId: string): Promise<number> {
   const db = getFirestore()
-  return db.runTransaction(async (tx) => {
+  return await db.runTransaction(async (tx) => {
     const legacyHead = await readData(`boardScenes/${boardId}`, tx)
     if (typeof legacyHead?.notesRevisionId !== 'string') return 0
     const legacyNotes = await loadLegacyNoteSnapshot(boardId, legacyHead.notesRevisionId, tx).catch(() => null)
