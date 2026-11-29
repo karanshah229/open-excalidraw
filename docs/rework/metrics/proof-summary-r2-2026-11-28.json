@@ -1,0 +1,4544 @@
+{
+  "kind": "proof-summary",
+  "date": "2026-11-28",
+  "labels": {
+    "old": "old-r2",
+    "new": "new-r2",
+    "oldStatic": "old"
+  },
+  "inputs": {
+    "sonar": ["proof-sonar-old-2026-11-28.json", "proof-sonar-new-r2-2026-11-28.json"],
+    "code": ["proof-code-old-2026-11-28.json", "proof-code-new-r2-2026-11-28.json"],
+    "vitals": ["proof-vitals-old-r2-2026-11-28.json", "proof-vitals-new-r2-2026-11-28.json"],
+    "stability": ["proof-stability-old-2026-11-28.json", "proof-stability-new-r2-2026-11-28.json"]
+  },
+  "rows": [
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 28197,
+      "new": 26479,
+      "changePct": -6.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Files",
+      "unit": "",
+      "old": 106,
+      "new": 212,
+      "changePct": 100,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.files",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.files"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Functions",
+      "unit": "",
+      "old": 2413,
+      "new": 3130,
+      "changePct": 29.7,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.functions",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 9970,
+      "new": 7989,
+      "changePct": -19.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.complexity",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 7734,
+      "new": 4185,
+      "changePct": -45.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 1.7,
+      "new": 0.9,
+      "changePct": -47.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 25,
+      "new": 10,
+      "changePct": -60,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 12,
+      "new": 1,
+      "changePct": -91.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.bugs",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 13,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 156,
+      "new": 30,
+      "changePct": -80.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 2476,
+      "new": 161,
+      "changePct": -93.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0.3,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 2,
+      "changePct": -50,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 138,
+      "new": 27,
+      "changePct": -80.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 84,
+      "new": 29,
+      "changePct": -65.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 13,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 2341,
+      "new": 116,
+      "changePct": -95,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-whole-ext.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 81,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-whole-ext.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-extended-whole",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 181,
+      "new": 31,
+      "changePct": -82.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole-ext.issues.total",
+        "pathNew": "projects.proof-new-r2-whole-ext.issues.total"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 16159,
+      "new": 13279,
+      "changePct": -17.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Files",
+      "unit": "",
+      "old": 45,
+      "new": 117,
+      "changePct": 160,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.files",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.files"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Functions",
+      "unit": "",
+      "old": 1309,
+      "new": 1682,
+      "changePct": 28.5,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.functions",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 6477,
+      "new": 4294,
+      "changePct": -33.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.complexity",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 5198,
+      "new": 2204,
+      "changePct": -57.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 1.2,
+      "new": 0.4,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 15,
+      "new": 4,
+      "changePct": -73.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 10,
+      "new": 1,
+      "changePct": -90,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.bugs",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 10,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 89,
+      "new": 11,
+      "changePct": -87.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 1735,
+      "new": 49,
+      "changePct": -97.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0.4,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 2,
+      "changePct": -50,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 84,
+      "new": 11,
+      "changePct": -86.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 42,
+      "new": 12,
+      "changePct": -71.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 10,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 1710,
+      "new": 49,
+      "changePct": -97.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-core-ext.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 55,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-core-ext.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-extended-core",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 109,
+      "new": 12,
+      "changePct": -89,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core-ext.issues.total",
+        "pathNew": "projects.proof-new-r2-core-ext.issues.total"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 24918,
+      "new": 29643,
+      "changePct": 19,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Files",
+      "unit": "",
+      "old": 108,
+      "new": 148,
+      "changePct": 37,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.files",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.files"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Functions",
+      "unit": "",
+      "old": 3508,
+      "new": 4417,
+      "changePct": 25.9,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.functions",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 5465,
+      "new": 6914,
+      "changePct": 26.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.complexity",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 2011,
+      "new": 2754,
+      "changePct": 36.9,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 4.2,
+      "new": 3.1,
+      "changePct": -26.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 47,
+      "new": 53,
+      "changePct": 12.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 80,
+      "new": 285,
+      "changePct": 256.3,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.bugs",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 25,
+      "new": 39,
+      "changePct": 56,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 457,
+      "new": 358,
+      "changePct": -21.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 2337,
+      "new": 1884,
+      "changePct": -19.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0.3,
+      "new": 0.2,
+      "changePct": -33.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 460,
+      "new": 355,
+      "changePct": -22.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 520,
+      "new": 617,
+      "changePct": 18.7,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 25,
+      "new": 39,
+      "changePct": 56,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 2397,
+      "new": 1824,
+      "changePct": -23.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-tests-ext.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 3,
+      "new": 12,
+      "changePct": 300,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-tests-ext.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-extended-tests",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 562,
+      "new": 682,
+      "changePct": 21.4,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests-ext.issues.total",
+        "pathNew": "projects.proof-new-r2-tests-ext.issues.total"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 28197,
+      "new": 26479,
+      "changePct": -6.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-whole.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Files",
+      "unit": "",
+      "old": 106,
+      "new": 212,
+      "changePct": 100,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.files",
+        "pathNew": "projects.proof-new-r2-whole.measures.files"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Functions",
+      "unit": "",
+      "old": 2413,
+      "new": 3130,
+      "changePct": 29.7,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.functions",
+        "pathNew": "projects.proof-new-r2-whole.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 9970,
+      "new": 7989,
+      "changePct": -19.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.complexity",
+        "pathNew": "projects.proof-new-r2-whole.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 7734,
+      "new": 4185,
+      "changePct": -45.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-whole.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 1.7,
+      "new": 0.9,
+      "changePct": -47.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-whole.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 25,
+      "new": 10,
+      "changePct": -60,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-whole.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 11,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.bugs",
+        "pathNew": "projects.proof-new-r2-whole.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 13,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-whole.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-whole.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 40,
+      "new": 16,
+      "changePct": -60,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-whole.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 200,
+      "new": 91,
+      "changePct": -54.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-whole.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-whole.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 1,
+      "changePct": -75,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 22,
+      "new": 13,
+      "changePct": -40.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 51,
+      "new": 15,
+      "changePct": -70.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 13,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 65,
+      "new": 46,
+      "changePct": -29.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-whole.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-whole.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-default-whole",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 64,
+      "new": 16,
+      "changePct": -75,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-whole.issues.total",
+        "pathNew": "projects.proof-new-r2-whole.issues.total"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 16159,
+      "new": 13279,
+      "changePct": -17.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-core.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Files",
+      "unit": "",
+      "old": 45,
+      "new": 117,
+      "changePct": 160,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.files",
+        "pathNew": "projects.proof-new-r2-core.measures.files"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Functions",
+      "unit": "",
+      "old": 1309,
+      "new": 1682,
+      "changePct": 28.5,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.functions",
+        "pathNew": "projects.proof-new-r2-core.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 6477,
+      "new": 4294,
+      "changePct": -33.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.complexity",
+        "pathNew": "projects.proof-new-r2-core.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 5198,
+      "new": 2204,
+      "changePct": -57.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-core.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 1.2,
+      "new": 0.4,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-core.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 15,
+      "new": 4,
+      "changePct": -73.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-core.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 9,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.bugs",
+        "pathNew": "projects.proof-new-r2-core.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 10,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-core.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-core.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 13,
+      "new": 4,
+      "changePct": -69.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-core.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 47,
+      "new": 14,
+      "changePct": -70.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-core.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-core.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 1,
+      "changePct": -75,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 8,
+      "new": 4,
+      "changePct": -50,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 22,
+      "new": 4,
+      "changePct": -81.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 10,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 3,
+      "new": 1,
+      "changePct": -66.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 22,
+      "new": 14,
+      "changePct": -36.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-core.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-core.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-default-core",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 32,
+      "new": 4,
+      "changePct": -87.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-core.issues.total",
+        "pathNew": "projects.proof-new-r2-core.issues.total"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Lines of code",
+      "unit": "",
+      "old": 24918,
+      "new": 29643,
+      "changePct": 19,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.ncloc",
+        "pathNew": "projects.proof-new-r2-tests.measures.ncloc"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Files",
+      "unit": "",
+      "old": 108,
+      "new": 148,
+      "changePct": 37,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.files",
+        "pathNew": "projects.proof-new-r2-tests.measures.files"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Functions",
+      "unit": "",
+      "old": 3508,
+      "new": 4417,
+      "changePct": 25.9,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.functions",
+        "pathNew": "projects.proof-new-r2-tests.measures.functions"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Cyclomatic complexity (total)",
+      "unit": "",
+      "old": 5465,
+      "new": 6914,
+      "changePct": 26.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.complexity",
+        "pathNew": "projects.proof-new-r2-tests.measures.complexity"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Cognitive complexity (total)",
+      "unit": "",
+      "old": 2011,
+      "new": 2754,
+      "changePct": 36.9,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.cognitive_complexity",
+        "pathNew": "projects.proof-new-r2-tests.measures.cognitive_complexity"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Duplicated lines (%)",
+      "unit": "",
+      "old": 4.2,
+      "new": 3.1,
+      "changePct": -26.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.duplicated_lines_density",
+        "pathNew": "projects.proof-new-r2-tests.measures.duplicated_lines_density"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Duplicated blocks",
+      "unit": "",
+      "old": 47,
+      "new": 53,
+      "changePct": 12.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.duplicated_blocks",
+        "pathNew": "projects.proof-new-r2-tests.measures.duplicated_blocks"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Bugs",
+      "unit": "",
+      "old": 80,
+      "new": 285,
+      "changePct": 256.3,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.bugs",
+        "pathNew": "projects.proof-new-r2-tests.measures.bugs"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Vulnerabilities",
+      "unit": "",
+      "old": 25,
+      "new": 39,
+      "changePct": 56,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.vulnerabilities",
+        "pathNew": "projects.proof-new-r2-tests.measures.vulnerabilities"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Security hotspots",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.security_hotspots",
+        "pathNew": "projects.proof-new-r2-tests.measures.security_hotspots"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Code smells",
+      "unit": "",
+      "old": 6,
+      "new": 19,
+      "changePct": 216.7,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.code_smells",
+        "pathNew": "projects.proof-new-r2-tests.measures.code_smells"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Technical debt (minutes)",
+      "unit": "",
+      "old": 48,
+      "new": 122,
+      "changePct": 154.2,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.sqale_index",
+        "pathNew": "projects.proof-new-r2-tests.measures.sqale_index"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Technical debt ratio (%)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.sqale_debt_ratio",
+        "pathNew": "projects.proof-new-r2-tests.measures.sqale_debt_ratio"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Maintainability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.sqale_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.sqale_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Reliability rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.reliability_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Security rating (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.security_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Security review rating (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.security_review_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.security_review_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Maintainability issues (MQR)",
+      "unit": "",
+      "old": 9,
+      "new": 16,
+      "changePct": 77.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_maintainability_issues",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_maintainability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Reliability issues (MQR)",
+      "unit": "",
+      "old": 86,
+      "new": 304,
+      "changePct": 253.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_reliability_issues",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_reliability_issues"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Security issues (MQR)",
+      "unit": "",
+      "old": 25,
+      "new": 39,
+      "changePct": 56,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_security_issues",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_security_issues"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Maintainability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_maintainability_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_maintainability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Reliability rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_reliability_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_reliability_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Security rating, MQR (1=A … 5=E)",
+      "unit": "",
+      "old": 4,
+      "new": 4,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_security_rating",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_security_rating"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Maintainability remediation effort, MQR (minutes)",
+      "unit": "",
+      "old": 108,
+      "new": 62,
+      "changePct": -42.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.measures.software_quality_maintainability_remediation_effort",
+        "pathNew": "projects.proof-new-r2-tests.measures.software_quality_maintainability_remediation_effort"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Functions over cognitive complexity 15 (rule S3776)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.issues.cognitiveHotspots.count",
+        "pathNew": "projects.proof-new-r2-tests.issues.cognitiveHotspots.count"
+      }
+    },
+    {
+      "group": "sonar-default-tests",
+      "metric": "Open issues",
+      "unit": "",
+      "old": 111,
+      "new": 343,
+      "changePct": 209,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-sonar-old-2026-11-28.json",
+        "new": "proof-sonar-new-r2-2026-11-28.json",
+        "path": "projects.proof-old-tests.issues.total",
+        "pathNew": "projects.proof-new-r2-tests.issues.total"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Files",
+      "unit": "",
+      "old": 106,
+      "new": 212,
+      "changePct": 100,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.files"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Code lines",
+      "unit": "",
+      "old": 28104,
+      "new": 26410,
+      "changePct": -6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.codeLines"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Functions",
+      "unit": "",
+      "old": 2413,
+      "new": 3130,
+      "changePct": 29.7,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.functions"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Cyclomatic complexity, total",
+      "unit": "",
+      "old": 10151,
+      "new": 8126,
+      "changePct": -19.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.cyclomaticTotal"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Cyclomatic complexity, 95th percentile per function",
+      "unit": "",
+      "old": 15,
+      "new": 8,
+      "changePct": -46.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.cyclomaticP95"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Cyclomatic complexity, highest function",
+      "unit": "",
+      "old": 213,
+      "new": 35,
+      "changePct": -83.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.cyclomaticMax"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Functions with complexity > 10",
+      "unit": "",
+      "old": 190,
+      "new": 69,
+      "changePct": -63.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.functionsOver10"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Functions with complexity > 20",
+      "unit": "",
+      "old": 81,
+      "new": 4,
+      "changePct": -95.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.functionsOver20"
+      }
+    },
+    {
+      "group": "code-whole",
+      "metric": "Functions with complexity > 50",
+      "unit": "",
+      "old": 19,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "whole.functionsOver50"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Files",
+      "unit": "",
+      "old": 44,
+      "new": 116,
+      "changePct": 163.6,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.files"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Code lines",
+      "unit": "",
+      "old": 16101,
+      "new": 13225,
+      "changePct": -17.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.codeLines"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Functions",
+      "unit": "",
+      "old": 1309,
+      "new": 1682,
+      "changePct": 28.5,
+      "better": "neutral",
+      "verdict": "neutral",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.functions"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Cyclomatic complexity, total",
+      "unit": "",
+      "old": 6594,
+      "new": 4372,
+      "changePct": -33.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.cyclomaticTotal"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Cyclomatic complexity, 95th percentile per function",
+      "unit": "",
+      "old": 19,
+      "new": 7,
+      "changePct": -63.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.cyclomaticP95"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Cyclomatic complexity, highest function",
+      "unit": "",
+      "old": 213,
+      "new": 24,
+      "changePct": -88.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.cyclomaticMax"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Functions with complexity > 10",
+      "unit": "",
+      "old": 128,
+      "new": 31,
+      "changePct": -75.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.functionsOver10"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Functions with complexity > 20",
+      "unit": "",
+      "old": 59,
+      "new": 2,
+      "changePct": -96.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.functionsOver20"
+      }
+    },
+    {
+      "group": "code-core",
+      "metric": "Functions with complexity > 50",
+      "unit": "",
+      "old": 16,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-code-old-2026-11-28.json",
+        "new": "proof-code-new-r2-2026-11-28.json",
+        "path": "core.functionsOver50"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "TTFB",
+      "unit": "ms",
+      "old": 4,
+      "new": 3.300000011920929,
+      "changePct": -17.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.ttfbMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 292,
+      "new": 72,
+      "changePct": -75.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.fcpMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 688,
+      "new": 204,
+      "changePct": -70.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.lcpMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "CLS (after interactions)",
+      "unit": "",
+      "old": 0.06942844221536351,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.clsFinal.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "INP (real interactions)",
+      "unit": "ms",
+      "old": 32,
+      "new": 32,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.inpMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Total Blocking Time during load",
+      "unit": "ms",
+      "old": 0,
+      "new": 11,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.tbtLoadMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Long tasks during load",
+      "unit": "",
+      "old": 1,
+      "new": 1,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.longTasksLoad.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Longest task during load",
+      "unit": "ms",
+      "old": 93,
+      "new": 61,
+      "changePct": -34.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.longestTaskMsLoad.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Blocking time during interactions",
+      "unit": "ms",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.tbtInteractMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Navigation to ready",
+      "unit": "ms",
+      "old": 627,
+      "new": 430,
+      "changePct": -31.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.readyMs.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "JS heap after load (after GC)",
+      "unit": "MB",
+      "old": 8.4,
+      "new": 7.5,
+      "changePct": -10.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.jsHeapUsedAfterGcMbLoad.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "JS heap after interactions (after GC)",
+      "unit": "MB",
+      "old": 9.3,
+      "new": 8.4,
+      "changePct": -9.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.jsHeapUsedAfterGcMbInteract.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "DOM nodes after load",
+      "unit": "",
+      "old": 278,
+      "new": 266,
+      "changePct": -4.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.domNodesLoad.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "App assets downloaded",
+      "unit": "KB",
+      "old": 891,
+      "new": 943,
+      "changePct": 5.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.appKbDown.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Backend data downloaded during load",
+      "unit": "KB",
+      "old": 9,
+      "new": 29,
+      "changePct": 222.2,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.backendKbDown.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Backend requests during load",
+      "unit": "",
+      "old": 13,
+      "new": 17,
+      "changePct": 30.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.backendRequests.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Worst interaction latency: search",
+      "unit": "ms",
+      "old": 32,
+      "new": 32,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.interactionWorstMsByKind.search.median"
+      }
+    },
+    {
+      "group": "vitals-workspace",
+      "metric": "Worst interaction latency: newBoardDialog",
+      "unit": "ms",
+      "old": 32,
+      "new": 32,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.workspace.median.interactionWorstMsByKind.newBoardDialog.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "TTFB",
+      "unit": "ms",
+      "old": 4.5,
+      "new": 2.7000000178813934,
+      "changePct": -40,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.ttfbMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 304,
+      "new": 64,
+      "changePct": -78.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.fcpMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 2456,
+      "new": 696,
+      "changePct": -71.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.lcpMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "CLS (after interactions)",
+      "unit": "",
+      "old": 0.00040266854243023404,
+      "new": 0.00042950585970989795,
+      "changePct": 6.7,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.clsFinal.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "INP (real interactions)",
+      "unit": "ms",
+      "old": 88,
+      "new": 48,
+      "changePct": -45.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.inpMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Total Blocking Time during load",
+      "unit": "ms",
+      "old": 213,
+      "new": 172,
+      "changePct": -19.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.tbtLoadMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Long tasks during load",
+      "unit": "",
+      "old": 3,
+      "new": 4,
+      "changePct": 33.3,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.longTasksLoad.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Longest task during load",
+      "unit": "ms",
+      "old": 177,
+      "new": 171,
+      "changePct": -3.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.longestTaskMsLoad.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Blocking time during interactions",
+      "unit": "ms",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.tbtInteractMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Navigation to ready",
+      "unit": "ms",
+      "old": 2434,
+      "new": 682,
+      "changePct": -72,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.readyMs.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "JS heap after load (after GC)",
+      "unit": "MB",
+      "old": 18.8,
+      "new": 18.3,
+      "changePct": -2.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.jsHeapUsedAfterGcMbLoad.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "JS heap after interactions (after GC)",
+      "unit": "MB",
+      "old": 24.6,
+      "new": 20.6,
+      "changePct": -16.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.jsHeapUsedAfterGcMbInteract.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "DOM nodes after load",
+      "unit": "",
+      "old": 1064,
+      "new": 1072,
+      "changePct": 0.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.domNodesLoad.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "App assets downloaded",
+      "unit": "KB",
+      "old": 2298,
+      "new": 2295,
+      "changePct": -0.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.appKbDown.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Backend data downloaded during load",
+      "unit": "KB",
+      "old": 232,
+      "new": 29,
+      "changePct": -87.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.backendKbDown.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Backend requests during load",
+      "unit": "",
+      "old": 30,
+      "new": 18,
+      "changePct": -40,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.backendRequests.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Worst interaction latency: draw",
+      "unit": "ms",
+      "old": 48,
+      "new": 32,
+      "changePct": -33.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.interactionWorstMsByKind.draw.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Worst interaction latency: select",
+      "unit": "ms",
+      "old": 48,
+      "new": 40,
+      "changePct": -16.7,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.interactionWorstMsByKind.select.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Worst interaction latency: type",
+      "unit": "ms",
+      "old": 80,
+      "new": 40,
+      "changePct": -50,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.interactionWorstMsByKind.type.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Worst interaction latency: shareDialog",
+      "unit": "ms",
+      "old": 48,
+      "new": 32,
+      "changePct": -33.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.interactionWorstMsByKind.shareDialog.median"
+      }
+    },
+    {
+      "group": "vitals-board",
+      "metric": "Worst interaction latency: historyDialog",
+      "unit": "ms",
+      "old": 64,
+      "new": 32,
+      "changePct": -50,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "vitals.board.median.interactionWorstMsByKind.historyDialog.median"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Performance score",
+      "unit": "",
+      "old": 96,
+      "new": 100,
+      "changePct": 4.2,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.score"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 591.2269,
+      "new": 252.95729999999998,
+      "changePct": -57.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.first-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 1322.2231000000006,
+      "new": 252.95729999999998,
+      "changePct": -80.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.largest-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "TBT",
+      "unit": "ms",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.total-blocking-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "CLS",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.cumulative-layout-shift"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Speed Index",
+      "unit": "ms",
+      "old": 648.8852182327523,
+      "new": 446.2632692805737,
+      "changePct": -31.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.speed-index"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Time to Interactive",
+      "unit": "ms",
+      "old": 1322.2231000000006,
+      "new": 252.95729999999998,
+      "changePct": -80.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.interactive"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Server response time",
+      "unit": "ms",
+      "old": 3,
+      "new": 2,
+      "changePct": -33.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.server-response-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "JS boot-up time",
+      "unit": "ms",
+      "old": 417.9890000000009,
+      "new": 314.27200000000045,
+      "changePct": -24.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.bootup-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Main-thread work",
+      "unit": "ms",
+      "old": 930.8669999999825,
+      "new": 643.8959999999954,
+      "changePct": -30.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.mainthread-work-breakdown"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Total byte weight",
+      "unit": "bytes",
+      "old": 936366,
+      "new": 1039863,
+      "changePct": 11.1,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.total-byte-weight"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-desktop",
+      "metric": "Unused JavaScript",
+      "unit": "bytes",
+      "old": 568314,
+      "new": 1071365,
+      "changePct": 88.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-desktop.median.audits.unused-javascript"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Performance score",
+      "unit": "",
+      "old": 80,
+      "new": 82,
+      "changePct": 2.5,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.score"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 575.887,
+      "new": 246.5387,
+      "changePct": -57.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.first-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 2301.2161875,
+      "new": 1842.7917500000005,
+      "changePct": -19.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.largest-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "TBT",
+      "unit": "ms",
+      "old": 211.00000000000045,
+      "new": 276.0000000000005,
+      "changePct": 30.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.total-blocking-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "CLS",
+      "unit": "",
+      "old": 0.0004387132894813647,
+      "new": 0.0004678872344073782,
+      "changePct": 6.6,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.cumulative-layout-shift"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Speed Index",
+      "unit": "ms",
+      "old": 1278.1827676153569,
+      "new": 1200.6140647173404,
+      "changePct": -6.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.speed-index"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Time to Interactive",
+      "unit": "ms",
+      "old": 2383.2304075,
+      "new": 2760.8854499999984,
+      "changePct": 15.8,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.interactive"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Server response time",
+      "unit": "ms",
+      "old": 2,
+      "new": 2,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.server-response-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "JS boot-up time",
+      "unit": "ms",
+      "old": 1186.0230000000088,
+      "new": 1169.7699999999918,
+      "changePct": -1.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.bootup-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Main-thread work",
+      "unit": "ms",
+      "old": 2367.4539999998824,
+      "new": 2146.5139999998805,
+      "changePct": -9.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.mainthread-work-breakdown"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Total byte weight",
+      "unit": "bytes",
+      "old": 3076453,
+      "new": 2856261,
+      "changePct": -7.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.total-byte-weight"
+      }
+    },
+    {
+      "group": "lighthouse-board-desktop",
+      "metric": "Unused JavaScript",
+      "unit": "bytes",
+      "old": 515218,
+      "new": 535519,
+      "changePct": 3.9,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-desktop.median.audits.unused-javascript"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Performance score",
+      "unit": "",
+      "old": 65,
+      "new": 99,
+      "changePct": 52.3,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.score"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 2725.12405,
+      "new": 911.4702,
+      "changePct": -66.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.first-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 8108.381451000976,
+      "new": 911.8418000000001,
+      "changePct": -88.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.largest-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "TBT",
+      "unit": "ms",
+      "old": 118.5,
+      "new": 85,
+      "changePct": -28.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.total-blocking-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "CLS",
+      "unit": "",
+      "old": 0.13970666934499593,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.cumulative-layout-shift"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Speed Index",
+      "unit": "ms",
+      "old": 3051.223886380173,
+      "new": 2080.4093268885827,
+      "changePct": -31.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.speed-index"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Time to Interactive",
+      "unit": "ms",
+      "old": 8208.61724600098,
+      "new": 6791.946130550537,
+      "changePct": -17.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.interactive"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Server response time",
+      "unit": "ms",
+      "old": 2,
+      "new": 2,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.server-response-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "JS boot-up time",
+      "unit": "ms",
+      "old": 1668.1160000000048,
+      "new": 1590.6920000000046,
+      "changePct": -4.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.bootup-time"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Main-thread work",
+      "unit": "ms",
+      "old": 3904.4679999999375,
+      "new": 2768.679999999961,
+      "changePct": -29.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.mainthread-work-breakdown"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Total byte weight",
+      "unit": "bytes",
+      "old": 987434,
+      "new": 1090931,
+      "changePct": 10.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.total-byte-weight"
+      }
+    },
+    {
+      "group": "lighthouse-workspace-mobile",
+      "metric": "Unused JavaScript",
+      "unit": "bytes",
+      "old": 567305,
+      "new": 1070336,
+      "changePct": 88.7,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.workspace-mobile.median.audits.unused-javascript"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Performance score",
+      "unit": "",
+      "old": 64,
+      "new": 73,
+      "changePct": 14.1,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.score"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "FCP",
+      "unit": "ms",
+      "old": 2794.95075,
+      "new": 906.6238000000001,
+      "changePct": -67.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.first-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "LCP",
+      "unit": "ms",
+      "old": 2794.95075,
+      "new": 906.6238000000001,
+      "changePct": -67.6,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.largest-contentful-paint"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "TBT",
+      "unit": "ms",
+      "old": 1033.4999999999982,
+      "new": 1253.5392750000008,
+      "changePct": 21.3,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.total-blocking-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "CLS",
+      "unit": "",
+      "old": 0.00030612473883172774,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.cumulative-layout-shift"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Speed Index",
+      "unit": "ms",
+      "old": 5850.386252385762,
+      "new": 4823.718680695137,
+      "changePct": -17.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.speed-index"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Time to Interactive",
+      "unit": "ms",
+      "old": 13096.226808050536,
+      "new": 14526.662205,
+      "changePct": 10.9,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.interactive"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Server response time",
+      "unit": "ms",
+      "old": 2,
+      "new": 3,
+      "changePct": 50,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.server-response-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "JS boot-up time",
+      "unit": "ms",
+      "old": 5234.532000000019,
+      "new": 3968.4479999999735,
+      "changePct": -24.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.bootup-time"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Main-thread work",
+      "unit": "ms",
+      "old": 10783.323999999073,
+      "new": 8378.355999999218,
+      "changePct": -22.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.mainthread-work-breakdown"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Total byte weight",
+      "unit": "bytes",
+      "old": 3127881,
+      "new": 2907079,
+      "changePct": -7.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.total-byte-weight"
+      }
+    },
+    {
+      "group": "lighthouse-board-mobile",
+      "metric": "Unused JavaScript",
+      "unit": "bytes",
+      "old": 513091,
+      "new": 533409,
+      "changePct": 4,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-vitals-old-r2-2026-11-28.json",
+        "new": "proof-vitals-new-r2-2026-11-28.json",
+        "path": "lighthouse.board-mobile.median.audits.unused-javascript"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "s7 two-tab collaboration: failure rate (%)",
+      "unit": "",
+      "old": 80,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "s7.summary.failureRatePct"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "s7: runs passed",
+      "unit": "",
+      "old": 2,
+      "new": 10,
+      "changePct": 400,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "s7.summary.passed"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "s7: runs",
+      "unit": "",
+      "old": 10,
+      "new": 10,
+      "changePct": 0,
+      "better": "higher",
+      "verdict": "same",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "s7.summary.runs"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "s7: elements missing in the guest tab (all runs)",
+      "unit": "",
+      "old": 9,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "s7.summary.elementsLostInGuestTotal"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person concurrent editing: failure rate (%)",
+      "unit": "",
+      "old": 40,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.summary.failureRatePct"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person: runs passed",
+      "unit": "",
+      "old": 6,
+      "new": 10,
+      "changePct": 66.7,
+      "better": "higher",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.summary.passed"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person: runs",
+      "unit": "",
+      "old": 10,
+      "new": 10,
+      "changePct": 0,
+      "better": "higher",
+      "verdict": "same",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.summary.runs"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person: created elements missing in some tab (all runs)",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.summary.missingInSomeTabTotal"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person: drags that created no element",
+      "unit": "",
+      "old": 0,
+      "new": 0,
+      "changePct": null,
+      "better": "lower",
+      "verdict": "same",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.summary.notCreatedTotal"
+      }
+    },
+    {
+      "group": "stability",
+      "metric": "Three-person: runs where a fresh browser loaded a different scene",
+      "unit": "",
+      "old": 4,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-stability-old-2026-11-28.json",
+        "new": "proof-stability-new-r2-2026-11-28.json",
+        "path": "converge.runs[].roundTrip.pass (count of false)"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S1 create → canvas ready",
+      "unit": "ms",
+      "old": 1186,
+      "new": 2876,
+      "changePct": 142.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s1_create.median.createToCanvasMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S1 first edit → saved",
+      "unit": "ms",
+      "old": 9806,
+      "new": 587,
+      "changePct": -94,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s1_create.median.firstEditToSyncedMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S2 cold open (300 elements)",
+      "unit": "ms",
+      "old": 1584,
+      "new": 1190,
+      "changePct": -24.9,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s2_open.median.coldOpenMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S2 warm reload",
+      "unit": "ms",
+      "old": 970,
+      "new": 703,
+      "changePct": -27.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s2_open.median.warmReloadMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S3 single edit → saved",
+      "unit": "ms",
+      "old": 3267,
+      "new": 473,
+      "changePct": -85.5,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s3_single_edit.median.timeToSyncedMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S3 Cloud Function calls per edit",
+      "unit": "",
+      "old": 22,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s3_single_edit.median.network.backend.callables"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S3 upload per edit",
+      "unit": "bytes",
+      "old": 12453,
+      "new": 1938,
+      "changePct": -84.4,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s3_single_edit.median.network.backend.bytesUp"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S4 50-edit burst → saved",
+      "unit": "ms",
+      "old": 3081,
+      "new": 1100,
+      "changePct": -64.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s4_burst.median.timeToSyncedMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S5 2,000 elements + 5 images → saved",
+      "unit": "ms",
+      "old": 6087,
+      "new": 596,
+      "changePct": -90.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s5_large.elements_2000.median.save.timeToSyncedMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S5 5,000 elements + 5 images → saved",
+      "unit": "ms",
+      "old": 12196,
+      "new": 697,
+      "changePct": -94.3,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s5_large.elements_5000.median.save.timeToSyncedMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S5 5,000 elements: upload per save",
+      "unit": "bytes",
+      "old": 10383857,
+      "new": 953773,
+      "changePct": -90.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s5_large.elements_5000.median.save.network.backend.bytesUp"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S5 5,000 elements: cold open → all elements",
+      "unit": "ms",
+      "old": 3191,
+      "new": 3621,
+      "changePct": 13.5,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s5_large.elements_5000.median.open.openMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S5 5,000 elements: cold open → all images",
+      "unit": "ms",
+      "old": 3416,
+      "new": 3789,
+      "changePct": 10.9,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s5_large.elements_5000.median.open.openWithImagesMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S6 history: open dialog",
+      "unit": "ms",
+      "old": 145,
+      "new": 91,
+      "changePct": -37.2,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s6_history.median.openMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S6 history: preview newest",
+      "unit": "ms",
+      "old": 571,
+      "new": 178,
+      "changePct": -68.8,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s6_history.median.previewNewestMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S6 history: restore",
+      "unit": "ms",
+      "old": 1018,
+      "new": 264,
+      "changePct": -74.1,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s6_history.median.restoreMs"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "Firestore documents created per small edit",
+      "unit": "",
+      "old": 26,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s8_storage_growth.singleEdit_perSave.firestoreDocsCreated"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "S7 elements missing in the guest tab",
+      "unit": "",
+      "old": 1,
+      "new": 0,
+      "changePct": -100,
+      "better": "lower",
+      "verdict": "better",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "runtime.results.s7_collab.roundTrip.onlyInOwnerTab"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "Initial page load (gzip)",
+      "unit": "bytes",
+      "old": 900524,
+      "new": 955883,
+      "changePct": 6.1,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "static.bundle.totals.initialLoad.gzip"
+      }
+    },
+    {
+      "group": "scenarios",
+      "metric": "All JavaScript (gzip)",
+      "unit": "bytes",
+      "old": 3069633,
+      "new": 3070933,
+      "changePct": 0,
+      "better": "lower",
+      "verdict": "worse",
+      "source": {
+        "old": "proof-old-r2-2026-11-28.json",
+        "new": "proof-new-r2-2026-11-28.json",
+        "path": "static.bundle.totals.js.gzip"
+      }
+    }
+  ],
+  "missing": [
+    "lighthouse-workspace-desktop/DOM size",
+    "lighthouse-board-desktop/DOM size",
+    "lighthouse-workspace-mobile/DOM size",
+    "lighthouse-board-mobile/DOM size"
+  ]
+}

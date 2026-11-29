@@ -1,0 +1,133 @@
+{
+  "kind": "proof-vitals",
+  "label": "trackr-trace-base",
+  "date": "2026-11-29",
+  "target": "emulators",
+  "source": "working tree",
+  "sha": "8594144",
+  "dirtyFiles": 22,
+  "options": {
+    "label": "trackr-trace-base",
+    "ref": "",
+    "target": "emulators",
+    "repeats": 5,
+    "lhRepeats": 2,
+    "lhPresets": "mobile",
+    "skipVitals": true,
+    "skipLighthouse": false,
+    "skipBuild": false,
+    "boardElements": 300
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.38"
+  },
+  "tools": {
+    "lighthouse": "13.6.0",
+    "webVitals": "5.3.0"
+  },
+  "machineCpuBusyPctBeforeRun": 24,
+  "fixtureAttempts": [
+    {
+      "attempt": 1,
+      "ok": true
+    }
+  ],
+  "fixture": {
+    "boardElements": 301
+  },
+  "lighthouse": {
+    "board-mobile": {
+      "median": {
+        "runsOk": 2,
+        "runsFailed": 0,
+        "score": 63,
+        "audits": {
+          "first-contentful-paint": 910.4727500000001,
+          "largest-contentful-paint": 2188.651375,
+          "total-blocking-time": 2891.0548750000016,
+          "cumulative-layout-shift": 0,
+          "speed-index": 6001.486160008912,
+          "interactive": 15554.611900000004,
+          "max-potential-fid": 1017.0000000000018,
+          "server-response-time": 6,
+          "bootup-time": 7034.181999999966,
+          "mainthread-work-breakdown": 13359.84999999925,
+          "total-byte-weight": 2906967.5,
+          "unused-javascript": 535070.5,
+          "network-requests": 68,
+          "long-tasks": 17
+        }
+      },
+      "runs": [
+        {
+          "score": 55,
+          "audits": {
+            "first-contentful-paint": 912.7145,
+            "largest-contentful-paint": 3469.07175,
+            "total-blocking-time": 4457.142749999999,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6868.697644883556,
+            "interactive": 16308.229000000001,
+            "max-potential-fid": 1347,
+            "server-response-time": 9,
+            "bootup-time": 9256.047999999952,
+            "mainthread-work-breakdown": 16955.26799999943,
+            "total-byte-weight": 2907346,
+            "unused-javascript": 535026,
+            "network-requests": 69,
+            "long-tasks": 20
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 14,
+            "cpuBusyPctMedian": 57,
+            "cpuBusyPctMax": 74,
+            "freeMemGbMin": 6
+          }
+        },
+        {
+          "score": 71,
+          "audits": {
+            "first-contentful-paint": 908.2310000000001,
+            "largest-contentful-paint": 908.2310000000001,
+            "total-blocking-time": 1324.9670000000044,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5134.2746751342665,
+            "interactive": 14800.994800000006,
+            "max-potential-fid": 687.0000000000036,
+            "server-response-time": 3,
+            "bootup-time": 4812.315999999982,
+            "mainthread-work-breakdown": 9764.431999999068,
+            "total-byte-weight": 2906589,
+            "unused-javascript": 535115,
+            "network-requests": 67,
+            "long-tasks": 14
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 13,
+            "cpuBusyPctMedian": 26,
+            "cpuBusyPctMax": 58,
+            "freeMemGbMin": 5.8
+          }
+        }
+      ]
+    }
+  },
+  "machineLoad": {
+    "samples": 38,
+    "cpuBusyPctMedian": 50,
+    "cpuBusyPctMax": 79,
+    "freeMemGbMin": 5.8
+  },
+  "durationMs": 199975
+}

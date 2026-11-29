@@ -1,0 +1,736 @@
+{
+  "kind": "proof-stability",
+  "label": "new-final",
+  "date": "2026-11-29",
+  "target": "emulators",
+  "source": "git snapshot e9166e5",
+  "sha": "e9166e5",
+  "dir": "D:\\projects\\Personal_projects\\open-excalidraw\\.system_generated\\measure\\snapshot-e9166e5",
+  "options": {
+    "label": "new-final",
+    "ref": "e9166e5",
+    "s7Runs": 10,
+    "convergeRuns": 10,
+    "users": 3,
+    "editsPerUser": 15,
+    "skipBuild": false
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.38"
+  },
+  "machineCpuBusyPctBeforeRun": 7,
+  "s7": {
+    "summary": {
+      "runs": 10,
+      "passed": 10,
+      "failed": 0,
+      "crashed": 0,
+      "failureRatePct": 0,
+      "latencyMedianMs": {
+        "n": 10,
+        "median": -41.75,
+        "p50": -42,
+        "p95": -40,
+        "min": -42,
+        "max": -40
+      },
+      "elementsLostInGuestTotal": 0
+    },
+    "runs": [
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -40,
+        "latencyP95Ms": -36,
+        "errors": 2,
+        "durationMs": 18254,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 26,
+          "cpuBusyPctMax": 27,
+          "freeMemGbMin": 8.8
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -41.5,
+        "latencyP95Ms": -38,
+        "errors": 2,
+        "durationMs": 23469,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 15,
+          "cpuBusyPctMax": 19,
+          "freeMemGbMin": 8.8
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -42,
+        "latencyP95Ms": -39,
+        "errors": 2,
+        "durationMs": 24584,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 16,
+          "cpuBusyPctMax": 19,
+          "freeMemGbMin": 8.8
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -41.5,
+        "latencyP95Ms": -39,
+        "errors": 2,
+        "durationMs": 19655,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 18,
+          "cpuBusyPctMax": 19,
+          "freeMemGbMin": 8.1
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -42,
+        "latencyP95Ms": -39,
+        "errors": 2,
+        "durationMs": 20531,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 15,
+          "cpuBusyPctMax": 16,
+          "freeMemGbMin": 8.2
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -41,
+        "latencyP95Ms": -40,
+        "errors": 2,
+        "durationMs": 21057,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 20,
+          "cpuBusyPctMax": 21,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -42,
+        "latencyP95Ms": -40,
+        "errors": 2,
+        "durationMs": 24422,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 13,
+          "cpuBusyPctMax": 23,
+          "freeMemGbMin": 8.2
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -42,
+        "latencyP95Ms": -40,
+        "errors": 2,
+        "durationMs": 21029,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 15,
+          "cpuBusyPctMax": 19,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -41.5,
+        "latencyP95Ms": -39,
+        "errors": 2,
+        "durationMs": 20416,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 18,
+          "cpuBusyPctMax": 20,
+          "freeMemGbMin": 8.8
+        }
+      },
+      {
+        "pass": true,
+        "tabsConverged": true,
+        "freshContextPass": true,
+        "guestElements": 24,
+        "expectedElements": 24,
+        "onlyInOwnerTab": 0,
+        "seenThenLost": 0,
+        "onlyInGuestTab": 0,
+        "latencyMedianMs": -42,
+        "latencyP95Ms": -38,
+        "errors": 2,
+        "durationMs": 20048,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 17,
+          "cpuBusyPctMax": 18,
+          "freeMemGbMin": 9
+        }
+      }
+    ]
+  },
+  "converge": {
+    "summary": {
+      "runs": 10,
+      "passed": 10,
+      "failed": 0,
+      "crashed": 0,
+      "failureRatePct": 0,
+      "createdTotal": 450,
+      "notCreatedTotal": 0,
+      "missingInSomeTabTotal": 0,
+      "convergeMs": {
+        "n": 10,
+        "median": 1,
+        "p50": 1,
+        "p95": 1,
+        "min": 0,
+        "max": 1
+      }
+    },
+    "runs": [
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6873,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 24763,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 18,
+          "cpuBusyPctMax": 28,
+          "freeMemGbMin": 8.7
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 7178,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 4,
+        "durationMs": 21152,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 19,
+          "cpuBusyPctMax": 23,
+          "freeMemGbMin": 8.7
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6919,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 22613,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 17,
+          "cpuBusyPctMax": 34,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6641,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 20525,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 18,
+          "cpuBusyPctMax": 18,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6416,
+        "convergeMs": 0,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 23679,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 15,
+          "cpuBusyPctMax": 22,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6591,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 22933,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 17,
+          "cpuBusyPctMax": 24,
+          "freeMemGbMin": 8.6
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 7188,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 25217,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 19,
+          "cpuBusyPctMax": 29,
+          "freeMemGbMin": 8.5
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6988,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 23207,
+        "machineLoad": {
+          "samples": 5,
+          "cpuBusyPctMedian": 21,
+          "cpuBusyPctMax": 23,
+          "freeMemGbMin": 7.9
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6151,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 22891,
+        "machineLoad": {
+          "samples": 4,
+          "cpuBusyPctMedian": 20,
+          "cpuBusyPctMax": 20,
+          "freeMemGbMin": 8.1
+        }
+      },
+      {
+        "pass": true,
+        "created": 45,
+        "duplicateIds": 0,
+        "elementsBeforeEditing": 1,
+        "expectedElements": 46,
+        "notCreated": 0,
+        "editingMs": 6841,
+        "convergeMs": 1,
+        "tabsAgree": true,
+        "perTab": [
+          {
+            "tab": "owner",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest1",
+            "elements": 46,
+            "missingCreated": 0
+          },
+          {
+            "tab": "guest2",
+            "elements": 46,
+            "missingCreated": 0
+          }
+        ],
+        "roundTrip": {
+          "pass": true,
+          "expectedElements": 46,
+          "actualElements": 46,
+          "missing": 0,
+          "extra": 0,
+          "expectedFiles": 0,
+          "missingFiles": 0
+        },
+        "freshMissingCreated": 0,
+        "errors": 3,
+        "durationMs": 25975,
+        "machineLoad": {
+          "samples": 6,
+          "cpuBusyPctMedian": 13,
+          "cpuBusyPctMax": 39,
+          "freeMemGbMin": 7.8
+        }
+      }
+    ]
+  },
+  "machineLoad": {
+    "samples": 101,
+    "cpuBusyPctMedian": 17,
+    "cpuBusyPctMax": 50,
+    "freeMemGbMin": 7.8
+  },
+  "durationMs": 513926
+}

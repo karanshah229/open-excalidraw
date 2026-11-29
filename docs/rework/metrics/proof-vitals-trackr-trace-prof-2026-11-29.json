@@ -1,0 +1,133 @@
+{
+  "kind": "proof-vitals",
+  "label": "trackr-trace-prof",
+  "date": "2026-11-29",
+  "target": "emulators",
+  "source": "working tree",
+  "sha": "8594144",
+  "dirtyFiles": 23,
+  "options": {
+    "label": "trackr-trace-prof",
+    "ref": "",
+    "target": "emulators",
+    "repeats": 5,
+    "lhRepeats": 2,
+    "lhPresets": "mobile",
+    "skipVitals": true,
+    "skipLighthouse": false,
+    "skipBuild": true,
+    "boardElements": 300
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.38"
+  },
+  "tools": {
+    "lighthouse": "13.6.0",
+    "webVitals": "5.3.0"
+  },
+  "machineCpuBusyPctBeforeRun": 9,
+  "fixtureAttempts": [
+    {
+      "attempt": 1,
+      "ok": true
+    }
+  ],
+  "fixture": {
+    "boardElements": 301
+  },
+  "lighthouse": {
+    "board-mobile": {
+      "median": {
+        "runsOk": 2,
+        "runsFailed": 0,
+        "score": 61.5,
+        "audits": {
+          "first-contentful-paint": 911.57885,
+          "largest-contentful-paint": 2189.147425,
+          "total-blocking-time": 3048.2975752502452,
+          "cumulative-layout-shift": 0,
+          "speed-index": 5692.127256179272,
+          "interactive": 15973.743975725709,
+          "max-potential-fid": 1097.999999999999,
+          "server-response-time": 4.5,
+          "bootup-time": 7820.56399999997,
+          "mainthread-work-breakdown": 14196.223999999169,
+          "total-byte-weight": 2906944,
+          "unused-javascript": 535048,
+          "network-requests": 68,
+          "long-tasks": 20
+        }
+      },
+      "runs": [
+        {
+          "score": 66,
+          "audits": {
+            "first-contentful-paint": 912.8833999999999,
+            "largest-contentful-paint": 912.8833999999999,
+            "total-blocking-time": 2731.5583000000006,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5458.39294108611,
+            "interactive": 15954.406186000979,
+            "max-potential-fid": 1042.9999999999982,
+            "server-response-time": 7,
+            "bootup-time": 7282.367999999962,
+            "mainthread-work-breakdown": 13186.715999999034,
+            "total-byte-weight": 2906900,
+            "unused-javascript": 535070,
+            "network-requests": 68,
+            "long-tasks": 20
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 13,
+            "cpuBusyPctMedian": 19,
+            "cpuBusyPctMax": 49,
+            "freeMemGbMin": 8.3
+          }
+        },
+        {
+          "score": 57,
+          "audits": {
+            "first-contentful-paint": 910.2743,
+            "largest-contentful-paint": 3465.41145,
+            "total-blocking-time": 3365.0368505004903,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5925.861571272433,
+            "interactive": 15993.08176545044,
+            "max-potential-fid": 1153,
+            "server-response-time": 2,
+            "bootup-time": 8358.759999999978,
+            "mainthread-work-breakdown": 15205.731999999305,
+            "total-byte-weight": 2906988,
+            "unused-javascript": 535026,
+            "network-requests": 68,
+            "long-tasks": 20
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 14,
+            "cpuBusyPctMedian": 40,
+            "cpuBusyPctMax": 70,
+            "freeMemGbMin": 7.9
+          }
+        }
+      ]
+    }
+  },
+  "machineLoad": {
+    "samples": 35,
+    "cpuBusyPctMedian": 28,
+    "cpuBusyPctMax": 70,
+    "freeMemGbMin": 7.9
+  },
+  "durationMs": 183756
+}
