@@ -136,6 +136,8 @@ export interface SceneHead {
   foldedCount?: number
   /** Newest `createdAt` among those deltas; null or absent on client writes. */
   foldedThrough?: TimestampLike
+  /** `foldedDeltaDigest` of those deltas' ids; null or absent on client writes and older compactions. */
+  foldedDigest?: string | null
 }
 
 /**
@@ -371,6 +373,15 @@ export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource)
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Head `foldedDigest` (server `foldedDeltaDigest`): SHA-256 of the folded delta ids, sorted by code
+ * unit and joined with a newline (ids cannot contain one, DELTA_ID_PATTERN).
+ */
+export function foldedDeltaDigest(ids: readonly string[]): Promise<string> {
+  const sorted = [...ids].sort((a, b) => (a < b ? -1 : Number(a > b)))
+  return sha256Hex(new TextEncoder().encode(sorted.join('\n')))
 }
 
 export interface EncodedSceneObject {

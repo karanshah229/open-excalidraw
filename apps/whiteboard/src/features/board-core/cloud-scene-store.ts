@@ -57,7 +57,9 @@ import {
   SCENE_CONTENT_TYPE,
   encodeDeltaBody,
   packSceneObject,
+  foldedDeltaDigest,
   sceneObjectPath,
+  timestampToMillis,
   type PersistedAppState,
   type SceneDeltaBody,
   type SceneElement,
@@ -65,7 +67,7 @@ import {
   type SceneHead,
   type SceneObject,
 } from './format'
-import { DeltaSet, decodeDeltas, type SceneDelta } from './scene-deltas'
+import { DeltaSet, compactDeltas, decodeDeltas, prunableTombstone, type SceneDelta } from './scene-deltas'
 import {
   BoardContextChangedError,
   ValueStore,
@@ -97,6 +99,12 @@ export function deltaSavesEnabled(): boolean {
 
 /** Re-reads after a CAS denial while the head still shows our base (a server read can lag). */
 const DENIAL_RECHECK_DELAYS_MS = [250, 500]
+
+/**
+ * Clock skew allowed between the compactor and the head's commit time when ruling out a tombstone
+ * it pruned (generous: a tombstone this close to the horizon only costs a download).
+ */
+const COMPACTOR_CLOCK_SKEW_MS = 10 * 60 * 1000
 
 export type CloudPhase = 'idle' | 'saving' | 'offline' | 'error' | 'blocked' | 'conflict'
 
@@ -179,6 +187,21 @@ export interface CloudSceneStoreOptions<E extends SceneElement> {
   onCommitted?: (head: SceneHead | null, object: SceneObject<E>, fullyAcked: boolean) => void
 }
 
+/** A compaction head's object built here from the deltas it folded, on the base it was built on. */
+interface LocalCompaction<E extends SceneElement> {
+  base: SceneObject<E>
+  object: SceneObject<E>
+  folded: SceneDelta<E>[]
+}
+
+/** How this store adopted compaction heads (tests and the dev stress suite read it). */
+export interface CompactionStats {
+  /** Built from the deltas this tab held, no Storage download (design §4.5). */
+  adoptedLocally: number
+  /** Downloaded: this tab could not be sure it held exactly the folded deltas. */
+  downloaded: number
+}
+
 /** One save attempt on the current base: committed, a lost CAS, or a newer head known before the commit. */
 type AttemptOutcome = 'done' | 'conflict' | 'superseded'
 
@@ -233,6 +256,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   /** A delta whose create reply was lost: sent again, same id and body, before any newer delta (B17). */
   private inDoubt: OwnDelta<E> | null = null
   private readonly tracker = new SceneContentTracker()
+  private readonly compactions: CompactionStats = { adoptedLocally: 0, downloaded: 0 }
 
   constructor(private readonly options: CloudSceneStoreOptions<E>) {
     this.clock = options.clock ?? systemClock
@@ -277,6 +301,10 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   get hasPending(): boolean {
     return this.pending.snapshot !== null
+  }
+
+  get compactionStats(): CompactionStats {
+    return { ...this.compactions }
   }
 
   // ---- Load / refresh ----
@@ -381,10 +409,11 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private async takeDeltaChanges(changes: DeltaChanges): Promise<void> {
-    this.deltas.retime(changes.added)
     const added = await decodeDeltas<E>(changes.added.filter((record) => !this.deltas.has(record.id)))
     const files = await this.deltaFiles(added)
     this.checkContext()
+    // After the awaits: our own delta's commit reply may have added it meanwhile, on the local clock.
+    this.deltas.retime(changes.added)
     this.deltas.markDeleted(changes.removed)
     this.applyDeltas(this.deltas.add(added), files)
   }
@@ -409,10 +438,10 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     })
     this.checkContext()
     if (!records || (!records.length && !this.deltas.size)) return
-    this.deltas.retime(records)
     const listed = await decodeDeltas<E>(records)
     const files = await this.deltaFiles(listed.filter((delta) => !this.deltas.has(delta.id)))
     this.checkContext()
+    this.deltas.retime(records) // after the awaits, as in takeDeltaChanges
     this.applyDeltas(this.deltas.sync(listed, read.mark), files)
   }
 
@@ -482,7 +511,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   private async adoptHead(candidate: SceneHead, known?: SceneObject<E>): Promise<void> {
     if (this.hasRevision(candidate)) return
     const cached = this.unconfirmed.get(candidate.objectPath)
-    const given = cached ?? known
+    const local = cached || known ? null : await this.compactLocally(candidate)
+    const given = cached ?? known ?? local?.object
     const { head, object } = given ? { head: candidate, object: given } : await this.downloadObject(candidate)
     this.checkContext()
     if (this.hasRevision(head)) return
@@ -490,11 +520,18 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.checkContext()
     // The commit reply may have adopted this head while files were hydrating.
     if (this.hasRevision(head)) return
+    // Built on the base held when the head arrived (before the digest and file awaits); only this
+    // revision replaces that base, but check, and start over on the base held now if it did change.
+    if (local && this.baseObject !== local.base) return this.adoptHead(candidate)
+    if (local) this.compactions.adoptedLocally++
+    else if (head.reason === 'compact' && !given) this.compactions.downloaded++
     this.head = head
     this.noteRevision(head)
+    // Built from exactly these deltas: drop them, whether or not their deletion has arrived yet.
+    if (local) this.deltas.remove(local.folded)
     this.baseObject = object
     // A compaction head holds exactly the deltas it folded: merged with the deltas known here the
-    // content is unchanged, so nothing below reaches the editor as a change.
+    // content is unchanged (downloaded or built here), so nothing below reaches the editor as a change.
     this.refold()
     this.baseFiles = { ...this.baseFiles, ...files }
     this.hasBase = true
@@ -506,6 +543,36 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     if (own) this.unconfirmed.clear()
     this.publish({})
     if (!own) this.options.onRemoteHead?.({ head, scene: this.baseScene() })
+  }
+
+  /**
+   * A compaction head's object without a download (design §4.5): the head is the next revision of
+   * the base held here, and the deltas this tab holds up to `foldedThrough` (DeltaSet.folded) are
+   * exactly the folded ones (their ids give the head's `foldedDigest`), so folding them onto that
+   * base gives the compactor's object. Null when anything is uncertain; the caller downloads then:
+   * - no digest (an older compactor) or a different one: other deltas than the ones held here;
+   * - a revision gap: the compactor folded onto a base this tab never had;
+   * - a tombstone near or past the 30-day horizon: the compactor may have pruned it (its clock is
+   *   bounded by the head's commit time, plus skew);
+   * - an element count other than the head's: the inputs differed after all.
+   */
+  private async compactLocally(head: SceneHead): Promise<LocalCompaction<E> | null> {
+    const base = this.baseObject
+    const through = timestampToMillis(head.foldedThrough)
+    const committedAt = timestampToMillis(head.updatedAt)
+    if (head.reason !== 'compact' || !head.foldedCount || !head.foldedDigest) return null
+    if (through === null || committedAt === null) return null
+    if (!this.hasBase || !base || this.head?.revision !== head.revision - 1) return null
+    const folded = this.deltas.folded(head.foldedCount, through)
+    if (!folded) return null
+    // Count and time cannot tell a missed delta from an unrelated one held here; the ids can.
+    const digest = await foldedDeltaDigest(folded.map((delta) => delta.id)).catch(() => null)
+    this.checkContext()
+    if (digest !== head.foldedDigest) return null
+    const object = compactDeltas(base, folded)
+    if (object.elements.length !== head.elementCount) return null
+    if (prunableTombstone(object.elements, committedAt + COMPACTOR_CLOCK_SKEW_MS)) return null
+    return { base, object, folded }
   }
 
   /** Downloads the head's object (moving on to a newer head when that object is already gone). */
@@ -776,8 +843,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.checkContext()
     this.inDoubt = null
     // Part of the persisted scene now. The listener delivers it later with its server time
-    // (DeltaSet.retime); applying it again changes nothing.
-    this.deltas.add([{ id: delta.id, createdAt: this.clock.now(), body: delta.body }])
+    // (DeltaSet.retime); applying it again changes nothing. Until then its time is not the server's.
+    this.deltas.add([{ id: delta.id, createdAt: this.clock.now(), body: delta.body }], false)
     this.refold()
   }
 

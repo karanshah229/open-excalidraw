@@ -1,4 +1,6 @@
 // In-memory fakes for the v2 board-core ports (CloudBackend, RoomTransport).
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type {
   CloudBackend,
   CommitOutcome,
@@ -18,11 +20,22 @@ import {
   type RoomSessionRecord,
   type SceneDeltaBody,
   type SceneHead,
+  type SceneObject,
   type SceneVersion,
 } from '../../apps/whiteboard/src/features/board-core/format'
 import { winsOver, type VersionStamp } from '../../apps/whiteboard/src/features/board-core/merge'
-import { decodeDeltas, foldDeltas } from '../../apps/whiteboard/src/features/board-core/scene-deltas'
+import { decodeDeltas } from '../../apps/whiteboard/src/features/board-core/scene-deltas'
 import type { RoomTransport } from '../../apps/whiteboard/src/features/board-core/room-transport'
+
+/** The compactor's merge module (functions/src/v2/merge.ts), loaded untyped like deltas.test.ts does. */
+export const serverMerge = async (): Promise<{
+  foldDeltas: (base: unknown, deltas: unknown[], nowMs: number) => unknown
+}> => import(serverModule('merge'))
+/** The server format module (functions/src/v2/format.ts): the head's `foldedDeltaDigest`. */
+export const serverFormat = async (): Promise<{ foldedDeltaDigest: (ids: readonly string[]) => string }> =>
+  import(serverModule('format'))
+const serverModule = (name: string) =>
+  pathToFileURL(join(fileURLToPath(new URL('../..', import.meta.url)), `functions/src/v2/${name}.ts`)).href
 
 export const sdkError = (code: string) => Object.assign(new Error(code), { code })
 
@@ -146,6 +159,7 @@ export class MemoryCloudBackend implements CloudBackend {
       label: write.label,
       foldedCount: 0,
       foldedThrough: null,
+      foldedDigest: null,
     }
     this.heads.set(boardId, head)
     if (current) {
@@ -303,14 +317,21 @@ export class MemoryCloudBackend implements CloudBackend {
     this.notifyDeltas(boardId, { added: [], removed: ids })
   }
   /**
-   * Server compaction: folds the pending deltas into a new base, commits it with reason `compact`
-   * (foldedCount, foldedThrough) and, unless `keepDeltas`, deletes exactly the folded deltas.
+   * Server compaction (functions/src/v2/compact.ts, with the server's own fold): folds the oldest
+   * pending deltas (at most `limit`) into a new base, tombstones pruned at `nowMs`, commits it with
+   * reason `compact` (foldedCount, foldedThrough, foldedDigest; `digest: false` writes none, as an older
+   * compactor did) and, unless `keepDeltas`, deletes exactly the folded deltas.
    */
-  async compact(boardId: string, options: { keepDeltas?: boolean } = {}) {
+  async compact(
+    boardId: string,
+    options: { keepDeltas?: boolean; limit?: number; nowMs?: number; digest?: boolean } = {},
+  ) {
     const head = this.heads.get(boardId)!
-    const records = this.sortedDeltas(boardId)
+    const records = this.sortedDeltas(boardId).slice(0, options.limit ?? 500)
     const base = await decodeSceneObject(this.objects.get(head.objectPath)!)
-    const folded = foldDeltas(base, await decodeDeltas(records))
+    const server = await serverMerge()
+    const deltas = (await decodeDeltas(records)).map((delta) => ({ ...delta, createdAtMs: delta.createdAt }))
+    const folded = server.foldDeltas(base, deltas, options.nowMs ?? Date.now()) as SceneObject
     const encoded = await packSceneObject(folded)
     const path = sceneObjectPath(boardId, head.revision + 1, crypto.randomUUID())
     this.objects.set(path, encoded.bytes)
@@ -326,6 +347,10 @@ export class MemoryCloudBackend implements CloudBackend {
       label: null,
       foldedCount: records.length,
       foldedThrough: records.at(-1)?.createdAt ?? null,
+      foldedDigest:
+        options.digest === false
+          ? null
+          : (await serverFormat()).foldedDeltaDigest(records.map((record) => record.id)),
     }
     this.heads.set(boardId, next)
     // As the checkpoint trigger may (reason compact is treated like edit): keep the previous base.

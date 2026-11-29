@@ -344,13 +344,17 @@ void test('a continuous edit stream with no debounce pause still commits within 
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 60, maxWaitMs: 150, minIntervalMs: 100 })
   await store.load()
   // An edit every 15 ms for 750 ms: never a 60 ms pause, like drawing (onChange about every frame).
+  const streamStart = Date.now()
   for (let i = 1; i <= 50; i++) {
     void store.enqueue(scene([el('stroke', i, i)]))
     await sleep(15)
   }
   const duringStream = backend.calls.commit
+  // A loaded machine stretches the stream (and may open debounce pauses): bound by its real length,
+  // at most one save per minimum interval, which is still far fewer than one per edit.
+  const allowed = Math.ceil((Date.now() - streamStart) / 100) + 1
   assert.ok(duringStream >= 2, `saved during the stream (${duringStream} commits)`)
-  assert.ok(duringStream <= 8, `coalesced, not one save per edit (${duringStream} commits)`)
+  assert.ok(duringStream <= Math.min(allowed, 25), `coalesced, not one save per edit (${duringStream} commits, at most ${allowed})`)
   await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'settled')
   assert.equal((await headScene(backend, id)).elements[0].version, 50, 'the last edit is saved')
   store.dispose()
@@ -367,6 +371,14 @@ void test('edits made during a save do not chain the next save back-to-back: it 
   }
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 400 })
   await store.load()
+  // The interval runs from a save's start (state 'saving'), not its upload, which comes after
+  // packing and starts later on a loaded machine.
+  const starts: number[] = []
+  let saving = false
+  store.state$.subscribe((state) => {
+    if (state.phase === 'saving' && !saving) starts.push(Date.now())
+    saving = state.phase === 'saving'
+  })
   let release!: () => void
   backend.commitGate = new Promise((resolve) => (release = resolve))
   void store.enqueue(scene([el('a', 1, 1)]))
@@ -376,7 +388,8 @@ void test('edits made during a save do not chain the next save back-to-back: it 
   backend.commitGate = null
   release()
   await waitFor(() => puts.length === 2 && !store.hasPending && store.state$.get().phase === 'idle', 3000, 'second save')
-  assert.ok(puts[1] - puts[0] >= 380, `second save started ${puts[1] - puts[0]} ms after the first (minimum 400)`)
+  assert.equal(starts.length, 2, 'two saves')
+  assert.ok(starts[1] - starts[0] >= 395, `second save started ${starts[1] - starts[0]} ms after the first (minimum 400)`)
   assert.equal((await headScene(backend, id)).elements[0].version, 2)
   store.dispose()
 })

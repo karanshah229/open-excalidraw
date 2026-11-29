@@ -19,6 +19,7 @@ import { AggregateField, FieldValue, getFirestore, Timestamp } from 'firebase-ad
 import {
   decodeDeltaBody,
   encodeSceneObject,
+  foldedDeltaDigest,
   SCENE_CONTENT_TYPE,
   sceneObjectPath,
   sha256Hex,
@@ -151,6 +152,8 @@ function commitHead(boardId: string, head: AdminSceneHead, upload: Upload, delta
       label: null,
       foldedCount: deltas.length,
       foldedThrough: newest.createdAt ?? null,
+      // Which deltas exactly: a tab that holds them builds this base itself instead of downloading it.
+      foldedDigest: foldedDeltaDigest(deltas.map((delta) => delta.id)),
     })
     return true
   })

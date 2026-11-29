@@ -9,12 +9,18 @@
  * newest delta that carries them; file metadata from the newest delta that names the file. Unlike
  * compaction it prunes no tombstones: that stays a save-time step (composeSceneObject).
  *
+ * `compactDeltas` builds the object a compaction head points at from the deltas it folded, element
+ * order included, so a tab that holds exactly those deltas adopts the head without a download
+ * (§4.5; `DeltaSet.folded` decides when it does).
+ *
  * Imported statically: the first page needs it (workspace thumbnails go through `readHeadScene`),
  * and a lazy chunk measured larger in the initial load (it split `format` and `merge` into chunks
  * of their own).
  */
 import type { SceneDeltaRecord } from './cloud-backend'
 import {
+  SCENE_FORMAT_VERSION,
+  TOMBSTONE_HORIZON_MS,
   decodeDeltaBody,
   isFileId,
   pickPersistedAppState,
@@ -67,22 +73,79 @@ export function foldDeltas<E extends SceneElement>(
   const ordered = [...deltas].sort(byCreatedThenId)
   if (!ordered.length) return base
   const winners = new Map<string, E>()
-  const appState = { ...base.appState }
-  const known: Record<string, SceneFileMetadata> = { ...base.files }
   for (const { body } of ordered) {
     // A later delta wins identical stamps: the server folds each delta in front of the running result.
     for (const element of body.elements) {
       const current = winners.get(element.id)
       if (!current || !winsOver(current, element)) winners.set(element.id, element)
     }
+  }
+  // Delta winners first: on identical stamps a delta beats the base, as in the server fold.
+  return withMetadata(base, ordered, mergeElements([...winners.values()], base.elements), base.formatVersion)
+}
+
+/**
+ * The object compaction writes for `base` and exactly the deltas it folded (the server's
+ * `foldDeltas`), element order included: there each delta goes in front of the running result, so
+ * the newest delta's elements come first, then older deltas', then the base's. Prunes no
+ * tombstone: adopt it only when the server pruned none (`prunableTombstone`).
+ */
+export function compactDeltas<E extends SceneElement>(
+  base: SceneObject<E>,
+  deltas: readonly SceneDelta<E>[],
+): SceneObject<E> {
+  const ordered = [...deltas].sort(byCreatedThenId)
+  const winners = new Map<string, E>()
+  for (const element of base.elements)
+    if (element?.id && winsOver(element, winners.get(element.id))) winners.set(element.id, element)
+  for (const { body } of ordered) {
+    // One delta as mergeElements seeds it: a repeated id keeps its last copy.
+    const copies = new Map<string, E>()
+    for (const element of body.elements) if (element?.id) copies.set(element.id, element)
+    for (const [id, element] of copies) {
+      const current = winners.get(id)
+      winners.set(id, current && winsOver(current, element) ? current : element)
+    }
+  }
+  const order = new Set<string>()
+  for (let index = ordered.length - 1; index >= 0; index--)
+    for (const element of ordered[index].body.elements) if (element?.id) order.add(element.id)
+  for (const element of base.elements) if (element?.id) order.add(element.id)
+  return withMetadata(
+    base,
+    ordered,
+    Array.from(order, (id) => winners.get(id)!),
+    SCENE_FORMAT_VERSION,
+  )
+}
+
+/**
+ * A tombstone the server's fold may have pruned: past the horizon by a clock up to `nowBoundMs`
+ * (an upper bound of the compactor's clock).
+ */
+export function prunableTombstone(elements: readonly SceneElement[], nowBoundMs: number): boolean {
+  const cutoff = nowBoundMs - TOMBSTONE_HORIZON_MS
+  return elements.some(
+    (element) => element.isDeleted && typeof element.updated === 'number' && element.updated < cutoff,
+  )
+}
+
+/** appState, file metadata and file ids of a fold, derived as the server derives them. */
+function withMetadata<E extends SceneElement>(
+  base: SceneObject<E>,
+  ordered: readonly SceneDelta<E>[],
+  elements: E[],
+  formatVersion: SceneObject<E>['formatVersion'],
+): SceneObject<E> {
+  const appState = { ...base.appState }
+  const known: Record<string, SceneFileMetadata> = { ...base.files }
+  for (const { body } of ordered) {
     if (body.appState) Object.assign(appState, pickPersistedAppState(body.appState as Record<string, unknown>))
     for (const [id, meta] of Object.entries(body.files)) known[id] = toMetadata(id, meta)
   }
-  // Delta winners first: on identical stamps a delta beats the base, as in the server fold.
-  const elements = mergeElements([...winners.values()], base.elements)
   const fileIds = referencedFileIds(elements).filter((id) => known[id] && isFileId(id))
   const files = Object.fromEntries(fileIds.map((id) => [id, known[id]]))
-  return { formatVersion: base.formatVersion, elements, appState, files, fileIds }
+  return { formatVersion, elements, appState, files, fileIds }
 }
 
 /** Metadata only, as the server's `toFileMetadata` keeps it. */
@@ -95,14 +158,26 @@ function toMetadata(id: string, value: unknown): SceneFileMetadata {
 const held = (element: SceneElement, copy: SceneElement | undefined): boolean =>
   copy ? !winsOver(element, copy) : Boolean(element.isDeleted)
 
+interface Entry<E extends SceneElement> {
+  delta: SceneDelta<E>
+  seq: number
+  /** `createdAt` came from the server (false: this tab's clock, until `retime`). */
+  serverTime: boolean
+}
+
 /**
  * The deltas a live reader has applied. A delta deleted on the server (compaction folded it into a
  * newer base) keeps its content here until a base this reader adopted holds it: the deletion and
  * the compacted head arrive in either order, and neither may remove anything from the scene.
  */
 export class DeltaSet<E extends SceneElement = SceneElement> {
-  private readonly deltas = new Map<string, { delta: SceneDelta<E>; seq: number }>()
+  private readonly deltas = new Map<string, Entry<E>>()
   private readonly deleted = new Set<string>()
+  /**
+   * Deltas a base held here contains. Deltas never change, so one listed again (a list read that
+   * started before the compaction deleted it) adds nothing and is not applied again.
+   */
+  private readonly forgotten = new Set<string>()
   private seq = 0
 
   get size(): number {
@@ -110,7 +185,7 @@ export class DeltaSet<E extends SceneElement = SceneElement> {
   }
 
   has(id: string): boolean {
-    return this.deltas.has(id)
+    return this.deltas.has(id) || this.forgotten.has(id)
   }
 
   /** A mark for `sync`: deltas added after it are newer than a list read started now. */
@@ -118,12 +193,15 @@ export class DeltaSet<E extends SceneElement = SceneElement> {
     return this.seq
   }
 
-  /** Adds the deltas not known yet and returns them. */
-  add(deltas: readonly SceneDelta<E>[]): SceneDelta<E>[] {
+  /**
+   * Adds the deltas not known yet and returns them. `serverTime` false: this tab's own delta, timed
+   * by its clock until the listener delivers it (`retime`).
+   */
+  add(deltas: readonly SceneDelta<E>[], serverTime = true): SceneDelta<E>[] {
     const fresh: SceneDelta<E>[] = []
     for (const delta of deltas) {
-      if (this.deltas.has(delta.id)) continue
-      this.deltas.set(delta.id, { delta, seq: ++this.seq })
+      if (this.has(delta.id)) continue
+      this.deltas.set(delta.id, { delta, seq: ++this.seq, serverTime })
       fresh.push(delta)
     }
     return fresh
@@ -137,8 +215,9 @@ export class DeltaSet<E extends SceneElement = SceneElement> {
   retime(records: readonly { id: string; createdAt: number }[]): void {
     for (const record of records) {
       const entry = this.deltas.get(record.id)
-      if (entry && entry.delta.createdAt !== record.createdAt)
-        entry.delta = { ...entry.delta, createdAt: record.createdAt }
+      if (!entry) continue
+      if (entry.delta.createdAt !== record.createdAt) entry.delta = { ...entry.delta, createdAt: record.createdAt }
+      entry.serverTime = true
     }
   }
 
@@ -158,17 +237,47 @@ export class DeltaSet<E extends SceneElement = SceneElement> {
     return this.add(listed)
   }
 
+  /**
+   * The deltas that a compaction head folding `count` deltas created at or before `throughMs` would
+   * have folded, judged from this set; null when the count differs (the new base is downloaded).
+   * Only a candidate: the caller compares their ids with the head's `foldedDigest`. A delta still on
+   * this tab's clock is left out: had the compactor folded it, the count or the digest differs.
+   */
+  folded(count: number, throughMs: number): SceneDelta<E>[] | null {
+    const folded: SceneDelta<E>[] = []
+    for (const { delta, serverTime } of this.deltas.values())
+      if (serverTime && delta.createdAt <= throughMs) folded.push(delta)
+    return folded.length === count ? folded : null
+  }
+
+  /** Forgets deltas folded into a base built here from them (`compactDeltas`): it holds them exactly. */
+  remove(deltas: readonly SceneDelta<E>[]): void {
+    for (const { id } of deltas) this.forget(id)
+  }
+
   /** Forgets deleted deltas whose content `base` holds: dropping them changes nothing then. */
   prune(base: SceneObject<E>): void {
     if (!this.deleted.size) return
     const copies = new Map<string, SceneElement>(base.elements.map((element) => [element.id, element]))
-    for (const id of this.deleted) {
-      const delta = this.deltas.get(id)?.delta
+    const deltaOf = (id: string) => this.deltas.get(id)?.delta
+    // Oldest first: an older delta's appState key is held while a newer delta setting it is still here.
+    const ids = [...this.deleted].sort((a, b) => {
+      const first = deltaOf(a)
+      const second = deltaOf(b)
+      return first && second ? byCreatedThenId(first, second) : 0
+    })
+    for (const id of ids) {
+      const delta = deltaOf(id)
       if (delta && !delta.body.elements.every((element) => held(element, copies.get(element.id)))) continue
       if (delta && !this.appStateHeld(delta, base)) continue
-      this.deltas.delete(id)
-      this.deleted.delete(id)
+      this.forget(id)
     }
+  }
+
+  private forget(id: string): void {
+    this.deltas.delete(id)
+    this.deleted.delete(id)
+    this.forgotten.add(id)
   }
 
   /** Each appState key of `delta` is in `base` with its value, or a newer delta here sets it anyway. */

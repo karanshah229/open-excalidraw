@@ -180,6 +180,9 @@ async function assertOptionalHelpers(client, scene) {
     const bytes = server.encodeSceneObject(scene)
     assert.equal(await client.sha256Hex(bytes), server.sha256Hex(bytes), 'sha256Hex differs')
   }
+  if (typeof client.foldedDeltaDigest === 'function')
+    for (const ids of [[], ['only'], ['s-10', 's-9', 'B-1', 'a_2', 'Z-3']])
+      assert.equal(await client.foldedDeltaDigest(ids), server.foldedDeltaDigest(ids), `foldedDeltaDigest(${ids})`)
 }
 
 void test('client format mirrors the server contract', async (t) => {

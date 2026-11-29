@@ -131,20 +131,21 @@ service cloud.firestore {
     }
     // Optional: label (named writes) and lastCheckpointAt (reserved by ADR 008; the backend derives
     // the checkpoint time from the versions collection, so clients may only keep it null).
-    // Optional: foldedCount / foldedThrough (delta saves). Only compaction (server) sets real values;
-    // a client full write must reset them to 0 / null. An update merges into the stored head, so a
-    // client writing after a compaction has to send both fields explicitly.
+    // Optional: foldedCount / foldedThrough / foldedDigest (delta saves). Only compaction (server)
+    // sets real values; a client full write must reset them to 0 / null / null. An update merges into
+    // the stored head, so a client writing after a compaction has to send all three explicitly.
     // Shape shared by create and update. The object path must be this board's scene object for
     // exactly this revision: boards/{boardId}/scenes/{revision}-{uuid}.json.gz
     // TODO(delta saves phase 3): accept only formatVersion 3 once the client writers save deltas, so
     // an old bundle cannot write a base that ignores pending deltas (delta-saves-design.md §4.11).
     // Until then 2 (today's writers) stays accepted so the current app keeps saving.
     function v2ValidHead(boardId, head) {
-      return head.keys().hasOnly(v2HeadKeys().concat(['label', 'lastCheckpointAt', 'foldedCount', 'foldedThrough']))
+      return head.keys().hasOnly(v2HeadKeys().concat(['label', 'lastCheckpointAt', 'foldedCount', 'foldedThrough', 'foldedDigest']))
         && head.keys().hasAll(v2HeadKeys())
         && head.formatVersion in [2, 3]
         && head.get('foldedCount', 0) == 0
         && head.get('foldedThrough', null) == null
+        && head.get('foldedDigest', null) == null
         && head.ownerId is string
         && (head.projectId == null || head.projectId is string)
         && head.revision is int && head.revision >= 1

@@ -183,6 +183,7 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
         // rules refuse on a client write, so every client write resets them (delta saves).
         foldedCount: 0,
         foldedThrough: null,
+        foldedDigest: null,
       }
       try {
         await runTransaction(firestore, (transaction) => {

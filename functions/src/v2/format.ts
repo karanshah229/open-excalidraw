@@ -205,6 +205,8 @@ export interface SceneHeadDoc<TTime = TimestampLike> {
   foldedCount?: number
   /** Newest `createdAt` among those deltas; null or absent on client writes. */
   foldedThrough?: TTime | null
+  /** `foldedDeltaDigest` of those deltas' ids; null or absent on client writes and older compactions. */
+  foldedDigest?: string | null
 }
 
 /**
@@ -366,6 +368,15 @@ export function decodeDeltaBody(bytes: Uint8Array): SceneDeltaBody {
 
 export function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
+}
+
+/**
+ * Head `foldedDigest`: lowercase hex SHA-256 of the folded delta ids, sorted by code unit and joined
+ * with a newline (ids cannot contain one, DELTA_ID_PATTERN). A tab adopts a compaction head without
+ * a download only when the deltas it would fold give the same digest (delta-saves-design.md §4.5).
+ */
+export function foldedDeltaDigest(ids: readonly string[]): string {
+  return sha256Hex(Buffer.from([...ids].sort(compareCodeUnits).join('\n'), 'utf8'))
 }
 
 /** JSON with object keys sorted (undefined members dropped), so equal values compare equal. */

@@ -126,6 +126,8 @@ void describe('compactBoard', () => {
     assert.equal(head.reason, 'compact')
     assert.equal(head.foldedCount, 2)
     assert.equal(head.foldedThrough.toMillis(), T + 1000, 'newest folded createdAt')
+    assert.equal(head.foldedDigest, format.foldedDeltaDigest(['b-1', 'a-1']), 'digest of exactly the folded ids')
+    assert.match(head.foldedDigest, /^[0-9a-f]{64}$/)
     assert.equal(head.updatedBy, 'bob', 'author of the newest folded edit')
     assert.equal(head.label, null)
     assert.equal(head.formatVersion, 2, 'head format kept')

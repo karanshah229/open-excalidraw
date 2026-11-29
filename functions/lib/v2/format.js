@@ -255,6 +255,14 @@ export function decodeDeltaBody(bytes) {
 export function sha256Hex(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
+/**
+ * Head `foldedDigest`: lowercase hex SHA-256 of the folded delta ids, sorted by code unit and joined
+ * with a newline (ids cannot contain one, DELTA_ID_PATTERN). A tab adopts a compaction head without
+ * a download only when the deltas it would fold give the same digest (delta-saves-design.md §4.5).
+ */
+export function foldedDeltaDigest(ids) {
+    return sha256Hex(Buffer.from([...ids].sort(compareCodeUnits).join('\n'), 'utf8'));
+}
 /** JSON with object keys sorted (undefined members dropped), so equal values compare equal. */
 export function canonicalStringify(value) {
     const normalise = (item) => {

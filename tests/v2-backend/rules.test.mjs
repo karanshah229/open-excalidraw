@@ -190,20 +190,33 @@ void describe('v2 rules', () => {
       await clientWrite(headPath, editor.token, headFor(revision, path(revision), { foldedThrough: new Date() }), { exists: true }),
       'foldedThrough set by a client',
     )
+    denied(
+      await clientWrite(headPath, editor.token, headFor(revision, path(revision), { foldedDigest: 'a'.repeat(64) }), { exists: true }),
+      'foldedDigest set by a client',
+    )
     ok(
-      await clientWrite(headPath, editor.token, headFor(revision, path(revision), { formatVersion: 3, foldedCount: 0, foldedThrough: null }), { exists: true }),
+      await clientWrite(
+        headPath,
+        editor.token,
+        headFor(revision, path(revision), { formatVersion: 3, foldedCount: 0, foldedThrough: null, foldedDigest: null }),
+        { exists: true },
+      ),
       'format 3 write that resets the folded fields',
     )
     revision = await next()
     ok(await clientWrite(headPath, editor.token, headFor(revision, path(revision)), { exists: true }), 'format 2 (current writers) still accepted')
     // After a compaction (server) the stored head carries real folded values: a client full write must
     // reset them explicitly, because an update merges into the stored document.
-    await db.doc(headPath).update({ reason: 'compact', foldedCount: 5, foldedThrough: Timestamp.now() })
+    await db.doc(headPath).update({ reason: 'compact', foldedCount: 5, foldedThrough: Timestamp.now(), foldedDigest: 'b'.repeat(64) })
     revision = await next()
     const { ownerId: _o, projectId: _p, ...fields } = headFor(revision, path(revision))
     denied(await clientWrite(headPath, editor.token, fields, { exists: true, merge: true }), 'an update() keeps the server folded values')
-    ok(
+    denied(
       await clientWrite(headPath, editor.token, { ...fields, foldedCount: 0, foldedThrough: null }, { exists: true, merge: true }),
+      'an update() that keeps the server foldedDigest',
+    )
+    ok(
+      await clientWrite(headPath, editor.token, { ...fields, foldedCount: 0, foldedThrough: null, foldedDigest: null }, { exists: true, merge: true }),
       'client update() after a compaction that resets them',
     )
   })

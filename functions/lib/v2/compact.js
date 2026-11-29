@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from 'firebase-functions';
 import { AggregateField, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { decodeDeltaBody, encodeSceneObject, SCENE_CONTENT_TYPE, sceneObjectPath, sha256Hex, } from './format.js';
+import { decodeDeltaBody, encodeSceneObject, foldedDeltaDigest, SCENE_CONTENT_TYPE, sceneObjectPath, sha256Hex, } from './format.js';
 import { foldDeltas } from './merge.js';
 import { createObject, deleteObjectIfExists, loadSceneObject } from './storage-io.js';
 import { deltasCollection, headRef, millis, readHead } from './versions.js';
@@ -121,6 +121,8 @@ function commitHead(boardId, head, upload, deltas) {
             label: null,
             foldedCount: deltas.length,
             foldedThrough: newest.createdAt ?? null,
+            // Which deltas exactly: a tab that holds them builds this base itself instead of downloading it.
+            foldedDigest: foldedDeltaDigest(deltas.map((delta) => delta.id)),
         });
         return true;
     });
