@@ -51,8 +51,6 @@ import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
 /** Delta saves (phase 3): the runner hands VITE_DELTA_SAVES to Vite, so the app under test saves deltas. */
 const deltaSaves = process.env.VITE_DELTA_SAVES === 'true'
-/** Admin delta writes need the emulator (some scenarios shadow `target`). */
-const onEmulator = target !== 'dev'
 
 /** The default sort order (UTF-16 code units), written out. */
 const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
@@ -240,7 +238,7 @@ async function heldPage(context, role, hold) {
   const page = await context.newPage()
   await page.setViewport({ width: 1400, height: 900 })
   page.on('dialog', (dialog) => dialog.accept())
-  page.on('pageerror', (error) => pageErrors.push({ role, error: error.message }))
+  page.on('pageerror', (error) => pageErrors.push({ role, error: [error.message, ...(error.stack ?? '').split('\n').slice(1, 4).map((line) => line.trim())].join(' | ') }))
   await page.setRequestInterception(true)
   page.on('request', (request) => {
     const url = new URL(request.url())
@@ -666,7 +664,7 @@ await scenario('history', 'history list/preview/restore while a collaborator edi
   trace('history 1')
   // Delta saves: edits move no head, so versions come from compactions. An old (empty) delta makes
   // the trigger compact now instead of after 64 deltas or 5 minutes.
-  if (deltaSaves && onEmulator) {
+  if (deltaSaves) {
     const versions = await owner.evaluate(
       async () => (await window.__boardCoreV2.session.history.list({ limit: 50 })).items.length,
     )

@@ -81,3 +81,29 @@ export async function adminPatch(path, fields) {
   await devAdmin().db.doc(path).set(defined, { mergeFields: Object.keys(defined) })
   return adminDoc(path)
 }
+
+/**
+ * Server-written deltas (what another tab or an old delta looks like), on a board whose head names
+ * a `coretest-` owner only. Shape as tests/v2-wire/e2e-helpers.mjs `adminPutDeltas` (emulator).
+ */
+export async function adminPutDeltas(boardId, deltas) {
+  const { db, Timestamp } = devAdmin()
+  const head = await db.doc(`sceneHeads/${boardId}`).get()
+  const ownerId = head.exists ? String(head.get('ownerId')) : ''
+  if (!ownerId.startsWith(TEST_PREFIX)) throw new Error(`refusing to write deltas of ${boardId}: board not owned by a test user`)
+  const format = await import(new URL('../../functions/lib/v2/format.js', import.meta.url).href)
+  const batch = db.batch()
+  for (const { id, elements, appState, createdAtMs } of deltas) {
+    const bytes = format.encodeDeltaBody({ elements, ...(appState ? { appState } : {}), files: {}, fileIds: [] })
+    batch.set(db.doc(format.sceneDeltaPath(boardId, id)), {
+      formatVersion: 1,
+      baseRevision: head.get('revision') ?? 1,
+      body: Buffer.from(bytes),
+      sizeBytes: bytes.byteLength,
+      elementCount: elements.length,
+      createdAt: Timestamp.fromMillis(createdAtMs),
+      createdBy: ownerId,
+    })
+  }
+  await batch.commit()
+}

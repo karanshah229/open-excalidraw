@@ -4,13 +4,20 @@
  * only the newest waiting head is written, after a delay).
  *
  * Each store rewrites the whole record (about a second of main thread at 50,000 elements), so
- * cloud scenes are not written on the open path or once per head under collaboration. View writes,
- * flush and dispose write a waiting cloud scene first.
+ * cloud scenes are not written on the open path or once per head under collaboration. Deltas from
+ * other tabs arrive every second or so: while they keep coming, cloud scenes are written at most
+ * once per interval, like view writes (1 s, or three times the last write when longer, capped at
+ * 5 s). View writes, flush and dispose write a waiting cloud scene first.
  */
 import type { BoardScene } from './board-session'
 import type { SceneElement } from './format'
 import type { LocalSceneStore } from './local-scene-store'
-import { LocalWriteScheduler, type LocalWriteSchedulerOptions } from './local-write-scheduler'
+import {
+  LOCAL_WRITE_MAX_INTERVAL_MS,
+  LOCAL_WRITE_MIN_INTERVAL_MS,
+  LocalWriteScheduler,
+  type LocalWriteSchedulerOptions,
+} from './local-write-scheduler'
 import type { Clock } from './runtime'
 
 type Base = { revision: number | null }
@@ -38,6 +45,8 @@ export class DeviceWrites<E extends SceneElement> {
   private waiting: { scene: BoardScene<E>; revision: number | null } | null = null
   private timer: unknown = null
   private writing: Promise<void> | null = null
+  /** When the last cloud scene write started, and how long it took (the interval between writes). */
+  private lastCloudWrite: { startedAt: number; durationMs: number } | null = null
 
   constructor(private readonly host: DeviceWritesHost<E>) {
     this.viewWriter = new LocalWriteScheduler({
@@ -72,10 +81,23 @@ export class DeviceWrites<E extends SceneElement> {
   scheduleCloudScene(scene: BoardScene<E>, revision: number | null, delayMs: number): void {
     this.waiting = { scene, revision }
     if (this.writing || this.timer != null) return
-    this.timer = this.host.clock.setTimeout(() => {
-      this.timer = null
-      void this.writeCloudScenes()
-    }, delayMs)
+    this.armCloudWrite(delayMs)
+  }
+
+  /** The write starts `delayMs` from now, but not before the interval since the last one ends. */
+  private armCloudWrite(delayMs: number): void {
+    const last = this.lastCloudWrite
+    const min = this.host.writeOptions?.minIntervalMs ?? LOCAL_WRITE_MIN_INTERVAL_MS
+    const max = this.host.writeOptions?.maxIntervalMs ?? LOCAL_WRITE_MAX_INTERVAL_MS
+    const interval = last ? Math.min(Math.max(min, 3 * last.durationMs), max) : 0
+    const notBefore = last ? last.startedAt + interval - this.host.clock.now() : 0
+    this.timer = this.host.clock.setTimeout(
+      () => {
+        this.timer = null
+        void this.writeCloudScenes(false)
+      },
+      Math.max(delayMs, notBefore),
+    )
   }
 
   /** flush/dispose: a waiting cloud scene goes to the device now (with the view if a write is queued). */
@@ -120,28 +142,32 @@ export class DeviceWrites<E extends SceneElement> {
     this.timer = null
   }
 
-  private writeCloudScenes(): Promise<void> {
+  /** `drain` (flush, dispose): write until nothing waits. Otherwise one write; a newer scene waits its interval. */
+  private writeCloudScenes(drain = true): Promise<void> {
     this.clearTimer()
-    if (this.writing) return this.writing
+    if (this.writing) return drain ? this.writing.then(() => this.writeCloudScenes(true)) : this.writing
     if (!this.waiting) return Promise.resolve()
-    this.writing = this.writeWaitingCloudScenes().finally(() => {
+    this.writing = this.writeWaitingCloudScenes(drain).finally(() => {
       this.writing = null
+      if (this.waiting && this.timer == null) this.armCloudWrite(0)
     })
     return this.writing
   }
 
-  private async writeWaitingCloudScenes(): Promise<void> {
-    while (this.waiting) {
-      const { scene, revision } = this.waiting
+  private async writeWaitingCloudScenes(drain: boolean): Promise<void> {
+    do {
+      const { scene, revision } = this.waiting!
       this.waiting = null
+      const startedAt = this.host.clock.now()
       try {
         const record = await this.host.local.writeCloudScene(scene, revision, (s) => this.host.isDirty(s))
         this.host.recorded(record.pending)
       } catch (error) {
         console.error('[board-core] local save of the cloud scene failed', error)
       }
+      this.lastCloudWrite = { startedAt, durationMs: this.host.clock.now() - startedAt }
       this.host.settled()
-    }
+    } while (drain && this.waiting)
   }
 }
 

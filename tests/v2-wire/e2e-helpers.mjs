@@ -50,7 +50,7 @@ export async function newPage(browser, role, pageErrors) {
   const page = await context.newPage()
   await page.setViewport({ width: 1400, height: 900 })
   page.on('dialog', (dialog) => dialog.accept())
-  page.on('pageerror', (error) => pageErrors.push({ role, error: error.message }))
+  page.on('pageerror', (error) => pageErrors.push({ role, error: [error.message, ...(error.stack ?? '').split('\n').slice(1, 4).map((line) => line.trim())].join(' | ') }))
   page.on('console', (message) => {
     if (process.env.V2_E2E_CONSOLE && /board-core|error/i.test(message.text()))
       console.log(`  [${role}] ${message.text()}`)
@@ -335,7 +335,7 @@ export async function adminList(path) {
  * emulator REST API. Emulator only. `deltas`: [{ id, elements, appState?, createdAtMs }].
  */
 export async function adminPutDeltas(boardId, deltas) {
-  if (dev) throw new Error('adminPutDeltas writes through the emulator only')
+  if (dev) return dev.adminPutDeltas(boardId, deltas)
   const format = await import(new URL('../../functions/lib/v2/format.js', import.meta.url).href)
   const name = (id) => `projects/${projectId}/databases/(default)/documents/${format.sceneDeltaPath(boardId, id)}`
   const writes = deltas.map(({ id, elements, appState, createdAtMs }) => {

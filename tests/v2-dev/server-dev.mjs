@@ -577,11 +577,17 @@ if (only.has('migration')) {
 
   // concurrent migration of LG1 by the editor and the viewer
   t = Date.now()
-  const [byEditor, byViewer] = await Promise.all([
-    attempt(() => A.editor.call('migrateBoardToV2', { boardId: LG1, projectId: LP })),
-    attempt(() => A.viewer.call('migrateBoardToV2', { boardId: LG1, projectId: LP })),
-  ])
-  L.note(S, 'concurrent migration (editor + viewer) of the 3,000-element board', { ms: Date.now() - t, editor: { result: byEditor.result, ms: byEditor.ms, migrated: byEditor.value?.migrated, msg: byEditor.message }, viewer: { result: byViewer.result, ms: byViewer.ms, migrated: byViewer.value?.migrated, msg: byViewer.message } })
+  // A dropped connection (the SDK reports `internal` with status 0, while the server answered 200;
+  // seen 2026-11-29 behind a busy proxy) is retried once: migration is idempotent, so the retry must
+  // still return the same head. The note records any retry.
+  const migrateConcurrently = async (actor) => {
+    const first = await attempt(() => actor.call('migrateBoardToV2', { boardId: LG1, projectId: LP }))
+    if (first.result !== 'error' || first.code !== 'functions/internal') return first
+    const again = await attempt(() => actor.call('migrateBoardToV2', { boardId: LG1, projectId: LP }))
+    return { ...again, retriedAfter: first.message }
+  }
+  const [byEditor, byViewer] = await Promise.all([migrateConcurrently(A.editor), migrateConcurrently(A.viewer)])
+  L.note(S, 'concurrent migration (editor + viewer) of the 3,000-element board', { ms: Date.now() - t, editor: { result: byEditor.result, ms: byEditor.ms, migrated: byEditor.value?.migrated, msg: byEditor.message, retriedAfter: byEditor.retriedAfter }, viewer: { result: byViewer.result, ms: byViewer.ms, migrated: byViewer.value?.migrated, msg: byViewer.message, retriedAfter: byViewer.retriedAfter } })
   L.assert(S, 'both concurrent calls succeed', byEditor.result === 'allow' && byViewer.result === 'allow')
   L.assert(S, 'exactly one concurrent call migrated', [byEditor, byViewer].filter((r) => r.value?.migrated).length === 1)
   L.assert(S, 'both calls return the same head', byEditor.value?.head?.objectPath === byViewer.value?.head?.objectPath && Boolean(byEditor.value?.head?.objectPath))
