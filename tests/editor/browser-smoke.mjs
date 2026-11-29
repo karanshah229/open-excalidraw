@@ -65,11 +65,13 @@ const sendOperation = (operation) => bridgeSocket.send(JSON.stringify({ type: 'o
 async function waitForBridge(predicate, timeout = 15000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
-    const found = bridgeMessages.find((message) => predicate(message))
+    // Predicates may use the index (messages received after a point), so pass it on.
+    const found = bridgeMessages.find((message, index) => predicate(message, index))
     if (found) return found
     await new Promise((r) => setTimeout(r, 100))
   }
-  throw new Error('bridge message not received')
+  const seen = bridgeMessages.filter((m) => m.operationId || m.type !== 'scene').concat(bridgeMessages.slice(-3)).map((m) => `${m.type}${m.operationId ? `:${m.operationId}` : ''}${m.scene ? `(${m.scene.elements.length})` : ''}`)
+  throw new Error(`bridge message not received (${bridgeMessages.length} received; last: ${seen.join(', ') || 'none'})`)
 }
 
 // --- helpers ---------------------------------------------------------------
