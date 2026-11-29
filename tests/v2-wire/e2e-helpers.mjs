@@ -321,6 +321,48 @@ export async function adminDoc(path) {
   return response.status === 200 ? response.json() : null
 }
 
+/** Lists a collection through the emulator REST API with admin rights (test oracle only). */
+export async function adminList(path) {
+  const response = await fetch(
+    `http://127.0.0.1:${firestorePort}/v1/projects/${projectId}/databases/(default)/documents/${path}?pageSize=300`,
+    { headers: { Authorization: 'Bearer owner' } },
+  )
+  return response.status === 200 ? ((await response.json()).documents ?? []) : []
+}
+
+/**
+ * Writes delta documents as the Admin SDK does (tests/v2-backend/helpers.mjs `putDelta`), through the
+ * emulator REST API. Emulator only. `deltas`: [{ id, elements, appState?, createdAtMs }].
+ */
+export async function adminPutDeltas(boardId, deltas) {
+  if (dev) throw new Error('adminPutDeltas writes through the emulator only')
+  const format = await import(new URL('../../functions/lib/v2/format.js', import.meta.url).href)
+  const name = (id) => `projects/${projectId}/databases/(default)/documents/${format.sceneDeltaPath(boardId, id)}`
+  const writes = deltas.map(({ id, elements, appState, createdAtMs }) => {
+    const bytes = format.encodeDeltaBody({ elements, ...(appState ? { appState } : {}), files: {}, fileIds: [] })
+    const integer = (value) => ({ integerValue: String(value) })
+    return {
+      update: {
+        name: name(id),
+        fields: {
+          formatVersion: integer(1),
+          baseRevision: integer(1),
+          body: { bytesValue: Buffer.from(bytes).toString('base64') },
+          sizeBytes: integer(bytes.byteLength),
+          elementCount: integer(elements.length),
+          createdAt: { timestampValue: new Date(createdAtMs).toISOString() },
+          createdBy: { stringValue: 'u_delta' },
+        },
+      },
+    }
+  })
+  const response = await fetch(
+    `http://127.0.0.1:${firestorePort}/v1/projects/${projectId}/databases/(default)/documents:commit`,
+    { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) },
+  )
+  assert.equal(response.status, 200, `delta commit: ${await response.text()}`)
+}
+
 export async function waitForAdminDoc(path, predicate = Boolean, timeout = 20_000) {
   const deadline = Date.now() + timeout
   for (;;) {

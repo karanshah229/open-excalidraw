@@ -5,9 +5,12 @@ import { decodeSceneObject, sceneObjectPath } from '../../apps/whiteboard/src/fe
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime.ts'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store.ts'
 import {
+  adminDeleteDocs,
+  adminPutDeltas,
   adminSetDoc,
   client,
   closeAdmin,
+  compactNow,
   el,
   newBoardId,
   newProjectId,
@@ -249,4 +252,85 @@ void test('viewers can read but never write (B28, B59)', async () => {
     projectId,
   })
   await assert.rejects(outcome)
+})
+
+/** A session's view of the editor's scene (what it merged remote updates into). */
+const viewOf = (s) => s.view.scene.elements
+const shown = (s, id) => viewOf(s).find((element) => element.id === id)
+
+void test('delta saves: Admin-written deltas reach real clients (load over several pages, live); deletions and a real compaction keep the content; a later save resets the fold fields', async () => {
+  const boardId = newBoardId()
+  const projectId = newProjectId()
+  await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
+  const a = open(owner, boardId, { projectId, ownerId: owner.uid })
+  await a.session.load()
+  a.session.saveLocal(scene([el('base', 1, 1)]))
+  await waitFor(() => settled(a.session) && a.session.status$.get().revision === 1, 10000, 'rev 1')
+
+  // More than two query pages (500 each) of pending deltas: e{k} gets ever higher versions.
+  const t0 = Date.now() - 60_000
+  await adminPutDeltas(
+    boardId,
+    Array.from({ length: 1050 }, (_, i) => ({
+      id: `admin-${i}`,
+      body: { elements: [el(`e${i % 50}`, 1 + Math.floor(i / 50), 1, { x: i })] },
+      createdAtMs: t0 + i,
+    })),
+  )
+  const b = open(guest, boardId, { projectId, ownerId: owner.uid, role: 'editor' })
+  const loaded = await b.session.load()
+  const byId = new Map(loaded.scene.elements.map((element) => [element.id, element]))
+  assert.equal(loaded.scene.elements.length, 51, 'base + 50 delta elements')
+  assert.equal(byId.get('e0').x, 1000, 'the newest copy of e0 (delta 1000, third page)')
+  assert.equal(byId.get('e49').x, 1049)
+  assert.equal(loaded.pending, false)
+  // `a` was open before the deltas were written: its listener applied them.
+  await waitFor(() => shown(a.session, 'e49')?.x === 1049, 15000, 'a applied the deltas live')
+
+  // A live delta (with appState) after both opened.
+  await adminPutDeltas(boardId, [
+    { id: 'admin-live', body: { elements: [el('live', 1, 1)], appState: { viewBackgroundColor: '#123456' } }, createdAtMs: Date.now() },
+  ])
+  await waitFor(() => shown(a.session, 'live') && shown(b.session, 'live'), 10000, 'live delta on both')
+  assert.equal(b.session.status$.get().pending, false)
+
+  // Deleting deltas (as compaction does after its commit) removes nothing; nobody saves.
+  await adminDeleteDocs(Array.from({ length: 10 }, (_, i) => `sceneHeads/${boardId}/deltas/admin-${i}`))
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  assert.ok(shown(a.session, 'e0') && shown(b.session, 'e9'))
+  assert.ok(settled(a.session) && settled(b.session), 'still synced: nothing to save')
+
+  // A real compaction (forced, 500 deltas per run): the head moves with reason compact.
+  const outcomes = await compactNow(boardId)
+  assert.ok(outcomes.filter((outcome) => outcome.state === 'committed').length >= 3, JSON.stringify(outcomes))
+  const compacted = await headScene(owner, boardId)
+  assert.equal(compacted.head.reason, 'compact')
+  assert.ok(compacted.head.foldedCount > 0)
+  assert.equal(compacted.object.appState.viewBackgroundColor, '#123456')
+  await waitFor(
+    () => [a, b].every((s) => s.session.status$.get().revision === compacted.head.revision),
+    15000,
+    'both adopted the compacted head',
+  )
+  for (const s of [a, b]) {
+    assert.equal(shown(s.session, 'e0').x, 1000)
+    assert.ok(shown(s.session, 'live') && shown(s.session, 'base'))
+  }
+  await waitFor(() => settled(a.session) && settled(b.session), 5000, 'synced after the compaction')
+  assert.equal((await headScene(owner, boardId)).head.reason, 'compact', 'no client rewrote the compacted content')
+
+  // A reader opened now loads the compacted base (no deltas left) with the same content.
+  const c = open(owner, boardId, { projectId, ownerId: owner.uid })
+  const reloaded = await c.session.load()
+  assert.equal(reloaded.scene.elements.length, 52)
+
+  // A client save after a compaction is accepted: it resets foldedCount/foldedThrough.
+  b.session.saveLocal(scene([...viewOf(b.session), el('after', 1, 1)]))
+  await waitFor(() => settled(b.session), 10000, 'saved after the compaction')
+  const { head, object } = await headScene(owner, boardId)
+  assert.equal(head.reason, 'edit')
+  assert.equal(head.foldedCount, 0)
+  assert.equal(head.foldedThrough, null)
+  assert.ok(object.elements.some((element) => element.id === 'after'))
+  assert.ok(object.elements.some((element) => element.id === 'live'))
 })

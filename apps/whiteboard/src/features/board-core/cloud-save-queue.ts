@@ -40,7 +40,8 @@ export interface PendingSave<E extends SceneElement> {
   resolvers: Array<{ resolve: () => void; reject: (error: unknown) => void }>
 }
 
-const REASON_PRIORITY: Record<SaveReason, number> = { edit: 0, migrate: 1, import: 2, restore: 3, named: 4 }
+// `migrate` and `compact` are server-only reasons (never queued by a client); listed for completeness.
+const REASON_PRIORITY: Record<SaveReason, number> = { edit: 0, compact: 0, migrate: 1, import: 2, restore: 3, named: 4 }
 
 /** The newest unsaved scene and everyone waiting for it to be durable. */
 export class PendingSaves<E extends SceneElement> {

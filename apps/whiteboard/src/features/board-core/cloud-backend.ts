@@ -1,5 +1,5 @@
 /**
- * Storage-agnostic port used by the cloud scene store and history client.
+ * Storage-agnostic port used by the cloud scene store, the scene readers and the history client.
  * `firebase-cloud-backend.ts` implements it with the Firebase SDK; unit tests
  * use an in-memory fake. Keeping the port small keeps the save logic testable
  * without emulators.
@@ -20,6 +20,24 @@ export interface HeadWrite {
   projectId: string | null
 }
 
+/** A delta document as read (`sceneHeads/{id}/deltas/{deltaId}`); `body` is still gzip (scene-deltas.ts decodes it). */
+export interface SceneDeltaRecord {
+  id: string
+  baseRevision: number
+  body: Uint8Array
+  sizeBytes: number
+  elementCount: number
+  /** Epoch ms of the server `createdAt` (estimated while a local write is pending). */
+  createdAt: number
+  createdBy: string
+}
+
+/** One delta listener event: documents created, and ids deleted (by compaction) since the last one. */
+export interface DeltaChanges {
+  added: SceneDeltaRecord[]
+  removed: string[]
+}
+
 export type CommitOutcome =
   | { ok: true; head: SceneHead }
   /** CAS failed: `current` is the head the server holds (null if missing). */
@@ -35,6 +53,14 @@ export interface CloudBackend {
    */
   readHead(boardId: string, source: 'server' | 'default' | 'fresh'): Promise<SceneHead | null>
   watchHead(boardId: string, onHead: (head: SceneHead | null) => void, onError: (error: unknown) => void): Unsubscribe
+  /** Every pending delta of the board from the server, `createdAt` ascending (all pages). */
+  listDeltas(boardId: string): Promise<SceneDeltaRecord[]>
+  /** Delta listener: the first event carries every pending delta as `added`. */
+  watchDeltas(
+    boardId: string,
+    onChanges: (changes: DeltaChanges) => void,
+    onError: (error: unknown) => void,
+  ): Unsubscribe
   /**
    * Transaction: if the stored revision equals `baseRevision` (null = no head),
    * write `revision = (baseRevision ?? 0) + 1` with `write`; the first write

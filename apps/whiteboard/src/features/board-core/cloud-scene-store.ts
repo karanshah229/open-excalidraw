@@ -19,9 +19,14 @@
  *   next attempt, so content is neither lost nor duplicated.
  * - B12/B79: transient failures retry with backoff; permission denials are terminal
  *   until `resume()` (role change, focus, reconnect).
+ *
+ * Delta saves (docs/rework/delta-saves-design.md §4.1, §4.5): the persisted scene is the head's
+ * base object merged LWW with every pending delta of the board. Loads and recoveries read the
+ * deltas in parallel with the head; the session's delta listener feeds `notifyDeltas`. Saves,
+ * dirtiness and the room's "already persisted" checks all compare with that persisted scene.
  */
 import type { BoardScene, SceneFile } from './board-session'
-import type { CloudBackend, CommitOutcome, HeadWrite } from './cloud-backend'
+import type { CloudBackend, CommitOutcome, DeltaChanges, HeadWrite, SceneDeltaRecord } from './cloud-backend'
 import { CloudFiles } from './cloud-files'
 import {
   PendingSaves,
@@ -46,9 +51,11 @@ import {
   sceneObjectPath,
   type PersistedAppState,
   type SceneElement,
+  type SceneFileMetadata,
   type SceneHead,
   type SceneObject,
 } from './format'
+import { DeltaSet, decodeDeltas, type SceneDelta } from './scene-deltas'
 import {
   BoardContextChangedError,
   ValueStore,
@@ -93,10 +100,20 @@ export interface CloudSnapshot<E extends SceneElement> {
 export interface InitialCloudHead<E extends SceneElement = SceneElement> {
   head: SceneHead
   object?: SceneObject<E>
+  /** The board's pending deltas, read in parallel with the head (the open-time prefetch). */
+  deltas?: readonly SceneDeltaRecord[]
 }
 
 export interface CloudRemoteHead<E extends SceneElement> extends CloudSnapshot<E> {
   head: SceneHead
+  /** Set for new deltas: only these elements changed; `scene` is still the whole persisted scene. */
+  changed?: readonly E[]
+}
+
+/** A list read of the pending deltas, started at `mark` (DeltaSet.sync); null records: none to read. */
+interface DeltaRead {
+  mark: number
+  records: Promise<readonly SceneDeltaRecord[] | null>
 }
 
 export interface CloudSceneStoreOptions<E extends SceneElement> {
@@ -144,7 +161,14 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   private readonly cadence: SaveCadence
   private readonly files: CloudFiles
   private head: SceneHead | null = null
+  /** The head's object. */
   private baseObject: SceneObject<E> | null = null
+  /** The persisted scene: `baseObject` with the pending deltas folded in (the object itself without any). */
+  private persisted: SceneObject<E> | null = null
+  /** Pending deltas applied over the base. */
+  private readonly deltas = new DeltaSet<E>()
+  private deltaChain: Promise<void> = Promise.resolve()
+  /** Image bytes of the base and the deltas. */
   private baseFiles: Record<string, SceneFile> = {}
   private hasBase = false
   /** The head of a board created on this device is being created: no save starts and no empty base is assumed. */
@@ -197,14 +221,14 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     return this.head
   }
 
-  /** Persisted baseline elements (the downloaded head object). */
+  /** Persisted baseline elements (the downloaded head object with the pending deltas). */
   get baseElements(): readonly E[] {
-    return this.baseObject?.elements ?? []
+    return this.persisted?.elements ?? []
   }
 
   /** Persisted baseline appState. */
   get baseAppState(): PersistedAppState {
-    return this.baseObject?.appState ?? {}
+    return this.persisted?.appState ?? {}
   }
 
   get hasPending(): boolean {
@@ -221,14 +245,19 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
    * given: the exact content of that head, known without a download (a brand-new board's empty
    * migration head). The head listener started after the load, and the CAS on save, still catch
    * any newer head.
+   *
+   * The pending deltas are read in parallel with the head (or come with `initial`) and merged
+   * before the scene is returned; the delta listener started after the load catches newer ones.
    */
   async load(initial?: InitialCloudHead<E> | null): Promise<CloudSnapshot<E>> {
+    const deltas = this.readDeltaList(initial)
     if (initial?.head) {
       await this.adoptHead(initial.head, initial.object)
       this.checkContext()
     } else {
-      await this.refreshFromServer()
+      await this.refreshHead()
     }
+    await this.takeDeltaList(deltas)
     return { head: this.head, scene: this.baseScene() }
   }
 
@@ -271,10 +300,17 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   /**
-   * Re-reads the head from the server (never the cache; B18, B60) and adopts it
-   * if newer. Pending edits are kept (B09).
+   * Re-reads the head and the pending deltas from the server (never the cache; B18, B60) and adopts
+   * them if newer. Pending edits are kept (B09).
    */
   async refreshFromServer(): Promise<void> {
+    const deltas = this.readDeltaList()
+    await this.refreshHead()
+    await this.takeDeltaList(deltas)
+  }
+
+  /** The head part of `refreshFromServer` (a save racing a newer head needs only the head). */
+  private async refreshHead(): Promise<void> {
     const head = await this.options.backend.readHead(this.boardId, 'server')
     this.checkContext()
     if (head) await this.adoptHead(head)
@@ -284,8 +320,79 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       // head would be refused, and the server is about to write the empty head itself.
       this.hasBase = true
       this.baseObject = emptySceneObject<E>()
+      this.refold()
       this.publish({})
     }
+  }
+
+  // ---- Pending deltas ----
+
+  /** Feed from the delta listener. New deltas merge LWW; a deletion (compaction) removes nothing. */
+  notifyDeltas(changes: DeltaChanges): void {
+    this.deltaChain = this.deltaChain
+      .then(() => this.takeDeltaChanges(changes))
+      .catch((error) => {
+        if (!(error instanceof BoardContextChangedError)) console.warn('[board-core] delta update failed', error)
+      })
+  }
+
+  private async takeDeltaChanges(changes: DeltaChanges): Promise<void> {
+    const added = await decodeDeltas<E>(changes.added.filter((record) => !this.deltas.has(record.id)))
+    const files = await this.deltaFiles(added)
+    this.checkContext()
+    this.deltas.markDeleted(changes.removed)
+    this.applyDeltas(this.deltas.add(added), files)
+  }
+
+  /**
+   * Starts a complete read of the pending deltas, unless `initial` brings them (the open-time
+   * prefetch; `[]` for a head just written for a new board, which has none yet).
+   */
+  private readDeltaList(initial?: InitialCloudHead<E> | null): DeltaRead {
+    const given = initial?.deltas
+    const records = given ? Promise.resolve(given) : this.options.backend.listDeltas(this.boardId)
+    records.catch(() => {}) // awaited (and rethrown) by takeDeltaList
+    return { mark: this.deltas.mark(), records }
+  }
+
+  /** A complete list (load, recovery): new deltas apply; known ones missing from it were deleted. */
+  private async takeDeltaList(read: DeltaRead): Promise<void> {
+    // Without a head the rules deny the read, and a board without a head has no deltas.
+    const records = await read.records.catch((error: unknown) => {
+      if (this.head) throw error
+      return null
+    })
+    this.checkContext()
+    if (!records || (!records.length && !this.deltas.size)) return
+    const listed = await decodeDeltas<E>(records)
+    const files = await this.deltaFiles(listed.filter((delta) => !this.deltas.has(delta.id)))
+    this.checkContext()
+    this.applyDeltas(this.deltas.sync(listed, read.mark), files)
+  }
+
+  /** Image bytes the deltas reference, as for a base: known bytes reused, a missing image skipped. */
+  private deltaFiles(deltas: readonly SceneDelta<E>[]): Promise<Record<string, SceneFile>> {
+    const fileIds = new Set(deltas.flatMap((delta) => delta.body.fileIds))
+    if (!fileIds.size) return Promise.resolve({})
+    const files: Record<string, SceneFileMetadata> = { ...this.persisted?.files }
+    for (const delta of deltas) Object.assign(files, delta.body.files)
+    return this.files.download({ ...emptySceneObject<E>(), files, fileIds: [...fileIds] }, this.baseFiles)
+  }
+
+  /** New deltas (and deletions already noted) become part of the persisted scene; new ones are emitted. */
+  private applyDeltas(fresh: readonly SceneDelta<E>[], files: Record<string, SceneFile>): void {
+    this.baseFiles = { ...this.baseFiles, ...files }
+    this.refold()
+    if (!fresh.length || !this.hasBase || !this.head) return
+    this.publish({})
+    const changed = fresh.flatMap((delta) => delta.body.elements)
+    this.options.onRemoteHead?.({ head: this.head, scene: this.baseScene(), changed })
+  }
+
+  /** Recomputes the persisted scene after the base or the deltas changed. */
+  private refold(): void {
+    if (this.baseObject) this.deltas.prune(this.baseObject)
+    this.persisted = this.baseObject && this.deltas.fold(this.baseObject)
   }
 
   /** Feed from a head listener (onSnapshot). Newer heads are adopted serially. */
@@ -314,7 +421,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     await this.adoptChain
     this.checkContext()
     if ((this.head?.revision ?? 0) >= this.seenRevision) return
-    await this.refreshFromServer()
+    await this.refreshHead()
     this.checkContext()
     // The announced head could not be adopted (download failed, or a lagging read): stop treating
     // it as known and let the CAS arbitrate, rather than looping on an announcement.
@@ -340,6 +447,9 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.head = head
     this.noteRevision(head)
     this.baseObject = object
+    // A compaction head holds exactly the deltas it folded: merged with the deltas known here the
+    // content is unchanged, so nothing below reaches the editor as a change.
+    this.refold()
     this.baseFiles = { ...this.baseFiles, ...files }
     this.hasBase = true
     // Our own commit, seen by the head listener before (or instead of) the commit reply: it becomes
@@ -360,7 +470,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   }
 
   private baseScene(): BoardScene<E> {
-    const object = this.baseObject ?? emptySceneObject<E>()
+    const object = this.persisted ?? emptySceneObject<E>()
     return { elements: object.elements, appState: object.appState, files: this.baseFiles }
   }
 
@@ -515,17 +625,19 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   private async saveAttempt(snapshot: PendingSave<E>): Promise<AttemptOutcome> {
     const baseRevision = this.head?.revision ?? null
-    const object = composeSceneObject(snapshot.scene, this.baseObject ?? emptySceneObject<E>(), this.clock.now())
-    // Also after adopting a newer head: our edits may already be in it (a peer committed what
-    // it saw live), so nothing is uploaded at all.
-    if (!snapshot.force && this.baseObject && sameObjectContent(object, this.baseObject)) {
+    // Onto the persisted scene, deltas included: the new base then holds them too (a delta merged
+    // again later changes nothing).
+    const object = composeSceneObject(snapshot.scene, this.persisted ?? emptySceneObject<E>(), this.clock.now())
+    // Also after adopting a newer head or deltas: our edits may already be in them (a peer saved
+    // what it saw live), so nothing is uploaded at all.
+    if (!snapshot.force && this.persisted && sameObjectContent(object, this.persisted)) {
       this.acknowledge(snapshot, null)
       return 'done'
     }
     await this.files.upload(
       snapshot.scene.files,
       object.fileIds,
-      (id) => this.baseObject?.fileIds.includes(id) ?? false,
+      (id) => this.persisted?.fileIds.includes(id) ?? false,
       (id, file) => {
         this.baseFiles[id] = file
       },
@@ -619,6 +731,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     this.head = head
     this.noteRevision(head)
     this.baseObject = object
+    this.refold()
     this.dropLostAttempts(head)
     this.unconfirmed.clear()
     this.acknowledge(snapshot, head)
@@ -626,7 +739,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
 
   /** Another writer won the CAS: adopt its head (re-read when the outcome did not carry it). */
   private async adoptWinner(head: SceneHead | null): Promise<void> {
-    if (!head) return this.refreshFromServer()
+    if (!head) return this.refreshHead()
     this.noteRevision(head)
     await this.adoptHead(head)
   }
@@ -707,7 +820,7 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
     const fullyAcked = this.pending.acknowledge(snapshot)
     if (!fullyAcked && this.pending.snapshot) this.followUp = true
     this.publish({ phase: 'idle', error: undefined, retryAt: undefined })
-    this.options.onCommitted?.(head ?? this.head, this.baseObject ?? emptySceneObject<E>(), fullyAcked)
+    this.options.onCommitted?.(head ?? this.head, this.persisted ?? emptySceneObject<E>(), fullyAcked)
   }
 
   private handleSaveError(error: unknown): void {

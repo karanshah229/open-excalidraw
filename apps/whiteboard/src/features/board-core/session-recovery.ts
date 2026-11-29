@@ -1,7 +1,8 @@
 /**
- * B18/B60: after a reconnect (or a focus), a board session re-reads the head from the server before
- * it accepts edits again. One recovery runs at a time; a transient failure retries with backoff,
- * because the SDK can report the network back before its own connection is re-established.
+ * B18/B60: after a reconnect (or a focus), a board session re-reads the head and its pending deltas
+ * from the server before it accepts edits again. One recovery runs at a time; a transient failure
+ * retries with backoff, because the SDK can report the network back before its own connection is
+ * re-established.
  */
 import { backoffDelay, type Clock } from './runtime'
 
@@ -11,7 +12,7 @@ export interface RecoveryHost<C> {
   stopped(): boolean
   /** A recovery starts; the returned context is handed to `failed`. */
   started(): C
-  /** Re-reads the head from the server (a newer one is merged and emitted). */
+  /** Re-reads the head and the deltas from the server (newer content is merged and emitted). */
   refresh(): Promise<void>
   succeeded(): void
   /** Returns true when the failure is transient (retry later). */

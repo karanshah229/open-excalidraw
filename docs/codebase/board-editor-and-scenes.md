@@ -70,6 +70,7 @@ Cloud scenes are one immutable object per revision, Storage `boards/{boardId}/sc
 | `board-core/local-scene-store.ts` | Local-first records and local checkpoints | `LocalSceneStore`, `mergeScenes` (re-exports the backends) |
 | `board-core/local-backend.ts` | The device key-value port: IndexedDB in the browser, memory in tests | `createIndexedDbBackend`, `MemoryKeyValueBackend`, `KeyValueBackend` |
 | `board-core/object-cache.ts` | Device cache of scene base objects keyed `{uid}:{objectPath}`: a reopen whose head names a cached object (same SHA-256) skips the Storage download. Newest base per user and board, 200 MB LRU cap, every failure a miss; cleared on sign-out | `ObjectCache`, `withObjectCache`, `deviceObjectCache` |
+| `board-core/scene-deltas.ts` | Delta saves, readers (phase 2): decodes pending deltas and folds them over a base exactly like the server's compaction (`foldDeltas`); `DeltaSet` keeps a deleted (compacted) delta until a base holds it | `foldDeltas`, `decodeDeltas`, `DeltaSet` |
 | `board-core/local-write-scheduler.ts` | Coalesced local writes: 200 ms after the last edit, at most once per 1–5 s while edits continue | `LocalWriteScheduler` |
 | `board-core/live-room.ts`, `room-elements.ts`, `room-presence.ts` | The live room; see [realtime-collaboration.md](realtime-collaboration.md) | `LiveRoomController`, `RoomElements`, `RoomPresence` |
 
@@ -124,7 +125,8 @@ Since `95fbb76` the effects live in the hooks that `useBoardPersistence` compose
 
 | Location | Shape | Notes |
 |---|---|---|
-| Firestore `sceneHeads/{boardId}` | `{ formatVersion: 2, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt: null }` | Clients move it in a transaction; rules require `revision == resource.revision + 1` |
+| Firestore `sceneHeads/{boardId}` | `{ formatVersion: 2, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt: null, foldedCount: 0, foldedThrough: null }` | Clients move it in a transaction; rules require `revision == resource.revision + 1`. Compaction (server) writes reason `compact` with real `foldedCount`/`foldedThrough`; every client write resets them |
+| Firestore `sceneHeads/{boardId}/deltas/{deltaId}` | `{ formatVersion: 1, baseRevision, body (gzip JSON of { elements, appState?, files, fileIds }), sizeBytes, elementCount, createdAt, createdBy }` | Delta saves ([design](../rework/delta-saves-design.md)). The scene is the head's object merged LWW with every pending delta: the session's load and recovery read them with the head (`CloudSceneStore`), a listener applies new ones, and `readHeadScene` folds them for thumbnails, export, the share reader and the presentation (`watchHeadScene`). Clients do not write deltas yet (phase 3) |
 | Storage `boards/{boardId}/scenes/{revision}-{uuid}.json.gz` | gzip of `{ formatVersion: 2, elements, appState (persisted subset), files: {id → metadata}, fileIds }` | Immutable; created once by an editor |
 | Storage `boards/{boardId}/files/{fileId}` | Image bytes | Immutable; uploaded once (`CloudFiles.upload` in `cloud-files.ts`) |
 

@@ -4,12 +4,13 @@
  * and "Make a copy". Framework-free over the `CloudBackend`
  * port so it is unit-testable with the in-memory backend.
  */
-import type { BoardScene, SceneFile } from './board-session'
+import type { BoardScene, SceneFile, Unsubscribe } from './board-session'
 import type { CloudBackend } from './cloud-backend'
 import { downloadSceneFiles } from './cloud-files'
 import { emptySceneObject } from './cloud-object'
 import { CloudSceneStore, readCurrentObject, type InitialCloudHead } from './cloud-scene-store'
 import { SCENE_FORMAT_VERSION, type SaveReason, type SceneElement, type SceneHead } from './format'
+import { decodeDeltas, foldDeltas, type SceneDelta } from './scene-deltas'
 import { classifyError, errorMessage } from './runtime'
 
 export interface HeadScene<E extends SceneElement = SceneElement> {
@@ -19,23 +20,71 @@ export interface HeadScene<E extends SceneElement = SceneElement> {
   missingFileIds: string[]
 }
 
-/** Reads the head and its object (with image bytes). Null when the board has no v2 head. */
+/**
+ * Reads the board's scene: the head's object merged with the pending deltas (delta saves), with
+ * image bytes. Null when the board has no v2 head. Every reader outside a live session (thumbnails,
+ * export, share reader, presentation) goes through here, so none shows the base alone.
+ */
 export async function readHeadScene<E extends SceneElement = SceneElement>(
   backend: CloudBackend,
   boardId: string,
   options: { source?: 'server' | 'default'; knownFiles?: Readonly<Record<string, SceneFile>>; head?: SceneHead } = {},
 ): Promise<HeadScene<E> | null> {
+  // In parallel with the head read, as in a session's load (no extra round trip).
+  const deltas = readDeltas<E>(backend, boardId)
+  deltas.catch(() => {}) // awaited below; a board without a head has no deltas to read
   const current = options.head ?? (await backend.readHead(boardId, options.source ?? 'server'))
   if (!current) return null
   // A head read just before a newer save may point at an object the checkpoint trigger has
   // already deleted; readCurrentObject moves on to the current head.
-  const { head, object } = await readCurrentObject<E>(backend, boardId, current)
+  const { head, object: base } = await readCurrentObject<E>(backend, boardId, current)
+  const object = foldDeltas(base, await deltas)
   const known = options.knownFiles ?? {}
   const files = await downloadSceneFiles(backend, boardId, object, (id) => known[id])
   return {
     head,
     scene: { elements: object.elements, appState: object.appState, files },
     missingFileIds: object.fileIds.filter((id) => !files[id]),
+  }
+}
+
+/** The board's pending deltas, decoded. */
+async function readDeltas<E extends SceneElement>(backend: CloudBackend, boardId: string): Promise<SceneDelta<E>[]> {
+  return decodeDeltas<E>(await backend.listDeltas(boardId))
+}
+
+/**
+ * Calls `onChange` whenever the scene `readHeadScene` reads may have changed: a new head or a new
+ * delta. A deleted delta (compaction) changes nothing: its content is in the new head. The delta
+ * listener starts once the head listener shows a head: the rules deny it for a board without one
+ * (which has no deltas either), and a denied listener would read as lost access.
+ */
+export function watchHeadScene(
+  backend: CloudBackend,
+  boardId: string,
+  onChange: () => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  let stopDeltas: Unsubscribe | null = null
+  const watchDeltas = () =>
+    backend.watchDeltas(
+      boardId,
+      (changes) => {
+        if (changes.added.length) onChange()
+      },
+      onError,
+    )
+  const stopHead = backend.watchHead(
+    boardId,
+    (head) => {
+      if (head) stopDeltas ??= watchDeltas()
+      onChange()
+    },
+    onError,
+  )
+  return () => {
+    stopHead()
+    stopDeltas?.()
   }
 }
 
@@ -138,6 +187,8 @@ export interface MigrationReply {
 /**
  * The head a migration produced, for a first load without a re-read; with an empty object when the
  * server wrote an empty scene (a board without legacy content), so nothing is downloaded either.
+ * Such a head was written just now and has no deltas yet (the delta listener catches any that
+ * follow), so they are not read either.
  */
 export function initialFromMigration<E extends SceneElement = SceneElement>(
   head: SceneHead | null | undefined,
@@ -145,7 +196,7 @@ export function initialFromMigration<E extends SceneElement = SceneElement>(
 ): InitialCloudHead<E> | null {
   if (!head) return null
   if (!empty) return { head }
-  return { head, object: emptySceneObject<E>() }
+  return { head, object: emptySceneObject<E>(), deltas: [] }
 }
 
 /**

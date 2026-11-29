@@ -4,8 +4,7 @@ import { getFirebaseAuth, getFirestoreDb } from '../../lib/firebase'
 import { workspaceStore, workspaceValue } from '../workspace/workspace-api'
 import type { BoardScene } from '@agentic-whiteboard/storage'
 import type { SceneFile } from '../board-core/board-session'
-import { sceneHeadPath } from '../board-core/format'
-import { loadV2Scene } from '../scenes/scene-reader-v2'
+import { loadV2Scene, watchV2Scene } from '../scenes/scene-reader-v2'
 
 export type ShareAccessLevel = 'restricted' | 'anyone_with_link'
 export type ShareRole = 'viewer' | 'editor' | 'presentation'
@@ -249,8 +248,8 @@ export const sharingService = {
 
   /**
    * Live share view of a board (presentation page, Present role): re-reads the
-   * policy and the committed head whenever the board policy, the inherited
-   * project policy or the scene head changes. Denied reads report `onError`
+   * policy and the committed scene (head and pending deltas) whenever the board
+   * policy, the inherited project policy, the scene head or a delta changes. Denied reads report `onError`
    * and retry with backoff (a grant can arrive later).
    */
   subscribeToSharedBoard(
@@ -296,10 +295,13 @@ export const sharingService = {
           denied(error)
         },
       )
-      sceneUnsubscribe ??= onSnapshot(
-        doc(db, sceneHeadPath(boardId)),
+      // The head and its pending deltas (delta saves): a new delta changes the scene without a new head.
+      sceneUnsubscribe ??= watchV2Scene(
+        boardId,
         () => refresh(),
         (error) => {
+          // One of the two listeners was terminated: drop both, so the next attach starts them again.
+          sceneUnsubscribe?.()
           sceneUnsubscribe = undefined
           denied(error)
         },

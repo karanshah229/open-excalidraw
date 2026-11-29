@@ -32,6 +32,8 @@ import {
   signIn,
   waitForAdminDoc,
   adminDoc,
+  adminList,
+  adminPutDeltas,
   openSlideNotes,
   writeSlideNote,
   addElements,
@@ -1518,6 +1520,82 @@ await scenario('slidespanel', 'the Slides panel stays open while slides are draw
     untrack('slidespanel')
   }
 })
+
+// Delta saves phase 2: readers apply deltas. Deltas are written server-side (no client writes them
+// yet); the compaction is the real trigger in the functions emulator.
+if (target !== 'dev')
+  await scenario('deltas', 'server-written deltas show live and on reload; the real compaction trigger keeps them', async () => {
+    const { boardId: id } = await createBoard(owner, 'V2 deltas')
+    await openBoard(owner, id)
+    await waitForEditorHead(owner)
+    const [first] = await addElements(owner, [{ x: 0, y: 0 }])
+    await waitForSynced(owner)
+    const template = await owner.evaluate(
+      (elementId) => window.__excalidrawAPI.getSceneElements().find((element) => element.id === elementId),
+      first,
+    )
+    const element = (suffix, x) => ({
+      ...template,
+      id: `delta-${suffix}`,
+      x,
+      version: 2,
+      versionNonce: 1000 + x,
+      index: `${template.index}${suffix === 'a' ? 'V' : 'W'}`,
+      updated: Date.now(),
+    })
+    const shows = (ids) =>
+      owner.waitForFunction(
+        (expected) => {
+          const live = new Set(window.__excalidrawAPI.getSceneElements().map((e) => e.id))
+          return expected.every((elementId) => live.has(elementId))
+        },
+        { timeout: 30_000 },
+        ids,
+      )
+    step('deltas: a young delta stays pending and reaches the open page')
+    await adminPutDeltas(id, [{ id: 'srv-1', elements: [element('a', 300)], createdAtMs: Date.now() }])
+    await shows(['delta-a'])
+    step('deltas: a reload applies it on open')
+    await openBoard(owner, id)
+    await shows([first, 'delta-a'])
+    await waitForSynced(owner)
+    const before = await adminDoc(`sceneHeads/${id}`)
+    step('deltas: a 6-minute-old delta makes the trigger compact both')
+    await adminPutDeltas(id, [{ id: 'srv-2', elements: [element('b', 600)], createdAtMs: Date.now() - 6 * 60_000 }])
+    await shows(['delta-b'])
+    const compacted = await waitForAdminDoc(
+      `sceneHeads/${id}`,
+      (doc) => doc?.fields?.reason?.stringValue === 'compact',
+      90_000,
+    )
+    assert.equal(compacted.fields.foldedCount.integerValue, '2')
+    assert.equal(Number(compacted.fields.revision.integerValue), Number(before.fields.revision.integerValue) + 1)
+    const deadline = Date.now() + 30_000
+    while ((await adminList(`sceneHeads/${id}/deltas`)).length) {
+      assert.ok(Date.now() < deadline, 'the folded deltas were deleted')
+      await sleep(250)
+    }
+    await owner.waitForFunction(
+      (revision) => window.__boardCoreV2?.status?.revision === revision,
+      { timeout: 30_000 },
+      Number(compacted.fields.revision.integerValue),
+    )
+    await waitForSynced(owner)
+    assert.deepEqual(await liveIds(owner), [first, 'delta-a', 'delta-b'].sort(byCodeUnit))
+    const unchanged = await adminDoc(`sceneHeads/${id}`)
+    assert.equal(unchanged.fields.reason.stringValue, 'compact', 'the page wrote nothing: its content did not change')
+    step('deltas: a reload after the compaction shows the same board')
+    await openBoard(owner, id)
+    await shows([first, 'delta-a', 'delta-b'])
+    step('deltas: an edit after a compaction is accepted (the client resets the fold fields)')
+    await addElements(owner, [{ x: 900, y: 0 }])
+    await waitForSynced(owner)
+    const edited = await adminDoc(`sceneHeads/${id}`)
+    assert.equal(edited.fields.reason.stringValue, 'edit')
+    assert.equal(edited.fields.foldedCount.integerValue, '0')
+    assert.ok('nullValue' in edited.fields.foldedThrough)
+    await screenshot(owner, out, 'h-deltas')
+  })
 
 // Direct-board listing needs a verified email (listSharedProjects); emulator sign-ups have none.
 if (target === 'dev')

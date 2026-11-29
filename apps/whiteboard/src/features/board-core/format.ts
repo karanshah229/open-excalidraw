@@ -8,6 +8,8 @@
  * Layout (ADR 008 §2.1–2.3):
  * - Firestore `sceneHeads/{boardId}` — the head, CAS on `revision`.
  * - Firestore `sceneHeads/{boardId}/versions/{revision}` — retained versions.
+ * - Firestore `sceneHeads/{boardId}/deltas/{deltaId}` — pending deltas; the scene is the base object
+ *   merged LWW with every one of them (docs/rework/delta-saves-design.md §2.2).
  * - Storage `boards/{boardId}/scenes/{revision}-{uuid}.json.gz` — immutable scene objects.
  * - Storage `boards/{boardId}/files/{fileId}` — image bytes, uploaded once.
  * - RTDB `rooms/{boardId}/{sessions,elements,presence}` — live room.
@@ -16,6 +18,13 @@
 export const FORMAT_VERSION = 2 as const
 /** Alias kept for readability in client code. */
 export const SCENE_FORMAT_VERSION = FORMAT_VERSION
+/**
+ * Head formats a reader may see. 3 marks a head whose scene is the base object plus the pending
+ * deltas (delta saves, docs/rework/delta-saves-design.md §2.2); readers apply deltas for both.
+ * Scene objects stay FORMAT_VERSION either way.
+ */
+export const HEAD_FORMAT_VERSIONS = [2, 3] as const
+export type HeadFormatVersion = (typeof HEAD_FORMAT_VERSIONS)[number]
 export const DAY_MS = 24 * 60 * 60 * 1000
 export const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000
 export const VERSION_TTL_DAYS = 30
@@ -34,7 +43,13 @@ export const MAX_ROOM_ELEMENT_DATA_CHARS = 256 * 1024
 export const MAX_LABEL_LENGTH = 200
 export const SCENE_CONTENT_TYPE = 'application/gzip'
 
-export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate'] as const
+/** Delta document format (`sceneHeads/{id}/deltas/{deltaId}`). */
+export const DELTA_FORMAT_VERSION = 1 as const
+/** Upper bound for one delta's gzip body; larger saves are full writes. Rules enforce the same limit. */
+export const MAX_DELTA_BODY_BYTES = 256 * 1024
+
+/** `migrate` and `compact` are written only by functions. */
+export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate', 'compact'] as const
 export type SaveReason = (typeof SCENE_WRITE_REASONS)[number]
 /** Reasons a client may put on a head write (rules enforce this list). */
 export const CLIENT_WRITE_REASONS = ['edit', 'restore', 'import', 'named'] as const
@@ -103,7 +118,7 @@ export interface SceneObject<E extends SceneElement = SceneElement> {
 export type TimestampLike = { toMillis(): number } | number | null
 
 export interface SceneHead {
-  formatVersion: typeof SCENE_FORMAT_VERSION
+  formatVersion: HeadFormatVersion
   ownerId: string
   projectId: string | null
   revision: number
@@ -117,6 +132,21 @@ export interface SceneHead {
   reason: SaveReason
   /** Label for `named` writes. */
   label?: string | null
+  /** Deltas folded into this base by the compaction that wrote it; 0 or absent on client writes. */
+  foldedCount?: number
+  /** Newest `createdAt` among those deltas; null or absent on client writes. */
+  foldedThrough?: TimestampLike
+}
+
+/**
+ * Decoded delta body (`SceneDeltaDoc.body` on the server): the elements one save changed, plus
+ * file metadata and (when changed) appState.
+ */
+export interface SceneDeltaBody<E extends SceneElement = SceneElement> {
+  elements: E[]
+  appState?: PersistedAppState
+  files: Record<string, SceneFileMetadata>
+  fileIds: string[]
 }
 
 export interface SceneVersion {
@@ -172,6 +202,19 @@ export function sceneVersionPath(boardId: string, revision: number): string {
 /** Brief names (both sides export both spellings). */
 export const versionPath = sceneVersionPath
 export const versionsCollectionPath = sceneVersionsPath
+
+export const SCENE_DELTAS_COLLECTION = 'deltas'
+/** Client-chosen delta ids (`{sessionId}-{seq}`); the rules enforce the same pattern. */
+export const DELTA_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/
+
+export function sceneDeltasPath(boardId: string): string {
+  return `${sceneHeadPath(boardId)}/${SCENE_DELTAS_COLLECTION}`
+}
+
+export function sceneDeltaPath(boardId: string, deltaId: string): string {
+  if (!DELTA_ID_PATTERN.test(deltaId)) throw new Error(`Invalid delta id: ${String(deltaId)}`)
+  return `${sceneDeltasPath(boardId)}/${deltaId}`
+}
 
 export function sceneObjectPrefix(boardId: string): string {
   assertBoardId(boardId)
@@ -268,17 +311,36 @@ export function validateSceneObject(value: unknown): SceneObject {
   if (scene.formatVersion !== SCENE_FORMAT_VERSION)
     throw new SceneFormatError(`Unsupported formatVersion ${String(scene.formatVersion)}`)
   if (!Array.isArray(scene.elements)) throw new SceneFormatError('elements must be an array')
+  validateElements(scene.elements)
+  if (!isObject(scene.appState)) throw new SceneFormatError('appState must be an object')
+  validateFiles(scene)
+  return scene as SceneObject
+}
+
+/** Validates a decoded delta body (same element and file rules as a scene object). */
+export function validateDeltaBody(value: unknown): SceneDeltaBody {
+  if (!value || typeof value !== 'object') throw new SceneFormatError('Delta body is not an object')
+  const body = value as Partial<SceneDeltaBody>
+  if (!Array.isArray(body.elements)) throw new SceneFormatError('elements must be an array')
+  validateElements(body.elements)
+  if (body.appState !== undefined && !isObject(body.appState)) throw new SceneFormatError('appState must be an object')
+  validateFiles(body)
+  return body as SceneDeltaBody
+}
+
+function validateElements(elements: SceneElement[]): void {
   const seen = new Set<string>()
-  for (const element of scene.elements) {
+  for (const element of elements) {
     validateElement(element)
     if (seen.has(element.id)) throw new SceneFormatError(`duplicate element id ${element.id}`)
     seen.add(element.id)
   }
-  if (!isObject(scene.appState)) throw new SceneFormatError('appState must be an object')
-  if (!isObject(scene.files)) throw new SceneFormatError('files must be an object')
-  if (!Array.isArray(scene.fileIds) || !scene.fileIds.every(isFileId))
+}
+
+function validateFiles(value: { files?: unknown; fileIds?: unknown }): void {
+  if (!isObject(value.files)) throw new SceneFormatError('files must be an object')
+  if (!Array.isArray(value.fileIds) || !value.fileIds.every(isFileId))
     throw new SceneFormatError('fileIds must be an array of file ids')
-  return scene as SceneObject
 }
 
 const isObject = (value: unknown): boolean => Boolean(value) && typeof value === 'object'
@@ -337,6 +399,22 @@ export async function decodeSceneObject(bytes: Uint8Array): Promise<SceneObject>
     throw new SceneFormatError(`Scene object is not gzip JSON: ${(error as Error).message}`)
   }
   return validateSceneObject(parsed)
+}
+
+/** JSON → gzip bytes of a delta body (contract name; the server decodes these bytes and vice versa). */
+export async function encodeDeltaBody(body: SceneDeltaBody): Promise<Uint8Array> {
+  return gzipBytes(new TextEncoder().encode(JSON.stringify(validateDeltaBody(body))))
+}
+
+export async function decodeDeltaBody(bytes: Uint8Array): Promise<SceneDeltaBody> {
+  if (bytes.byteLength > MAX_DELTA_BODY_BYTES) throw new SceneFormatError('Delta body exceeds the size limit')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(await gunzipBytes(bytes)))
+  } catch (error) {
+    throw new SceneFormatError(`Delta body is not gzip JSON: ${(error as Error).message}`)
+  }
+  return validateDeltaBody(parsed)
 }
 
 export function timestampToMillis(value: TimestampLike | undefined): number | null {

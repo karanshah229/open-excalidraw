@@ -141,7 +141,7 @@ Rules deny further writes; the session's save is denied and the store goes to `b
 
 - **Sharing and access**: rules read the `boardAccess`/`projectAccess` mirrors written by `mirrorBoardAccessToRtdb` and `mirrorProjectAccess` (`functions/src/sharing/policy.ts`, re-exported by `project-access.ts`). A purged board loses its room and `boardAccess` mirror; the `projectAccess` mirror of a purged project is rewritten from its tombstone ([backend-functions.md §3.6](backend-functions.md#36-purge-of-deleted-boards-and-projects)). Sharing a board while it is open re-resolves access (`markShared`) and restarts the session with the room.
 - **Scene persistence**: the session saves the head; `cleanupPersisted` follows each save.
-- **Presentation**: the Present role uses no room; it follows the head through `sharingService.subscribeToSharedBoard`.
+- **Presentation**: the Present role uses no room; it follows the head and its pending deltas through `sharingService.subscribeToSharedBoard` (`watchV2Scene` → `watchHeadScene`).
 - **Export**: reads the head plus this device's pending local edits, not room records.
 
 ## 9. Observed risks

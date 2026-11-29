@@ -11,11 +11,13 @@ import { preconnectFirebaseRtdb } from '../../../../lib/firebase'
 import { firestoreValue, workspaceApi } from '../../../workspace/workspace-api'
 import {
   ensureV2Head,
+  readV2Deltas,
   readV2Head,
   readV2Object,
   type MigrationCreate,
   type MigrationOutcome,
 } from '../../../scenes/scene-reader-v2'
+import type { SceneDeltaRecord } from '../../../board-core/cloud-backend'
 import type { InitialCloudHead } from '../../../board-core/cloud-scene-store'
 import type { SceneHead } from '../../../board-core/format'
 import { initialFromMigration } from '../../../board-core/scene-reader-core'
@@ -37,6 +39,8 @@ export interface V2OpenPrefetch {
   head: Promise<PrefetchedHead> | null
   /** The head's scene object, downloading since the head arrived; undefined if it could not be read. */
   object: Promise<InitialCloudHead | undefined> | null
+  /** The board's pending deltas, read in parallel with the head; undefined if they could not be read. */
+  deltas?: Promise<SceneDeltaRecord[] | undefined> | null
   /**
    * A board created on this device (never synced): the first-open call that writes its metadata
    * and empty head, started together with the access reads. Resolves null when it failed.
@@ -52,6 +56,7 @@ export interface V2OpenPrefetch {
 interface OpenReads {
   head: Promise<PrefetchedHead>
   object: Promise<InitialCloudHead | undefined>
+  deltas: Promise<SceneDeltaRecord[] | undefined> | null
   created: Promise<MigrationOutcome | null> | null
   createdFresh: MigrationCreate | null
 }
@@ -88,6 +93,7 @@ export async function openV2Board(
     prefetch: {
       head: reads?.head ?? null,
       object: reads?.object ?? null,
+      deltas: reads?.deltas ?? null,
       created: reads?.created ?? null,
       createdFresh: reads?.createdFresh ?? null,
     },
@@ -150,8 +156,11 @@ function startOpenReads(boardId: string, { uid, local }: { uid: string; local: L
     () => undefined,
   )
   const object = head.then((value) => (value ? readObject(boardId, value) : undefined))
+  // Delta saves: the scene is the head's object plus the pending deltas, read alongside the head.
+  // Not for a board being created here: it has no head (the rules would deny the read) and no deltas.
+  const deltas = created ? null : readV2Deltas(boardId)
   const createdFresh = created && local && !hasLocalScene(local.document) ? create : null
-  return { head, object, created, createdFresh }
+  return { head, object, deltas, created, createdFresh }
 }
 
 async function readObject(boardId: string, head: SceneHead): Promise<InitialCloudHead | undefined> {
@@ -221,19 +230,27 @@ export async function prepareV2Scene(
     if (outcome && outcome.status !== 'skipped') return preparedFrom(outcome)
   }
   const prefetched = prefetch?.head ? await prefetch.head : undefined
-  if (prefetched) return { migrated: false, initial: initialWithObject(prefetched, prefetch?.object) }
+  if (prefetched) return { migrated: false, initial: initialWithObject(prefetched, prefetch?.object, prefetch?.deltas) }
   const current = prefetched === undefined ? await readV2Head(boardId).catch(() => undefined) : prefetched
   if (current) return { migrated: false, initial: { head: current } }
   // `undefined`: the read failed, so the migration call reads the head again first.
   return preparedFrom(await migrateOnOpen(boardId, access, current === null))
 }
 
-/** The prefetched head with its object still downloading; a failed object prefetch leaves the download to the session's load. */
+/**
+ * The prefetched head with its object still downloading and its deltas still being read; a failed
+ * prefetch of either leaves that read to the session's load.
+ */
 function initialWithObject(
   head: SceneHead,
   object: Promise<InitialCloudHead | undefined> | null | undefined,
+  deltas: Promise<SceneDeltaRecord[] | undefined> | null | undefined,
 ): PreparedV2Scene['initial'] {
-  return object ? object.then((loaded) => loaded ?? { head }) : { head }
+  if (!object && !deltas) return { head }
+  return Promise.all([object, deltas]).then(([loaded, records]) => ({
+    ...(loaded ?? { head }),
+    ...(records ? { deltas: records } : {}),
+  }))
 }
 
 function preparedFrom(outcome: MigrationOutcome): PreparedV2Scene {

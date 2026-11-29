@@ -5,25 +5,48 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit as limitTo,
   onSnapshot,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
+  startAfter,
   where,
+  type DocumentSnapshot,
   type Firestore,
+  type QuerySnapshot,
 } from 'firebase/firestore'
 import { deleteObject, getBytes, getMetadata, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage'
-import type { CloudBackend, CommitOutcome, HeadWrite } from './cloud-backend'
+import type { CloudBackend, CommitOutcome, HeadWrite, SceneDeltaRecord } from './cloud-backend'
 import {
   SCENE_FORMAT_VERSION,
+  sceneDeltasPath,
   sceneHeadPath,
   sceneVersionPath,
   sceneVersionsPath,
   type SceneHead,
   type SceneVersion,
 } from './format'
+
+/** Delta documents per query page (compaction normally keeps a board under 64 pending). */
+const DELTA_PAGE_SIZE = 500
+
+/** A delta document as the port hands it out (bytes from Firestore `Bytes`, `createdAt` in ms). */
+function deltaRecord(snapshot: DocumentSnapshot): SceneDeltaRecord {
+  const body = snapshot.get('body') as { toUint8Array?: () => Uint8Array } | null
+  const createdAt = snapshot.get('createdAt', { serverTimestamps: 'estimate' }) as { toMillis?: () => number } | null
+  return {
+    id: snapshot.id,
+    baseRevision: Number(snapshot.get('baseRevision') ?? 0),
+    body: body?.toUint8Array?.() ?? new Uint8Array(),
+    sizeBytes: Number(snapshot.get('sizeBytes') ?? 0),
+    elementCount: Number(snapshot.get('elementCount') ?? 0),
+    createdAt: createdAt?.toMillis?.() ?? Date.now(),
+    createdBy: String(snapshot.get('createdBy') ?? ''),
+  }
+}
 
 export interface FirebaseCloudBackendDeps {
   firestore: Firestore
@@ -63,6 +86,37 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
       )
     },
 
+    /** From the server, like the head reads of a load or a recovery; paged on `createdAt` and the document id. */
+    async listDeltas(boardId) {
+      const deltas = collection(firestore, sceneDeltasPath(boardId))
+      const records: SceneDeltaRecord[] = []
+      let last: DocumentSnapshot | null = null
+      for (;;) {
+        const page: QuerySnapshot = await getDocsFromServer(
+          query(deltas, orderBy('createdAt'), ...(last ? [startAfter(last)] : []), limitTo(DELTA_PAGE_SIZE)),
+        )
+        for (const entry of page.docs) records.push(deltaRecord(entry))
+        if (page.docs.length < DELTA_PAGE_SIZE) return records
+        last = page.docs[page.docs.length - 1]
+      }
+    },
+
+    watchDeltas(boardId, onChanges, onError) {
+      return onSnapshot(
+        collection(firestore, sceneDeltasPath(boardId)),
+        (snapshot) => {
+          const added: SceneDeltaRecord[] = []
+          const removed: string[] = []
+          // Deltas are never updated; 'modified' only resolves a pending server timestamp.
+          for (const change of snapshot.docChanges())
+            if (change.type === 'removed') removed.push(change.doc.id)
+            else added.push(deltaRecord(change.doc))
+          if (added.length || removed.length) onChanges({ added, removed })
+        },
+        onError,
+      )
+    },
+
     /**
      * One write, with the security rules as the compare-and-swap (dev stress 2026-11-27, finding 8:
      * the read + commit transaction took 1.5 s and capped a board at 20-35 commits per minute).
@@ -94,6 +148,10 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
         updatedBy: uid,
         reason: write.reason,
         label: write.label ?? null,
+        // An update merges into the stored head: after a compaction it holds real values, which the
+        // rules refuse on a client write, so every client write resets them (delta saves).
+        foldedCount: 0,
+        foldedThrough: null,
       }
       try {
         await runTransaction(firestore, (transaction) => {

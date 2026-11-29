@@ -14,9 +14,11 @@ import {
   commitWholeScene,
   migratedHeadFromReply,
   readHeadScene,
+  watchHeadScene,
   type HeadScene,
   type MigrationReply,
 } from '../board-core/scene-reader-core'
+import type { SceneDeltaRecord } from '../board-core/cloud-backend'
 import { classifyError } from '../board-core/runtime'
 import { readCurrentObject, type InitialCloudHead } from '../board-core/cloud-scene-store'
 
@@ -60,7 +62,29 @@ export async function readV2Object(boardId: string, head: SceneHead): Promise<In
   }
 }
 
-/** Reads the v2 head scene with image bytes; null when the board has no v2 head. */
+/**
+ * The board's pending deltas (delta saves), read in parallel with the head on open; the session
+ * merges them before it shows the board. Undefined when they cannot be read (a board without a
+ * head yet is denied): the session's load then reads them itself.
+ */
+export async function readV2Deltas(boardId: string): Promise<SceneDeltaRecord[] | undefined> {
+  const services = boardCoreServices()
+  if (!services) return undefined
+  try {
+    await readyIdentity()
+    return await services.cloud.listDeltas(boardId)
+  } catch {
+    return undefined
+  }
+}
+
+/** Live changes of the scene `loadV2Scene` reads (a new head or delta); see `watchHeadScene`. */
+export function watchV2Scene(boardId: string, onChange: () => void, onError: (error: unknown) => void): () => void {
+  const services = boardCoreServices()
+  return services ? watchHeadScene(services.cloud, boardId, onChange, onError) : () => {}
+}
+
+/** Reads the v2 head scene (base and pending deltas) with image bytes; null when the board has no v2 head. */
 export async function loadV2Scene(
   boardId: string,
   knownFiles: Readonly<Record<string, SceneFile>> = {},

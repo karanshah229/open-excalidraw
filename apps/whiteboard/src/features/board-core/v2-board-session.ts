@@ -163,7 +163,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
       connectivity: this.connectivity,
       canSave: () => this.canWrite(),
       knownFiles: () => this.view.scene.files,
-      onRemoteHead: ({ head, scene }) => this.applyRemote('head', scene, head.revision, head.reason),
+      onRemoteHead: ({ head, scene, changed }) => this.applyRemote('head', scene, head.revision, head.reason, changed),
       onCommitted: (head, object) => {
         // Our own committed appState is now the persisted baseline, so a later remote
         // head's appState (e.g. a collaborator's background change) is adopted.
@@ -387,6 +387,7 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
     if (this.liveRoom) this.startRoomOnceDownloaded(cloud, this.liveRoom)
   }
 
+  /** The persisted scene's listeners: the head, and its pending deltas (delta saves). */
   private watchHead(cloud: CloudSceneStore<E>): void {
     const backend = this.options.cloud
     if (!backend) return
@@ -397,6 +398,23 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
         (error) => console.warn('[board-core] head listener failed', error),
       ),
     )
+    const watchDeltas = () =>
+      backend.watchDeltas(
+        this.boardId,
+        (changes) => cloud.notifyDeltas(changes),
+        (error) => console.warn('[board-core] delta listener failed', error),
+      )
+    if (cloud.currentHead) {
+      this.unsubscribers.push(watchDeltas())
+      return
+    }
+    // A new board has no head until its first save: the rules deny the delta listener until then.
+    const unsubscribe = cloud.state$.subscribe((state) => {
+      if (state.revision === null || this.disposed) return
+      unsubscribe()
+      this.unsubscribers.push(watchDeltas())
+    })
+    this.unsubscribers.push(unsubscribe)
   }
 
   private watchConnectivity(): void {
@@ -491,9 +509,20 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
 
   // ---- remote updates ----
 
-  private applyRemote(source: 'head' | 'room', scene: BoardScene<E>, revision?: number, reason?: SaveReason): void {
+  private applyRemote(
+    source: 'head' | 'room',
+    scene: BoardScene<E>,
+    revision?: number,
+    reason?: SaveReason,
+    changed?: readonly E[],
+  ): void {
     if (this.disposed || !this.loaded) return // during load(), load itself merges the head
-    const { winners, files, appState } = this.view.applyRemote(source, scene)
+    // New deltas: only their elements are merged (not the whole scene per delta); the device
+    // record still stores the whole persisted scene below.
+    const { winners, files, appState } = this.view.applyRemote(
+      source,
+      changed ? { ...scene, elements: changed } : scene,
+    )
     if (source === 'head')
       this.devices.scheduleCloudScene(scene, revision ?? null, LOCAL_WRITE_DEBOUNCE_MS) // B11
     else this.noteRoomEdit(winners)

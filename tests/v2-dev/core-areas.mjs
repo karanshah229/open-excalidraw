@@ -467,6 +467,10 @@ async function simulateSaveLoop(p, secs) {
       return head
     },
     watchHead: () => () => {},
+    async listDeltas() {
+      return []
+    },
+    watchDeltas: () => () => {},
     async commitHead(_b, base, w) {
       await delay(150)
       if ((head?.revision ?? null) !== base) {

@@ -21,7 +21,20 @@ const load = (path) => tsImport(pathToFileURL(path).href, import.meta.url)
 const server = await load(serverPath)
 
 /** Names both sides must export with identical values. */
-const REQUIRED_CONSTANTS = ['SCENE_FORMAT_VERSION', 'CHECKPOINT_INTERVAL_MS', 'VERSION_TTL_DAYS', 'TOMBSTONE_HORIZON_DAYS']
+const REQUIRED_CONSTANTS = [
+  'SCENE_FORMAT_VERSION',
+  'CHECKPOINT_INTERVAL_MS',
+  'VERSION_TTL_DAYS',
+  'TOMBSTONE_HORIZON_DAYS',
+  // Delta saves (docs/rework/delta-saves-design.md §2.2): readers apply deltas since phase 2.
+  'DELTA_FORMAT_VERSION',
+  'MAX_DELTA_BODY_BYTES',
+  'HEAD_FORMAT_VERSIONS',
+  'SCENE_DELTAS_COLLECTION',
+  'DELTA_ID_PATTERN',
+  'SCENE_WRITE_REASONS',
+  'CLIENT_WRITE_REASONS',
+]
 /** Compared when the client exports them too. */
 const OPTIONAL_CONSTANTS = [
   'DAY_MS',
@@ -49,8 +62,18 @@ const PATH_CASES = {
   roomSessionsPath: [[BOARD]],
   roomElementsPath: [[BOARD]],
   roomPresencePath: [[BOARD]],
+  sceneDeltasPath: [[BOARD]],
+  sceneDeltaPath: [[BOARD, 'session-1-7']],
 }
-const REQUIRED_PATHS = ['sceneHeadPath', 'versionPath', 'versionsCollectionPath', 'sceneObjectPath', 'fileObjectPath']
+const REQUIRED_PATHS = [
+  'sceneHeadPath',
+  'versionPath',
+  'versionsCollectionPath',
+  'sceneObjectPath',
+  'fileObjectPath',
+  'sceneDeltasPath',
+  'sceneDeltaPath',
+]
 
 const sampleScene = (format) =>
   format.createSceneObject({
@@ -114,6 +137,28 @@ function assertSameConstantsAndPaths(client) {
   }
 }
 
+/** Delta bodies: either side decodes what the other encoded; both refuse bad ids and oversized bodies. */
+async function assertDeltaCodec(client, scene) {
+  for (const name of ['encodeDeltaBody', 'decodeDeltaBody', 'validateDeltaBody'])
+    assert.equal(typeof client[name], 'function', `client format.ts must export ${name}()`)
+  const delta = {
+    elements: scene.elements.slice(0, 2),
+    appState: { viewBackgroundColor: '#000000' },
+    files: scene.files,
+    fileIds: scene.fileIds,
+  }
+  assert.deepEqual(server.decodeDeltaBody(new Uint8Array(await client.encodeDeltaBody(delta))), delta, 'server decodes client delta')
+  assert.deepEqual(await client.decodeDeltaBody(server.encodeDeltaBody(delta)), delta, 'client decodes server delta')
+  const withoutAppState = { elements: [], files: {}, fileIds: [] }
+  assert.deepEqual(await client.decodeDeltaBody(server.encodeDeltaBody(withoutAppState)), withoutAppState)
+  const oversized = new Uint8Array(server.MAX_DELTA_BODY_BYTES + 1)
+  assert.throws(() => server.decodeDeltaBody(oversized))
+  await assert.rejects(client.decodeDeltaBody(oversized))
+  await assert.rejects(client.decodeDeltaBody(new Uint8Array([1, 2, 3])))
+  assert.throws(() => server.sceneDeltaPath(BOARD, 'a/b'))
+  assert.throws(() => client.sceneDeltaPath(BOARD, 'a/b'))
+}
+
 /** Helpers the client mirror may export agree with the server ones. */
 async function assertOptionalHelpers(client, scene) {
   if (typeof client.pickPersistedAppState === 'function') {
@@ -159,5 +204,6 @@ void test('client format mirrors the server contract', async (t) => {
     assert.equal(encoded.sizeBytes, fromClient.byteLength)
   }
   assert.deepEqual(await decode(server.encodeSceneObject(scene)), scene, 'client decodes server bytes')
+  await assertDeltaCodec(client, scene)
   await assertOptionalHelpers(client, scene)
 })

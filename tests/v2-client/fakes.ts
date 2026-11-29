@@ -2,16 +2,24 @@
 import type {
   CloudBackend,
   CommitOutcome,
+  DeltaChanges,
   HeadWrite,
+  SceneDeltaRecord,
 } from '../../apps/whiteboard/src/features/board-core/cloud-backend'
-import type {
-  PresenceRecord,
-  RoomElementRecord,
-  RoomSessionRecord,
-  SceneHead,
-  SceneVersion,
+import {
+  decodeSceneObject,
+  encodeDeltaBody,
+  packSceneObject,
+  sceneObjectPath,
+  type PresenceRecord,
+  type RoomElementRecord,
+  type RoomSessionRecord,
+  type SceneDeltaBody,
+  type SceneHead,
+  type SceneVersion,
 } from '../../apps/whiteboard/src/features/board-core/format'
 import { winsOver, type VersionStamp } from '../../apps/whiteboard/src/features/board-core/merge'
+import { decodeDeltas, foldDeltas } from '../../apps/whiteboard/src/features/board-core/scene-deltas'
 import type { RoomTransport } from '../../apps/whiteboard/src/features/board-core/room-transport'
 
 export const sdkError = (code: string) => Object.assign(new Error(code), { code })
@@ -66,6 +74,14 @@ export class MemoryCloudBackend implements CloudBackend {
   /** Holds commits until released (to test in-flight races). */
   commitGate: Promise<void> | null = null
   currentUid: string | null = 'user-a'
+  /** Pending delta documents per board (delta saves), and their listeners. */
+  deltas = new Map<string, Map<string, SceneDeltaRecord>>()
+  deltaWatchers = new Map<string, Set<(changes: DeltaChanges) => void>>()
+  /** Complete delta list reads (`listDeltas`). */
+  deltaReads = 0
+  /** The next N delta list reads fail as a dropped connection does. */
+  failDeltaReads = 0
+  private deltaClock = 1_000_000
 
   uid() {
     return this.currentUid
@@ -89,6 +105,9 @@ export class MemoryCloudBackend implements CloudBackend {
     const set = this.watchers.get(boardId) ?? new Set()
     set.add(onHead)
     this.watchers.set(boardId, set)
+    // Like onSnapshot: the first event is the current head (null when there is none).
+    const current = this.heads.get(boardId) ?? null
+    queueMicrotask(() => set.has(onHead) && onHead(structuredClone(current)))
     return () => set.delete(onHead)
   }
   async commitHead(boardId: string, baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome> {
@@ -117,6 +136,8 @@ export class MemoryCloudBackend implements CloudBackend {
       updatedBy: this.currentUid!,
       reason: write.reason,
       label: write.label,
+      foldedCount: 0,
+      foldedThrough: null,
     }
     this.heads.set(boardId, head)
     if (current) {
@@ -176,6 +197,106 @@ export class MemoryCloudBackend implements CloudBackend {
   }
   sceneObjectCount(boardId: string) {
     return [...this.objects.keys()].filter((key) => key.startsWith(`boards/${boardId}/scenes/`)).length
+  }
+
+  // ---- Delta saves ----
+
+  async listDeltas(boardId: string) {
+    this.deltaReads++
+    this.check()
+    if (this.failDeltaReads > 0) {
+      this.failDeltaReads--
+      throw sdkError('unavailable')
+    }
+    if (!this.heads.has(boardId)) throw sdkError('permission-denied') // the rules read the head
+    return this.sortedDeltas(boardId).map((record) => structuredClone(record))
+  }
+  /** Listeners denied because the board had no head (the rules read it); a denied listener ends. */
+  deniedDeltaWatches = 0
+  watchDeltas(boardId: string, onChanges: (changes: DeltaChanges) => void, onError: (error: unknown) => void) {
+    if (!this.heads.has(boardId)) {
+      this.deniedDeltaWatches++
+      queueMicrotask(() => onError(sdkError('permission-denied')))
+      return () => {}
+    }
+    const set = this.deltaWatchers.get(boardId) ?? new Set()
+    set.add(onChanges)
+    this.deltaWatchers.set(boardId, set)
+    // Like onSnapshot: the first event carries every current delta.
+    const current = this.sortedDeltas(boardId).map((record) => structuredClone(record))
+    queueMicrotask(() => current.length && set.has(onChanges) && onChanges({ added: current, removed: [] }))
+    return () => set.delete(onChanges)
+  }
+  private sortedDeltas(boardId: string) {
+    return [...(this.deltas.get(boardId)?.values() ?? [])].sort((a, b) =>
+      a.createdAt === b.createdAt ? Number(a.id > b.id) - Number(a.id < b.id) : a.createdAt - b.createdAt,
+    )
+  }
+  private notifyDeltas(boardId: string, changes: DeltaChanges) {
+    queueMicrotask(() => this.deltaWatchers.get(boardId)?.forEach((listener) => listener(structuredClone(changes))))
+  }
+  /** Writes a delta document as the Admin SDK (or, later, a client) would; createdAt increases by default. */
+  async putDelta(
+    boardId: string,
+    id: string,
+    body: Partial<SceneDeltaBody> & Pick<SceneDeltaBody, 'elements'>,
+    options: { createdAt?: number; createdBy?: string; notify?: boolean; raw?: Uint8Array } = {},
+  ) {
+    const bytes = options.raw ?? (await encodeDeltaBody({ files: {}, fileIds: [], ...body }))
+    const record: SceneDeltaRecord = {
+      id,
+      baseRevision: this.heads.get(boardId)?.revision ?? 0,
+      body: bytes,
+      sizeBytes: bytes.byteLength,
+      elementCount: body.elements.length,
+      createdAt: options.createdAt ?? ++this.deltaClock,
+      createdBy: options.createdBy ?? 'user-delta',
+    }
+    const board = this.deltas.get(boardId) ?? new Map<string, SceneDeltaRecord>()
+    board.set(id, record)
+    this.deltas.set(boardId, board)
+    if (options.notify !== false) this.notifyDeltas(boardId, { added: [structuredClone(record)], removed: [] })
+    return record
+  }
+  /** Deletes delta documents (what compaction does after its head commit). */
+  deleteDeltas(boardId: string, ids: string[]) {
+    const board = this.deltas.get(boardId)
+    for (const id of ids) board?.delete(id)
+    this.notifyDeltas(boardId, { added: [], removed: ids })
+  }
+  /**
+   * Server compaction: folds the pending deltas into a new base, commits it with reason `compact`
+   * (foldedCount, foldedThrough) and, unless `keepDeltas`, deletes exactly the folded deltas.
+   */
+  async compact(boardId: string, options: { keepDeltas?: boolean } = {}) {
+    const head = this.heads.get(boardId)!
+    const records = this.sortedDeltas(boardId)
+    const base = await decodeSceneObject(this.objects.get(head.objectPath)!)
+    const folded = foldDeltas(base, await decodeDeltas(records))
+    const encoded = await packSceneObject(folded)
+    const path = sceneObjectPath(boardId, head.revision + 1, crypto.randomUUID())
+    this.objects.set(path, encoded.bytes)
+    const next: SceneHead = {
+      ...head,
+      revision: head.revision + 1,
+      objectPath: path,
+      sha256: encoded.sha256,
+      sizeBytes: encoded.sizeBytes,
+      elementCount: encoded.elementCount,
+      updatedAt: Date.now(),
+      reason: 'compact',
+      label: null,
+      foldedCount: records.length,
+      foldedThrough: records.at(-1)?.createdAt ?? null,
+    }
+    this.heads.set(boardId, next)
+    queueMicrotask(() => this.watchers.get(boardId)?.forEach((listener) => listener(structuredClone(next))))
+    if (!options.keepDeltas)
+      this.deleteDeltas(
+        boardId,
+        records.map((record) => record.id),
+      )
+    return next
   }
 }
 

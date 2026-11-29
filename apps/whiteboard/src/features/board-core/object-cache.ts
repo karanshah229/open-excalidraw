@@ -142,6 +142,8 @@ export function withObjectCache(backend: CloudBackend, cache: ObjectCache): Clou
     uid: () => backend.uid(),
     readHead: (boardId, source) => backend.readHead(boardId, source),
     watchHead: (boardId, onHead, onError) => backend.watchHead(boardId, onHead, onError),
+    listDeltas: (boardId) => backend.listDeltas(boardId),
+    watchDeltas: (boardId, onChanges, onError) => backend.watchDeltas(boardId, onChanges, onError),
     async commitHead(boardId, baseRevision, write) {
       const outcome = await backend.commitHead(boardId, baseRevision, write)
       // A lost reply of an earlier attempt is recognised the same way: the head names our upload (B17).

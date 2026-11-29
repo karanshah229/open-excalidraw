@@ -3,6 +3,7 @@ import { connectEmulatorServices } from '../../apps/whiteboard/src/features/boar
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session.ts'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime.ts'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store.ts'
+import { encodeDeltaBody, sceneDeltaPath } from '../../apps/whiteboard/src/features/board-core/format.ts'
 
 export const PROJECT_ID = 'demo-v2-client'
 export const PORTS = { auth: 9610, firestore: 9620, database: 9630, storage: 9640 }
@@ -70,21 +71,92 @@ export async function adminGetRtdb(path) {
  * app aimed at this suite's Firestore emulator, exactly what the metadata/policy triggers do.
  */
 let storageAccessModule
+let adminReady = false
+/** The default Admin app, aimed at this suite's emulators (functions/lib modules use it). */
+async function adminApp() {
+  if (adminReady) return
+  process.env.FIRESTORE_EMULATOR_HOST ??= `${HOST}:${PORTS.firestore}`
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST ??= `${HOST}:${PORTS.storage}`
+  const { createRequire } = await import('node:module')
+  const adminRequire = createRequire(new URL('../../functions/package.json', import.meta.url))
+  const { getApps, initializeApp } = adminRequire('firebase-admin/app')
+  if (!getApps().length) initializeApp({ projectId: PROJECT_ID, storageBucket: `${PROJECT_ID}.appspot.com` })
+  adminReady = true
+}
+
 export async function refreshStorageAccess(boardId, hint) {
   if (!storageAccessModule) {
-    process.env.FIRESTORE_EMULATOR_HOST ??= `${HOST}:${PORTS.firestore}`
-    const { createRequire } = await import('node:module')
-    const adminRequire = createRequire(new URL('../../functions/package.json', import.meta.url))
-    const { getApps, initializeApp } = adminRequire('firebase-admin/app')
-    if (!getApps().length) initializeApp({ projectId: PROJECT_ID })
+    await adminApp()
     storageAccessModule = await import(new URL('../../functions/lib/v2/storage-access.js', import.meta.url).href)
   }
   return storageAccessModule.refreshStorageAccess(boardId, hint)
 }
 
+/**
+ * The real compaction (functions/lib/v2/compact.js, forced as the daily backstop does) until no
+ * delta is pending; one run folds at most 500. Returns the outcomes.
+ */
+export async function compactNow(boardId) {
+  await adminApp()
+  const { compactBoard } = await import(new URL('../../functions/lib/v2/compact.js', import.meta.url).href)
+  const outcomes = []
+  for (;;) {
+    const outcome = await compactBoard(boardId, { force: true })
+    outcomes.push(outcome)
+    if (outcome.state !== 'committed') return outcomes
+  }
+}
+
+const documentName = (path) => `projects/${PROJECT_ID}/databases/(default)/documents/${path}`
+
+/** Commits Firestore writes bypassing rules (emulator admin token), 500 per request. */
+async function adminCommit(writes) {
+  const url = `http://${HOST}:${PORTS.firestore}/v1/projects/${PROJECT_ID}/databases/(default)/documents:commit`
+  for (let start = 0; start < writes.length; start += 500) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: ADMIN,
+      body: JSON.stringify({ writes: writes.slice(start, start + 500) }),
+    })
+    if (!response.ok) throw new Error(`adminCommit: ${response.status} ${await response.text()}`)
+  }
+}
+
+/**
+ * Delta documents as the Admin SDK writes them (tests/v2-backend/helpers.mjs `putDelta`).
+ * `deltas`: [{ id, body: { elements, appState? }, createdAtMs }].
+ */
+export async function adminPutDeltas(boardId, deltas) {
+  const writes = await Promise.all(
+    deltas.map(async ({ id, body, createdAtMs }) => {
+      const bytes = await encodeDeltaBody({ files: {}, fileIds: [], ...body })
+      return {
+        update: {
+          name: documentName(sceneDeltaPath(boardId, id)),
+          fields: {
+            formatVersion: { integerValue: '1' },
+            baseRevision: { integerValue: '1' },
+            body: { bytesValue: Buffer.from(bytes).toString('base64') },
+            sizeBytes: { integerValue: String(bytes.byteLength) },
+            elementCount: { integerValue: String(body.elements.length) },
+            createdAt: { timestampValue: new Date(createdAtMs).toISOString() },
+            createdBy: { stringValue: 'u_delta' },
+          },
+        },
+      }
+    }),
+  )
+  await adminCommit(writes)
+}
+
+/** Deletes documents bypassing rules (what compaction does to the deltas it folded). */
+export async function adminDeleteDocs(paths) {
+  await adminCommit(paths.map((path) => ({ delete: documentName(path) })))
+}
+
 /** Closes the Admin app opened by refreshStorageAccess (so the test process can exit). */
 export async function closeAdmin() {
-  if (!storageAccessModule) return
+  if (!adminReady) return
   const { createRequire } = await import('node:module')
   const adminRequire = createRequire(new URL('../../functions/package.json', import.meta.url))
   const { getApps, deleteApp } = adminRequire('firebase-admin/app')

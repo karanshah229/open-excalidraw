@@ -55,7 +55,7 @@ function fakeExcalidraw(library: ReturnType<typeof createLazyLibrary>) {
 
 const saved = () => JSON.parse(store.get(LIBRARY_STORAGE_KEY) ?? 'null') as Item[] | null
 
-test('nothing is read when the board opens; opening the library sidebar reads it once', async () => {
+void test('nothing is read when the board opens; opening the library sidebar reads it once', async () => {
   store.set(LIBRARY_STORAGE_KEY, JSON.stringify([{ id: 'a' }, { id: 'b' }]))
   const library = createLazyLibrary()
   const excalidraw = fakeExcalidraw(library)
@@ -75,7 +75,7 @@ test('nothing is read when the board opens; opening the library sidebar reads it
   assert.deepEqual(saved(), [{ id: 'a' }, { id: 'b' }])
 })
 
-test('another sidebar tab does not read the library', async () => {
+void test('another sidebar tab does not read the library', async () => {
   store.set(LIBRARY_STORAGE_KEY, JSON.stringify([{ id: 'a' }]))
   const library = createLazyLibrary()
   const excalidraw = fakeExcalidraw(library)
@@ -86,7 +86,7 @@ test('another sidebar tab does not read the library', async () => {
   assert.equal(excalidraw.reads(), 0)
 })
 
-test('a library change before the first read is merged with the saved items, never saved over them', async () => {
+void test('a library change before the first read is merged with the saved items, never saved over them', async () => {
   store.set(LIBRARY_STORAGE_KEY, JSON.stringify([{ id: 'a' }, { id: 'b' }]))
   const library = createLazyLibrary()
   const excalidraw = fakeExcalidraw(library)
@@ -105,7 +105,7 @@ test('a library change before the first read is merged with the saved items, nev
   assert.deepEqual(second.items(), [{ id: 'a' }, { id: 'new' }, { id: 'b' }])
 })
 
-test('a sidebar already open when the editor mounts reads the library at once', async () => {
+void test('a sidebar already open when the editor mounts reads the library at once', async () => {
   store.set(LIBRARY_STORAGE_KEY, JSON.stringify([{ id: 'a' }]))
   const library = createLazyLibrary()
   const excalidraw = fakeExcalidraw(library)
@@ -115,7 +115,7 @@ test('a sidebar already open when the editor mounts reads the library at once', 
   assert.deepEqual(excalidraw.items(), [{ id: 'a' }])
 })
 
-test('changes after the read are saved as they are', async () => {
+void test('changes after the read are saved as they are', async () => {
   store.set(LIBRARY_STORAGE_KEY, JSON.stringify([{ id: 'a' }]))
   const library = createLazyLibrary()
   const excalidraw = fakeExcalidraw(library)
