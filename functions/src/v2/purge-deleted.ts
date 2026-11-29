@@ -95,6 +95,7 @@ export type PurgeRunSummary = {
   projects: Partial<Record<ProjectPurgeResult['status'] | 'failed', number>>
   objectsDeleted: number
   versionsDeleted: number
+  deltasDeleted: number
   notesDeleted: number
   roomsRemoved: number
   failures: { id: string; error: string }[]
@@ -129,6 +130,7 @@ class PurgeRun {
       projects: {},
       objectsDeleted: 0,
       versionsDeleted: 0,
+      deltasDeleted: 0,
       notesDeleted: 0,
       roomsRemoved: 0,
       failures: [],
@@ -161,6 +163,7 @@ class PurgeRun {
     count(summary.boards, board.status)
     summary.objectsDeleted += board.objectsDeleted
     summary.versionsDeleted += board.versionsDeleted
+    summary.deltasDeleted += board.deltasDeleted
     summary.notesDeleted += board.notesDeleted
     if (board.roomRemoved) summary.roomsRemoved++
     this.options.onBoard?.(board)

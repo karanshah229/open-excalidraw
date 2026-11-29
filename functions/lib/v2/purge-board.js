@@ -12,7 +12,8 @@ import { inBatches } from './iterate.js';
 import { evaluateBoardDeletion, evaluateProjectDeletion, PURGE_GRACE_MS, resolveBinding, } from './purge-decision.js';
 import { STORAGE_ACCESS_COLLECTION } from './storage-access.js';
 import { deleteObjectIfExists, listObjectsPage } from './storage-io.js';
-import { versionsCollection } from './versions.js';
+import { compactionLeaseRef } from './compact.js';
+import { deltasCollection, versionsCollection } from './versions.js';
 export const DEFAULT_PURGE_LIMITS = { maxObjectDeletionsPerBoard: 2000 };
 const iso = (ms) => new Date(ms).toISOString();
 const cutoffOf = (options, nowMs) => nowMs - (options.graceMs ?? PURGE_GRACE_MS);
@@ -21,6 +22,7 @@ const emptyBoardResult = (boardId, status = 'skipped') => ({
     status,
     objectsDeleted: 0,
     versionsDeleted: 0,
+    deltasDeleted: 0,
     notesDeleted: 0,
     roomRemoved: false,
 });
@@ -88,9 +90,13 @@ async function deleteBoardContent(boardId, result, limits) {
     const room = getDatabase().ref(`rooms/${boardId}`);
     result.roomRemoved = (await room.get()).exists();
     await room.remove();
-    // 2. Head and versions. The head goes first so the daily cleanup stops walking the board.
+    // 2. Head, versions and pending deltas (recursiveDelete removes both subcollections). The head goes
+    // first so the daily cleanup stops walking the board; a compaction racing this finds no head and
+    // aborts, and new deltas are denied once the head is gone (the rule reads it).
     result.versionsDeleted = (await versionsCollection(boardId).select().get()).size;
+    result.deltasDeleted = (await deltasCollection(boardId).count().get()).data().count;
     await db.recursiveDelete(db.doc(sceneHeadPath(boardId)));
+    await compactionLeaseRef(boardId).delete();
     // 3. Speaker notes, receipts and version notes.
     result.notesDeleted = (await db.collection(`slideNotes/${boardId}/notes`).select().get()).size;
     await db.recursiveDelete(db.doc(`slideNotes/${boardId}`));

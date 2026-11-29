@@ -4,6 +4,7 @@
  */
 export { checkpointSceneHead } from './checkpoint-trigger.js'
 export { cleanupV2Scenes } from './cleanup-scheduled.js'
+export { compactSceneDeltas } from './delta-trigger.js'
 export { migrateBoardToV2 } from './migrate.js'
 export { claimProjectOnCreate } from './project-claims.js'
 export { purgeDeletedV2Boards } from './purge-scheduled.js'

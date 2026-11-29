@@ -17,6 +17,12 @@ void test('decideKeepPrevious policy (ADR 008 §2.2)', () => {
   assert.equal(decideKeepPrevious({ ...base, beforeReason: 'migrate' }), 'migrated', 'the migration baseline is kept')
   assert.equal(decideKeepPrevious({ ...base, afterUpdatedAtMs: NaN }), 'interval', 'unknown time keeps')
   assert.equal(decideKeepPrevious({ ...base, afterReason: 'bogus' }), null, 'unknown reason counts as edit')
+  // Delta saves: a compaction is an ordinary edit on either side.
+  assert.equal(decideKeepPrevious({ ...base, afterReason: 'compact' }), null, 'compaction within 5 minutes -> delete')
+  assert.equal(decideKeepPrevious({ ...base, beforeReason: 'compact' }), null)
+  assert.equal(decideKeepPrevious({ ...base, afterReason: 'compact', latestVersionCreatedAtMs: T - 5 * MINUTE }), 'interval')
+  assert.equal(decideKeepPrevious({ ...base, afterReason: 'compact', latestVersionCreatedAtMs: null }), 'first')
+  assert.equal(decideKeepPrevious({ ...base, beforeReason: 'compact', afterReason: 'restore' }), 'restore')
 })
 
 void describe('processHeadWrite', () => {
@@ -84,6 +90,30 @@ void describe('processHeadWrite', () => {
 
     // Metadata-only write (same object) changes nothing.
     assert.equal((await processHeadWrite(board.boardId, heads[7], { ...heads[7], elementCount: 9 })).previous, 'unchanged')
+  })
+
+  void test('compaction heads keep the 5-minute version cadence (delta saves §4.9)', async () => {
+    const board = await seedBoard()
+    const T0 = Date.UTC(2026, 10, 6, 10)
+    const heads = []
+    const write = async (revision, minutes, reason) => {
+      const object = await putSceneObject(board.boardId, revision, { elements: [element(`c${revision}`)] })
+      heads[revision] = { ...headDoc({ ...board, revision, object, updatedAtMs: T0 + minutes * MINUTE, reason }), formatVersion: 3, foldedCount: reason === 'compact' ? 64 : 0, foldedThrough: null }
+      await db.doc(format.sceneHeadPath(board.boardId)).set(heads[revision])
+      return revision > 1 ? processHeadWrite(board.boardId, heads[revision - 1], heads[revision]) : null
+    }
+    const kept = async (revision) => (await db.doc(format.sceneVersionPath(board.boardId, revision)).get()).data()
+    await write(1, 0, 'edit')
+    assert.equal((await write(2, 2, 'compact')).keptBecause, 'first')
+    assert.equal((await write(3, 4, 'compact')).previous, 'deleted', 'compaction 2 minutes after the last version')
+    assert.equal(await objectExists(heads[2].objectPath), false)
+    assert.equal((await write(4, 7, 'compact')).keptBecause, 'interval', '5 minutes after version 1')
+    const version3 = await kept(3)
+    assert.equal(version3.reason, 'compact', 'the version records the write that produced it')
+    assert.equal(version3.formatVersion, 2, 'version documents describe scene objects (format 2)')
+    assert.ok(version3.expiresAt, 'an automatic version expires')
+    assert.equal((await write(5, 8, 'restore')).keptBecause, 'restore', 'a restore after a compaction keeps the compacted base')
+    assert.equal((await write(6, 9, 'compact')).previous, 'deleted', 'a compaction replacing the restored state within 5 minutes')
   })
 
   void test('concurrent duplicate deliveries create one version and do not fail', async () => {

@@ -23,7 +23,11 @@ import { headRef, latestVersion, millis, readHead, versionFromHead, versionRef, 
  * migrated legacy head is the baseline of v2 history.
  */
 const KEEP_WHATEVER_REPLACES = { named: 'named', migrate: 'migrated' };
-/** Pure keep/delete policy for the previous object. Returns why it is kept, or null to delete. */
+/**
+ * Pure keep/delete policy for the previous object. Returns why it is kept, or null to delete.
+ * A compaction (`compact`) counts as an ordinary edit on either side, so history keeps at most one
+ * automatic version per CHECKPOINT_INTERVAL_MS, taken at compaction points (delta saves §4.9).
+ */
 export function decideKeepPrevious(input) {
     const afterReason = writeReason(input.afterReason);
     if (ALWAYS_KEEP_PREVIOUS_REASONS.includes(afterReason))

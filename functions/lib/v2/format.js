@@ -11,6 +11,12 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 // Constants
 // ---------------------------------------------------------------------------
 export const FORMAT_VERSION = 2;
+/**
+ * Head formats the server accepts. 3 marks a head whose scene is the base object plus the pending
+ * deltas (delta saves, docs/rework/delta-saves-design.md §2.2); 2 is what today's writers produce.
+ * Scene objects stay FORMAT_VERSION either way.
+ */
+export const HEAD_FORMAT_VERSIONS = [2, 3];
 /** Client-side name for FORMAT_VERSION (apps/whiteboard/src/features/board-core/format.ts). */
 export const SCENE_FORMAT_VERSION = FORMAT_VERSION;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,9 +40,13 @@ export const FILE_MAX_BYTES = MAX_FILE_BYTES;
 /** Upper bound for one RTDB element record's `data` JSON string (ASCII-escaped; rules enforce it). */
 export const ROOM_RECORD_MAX_BYTES = 256 * 1024;
 export const MAX_LABEL_LENGTH = 200;
+/** Delta document format (`sceneHeads/{id}/deltas/{deltaId}`). */
+export const DELTA_FORMAT_VERSION = 1;
+/** Upper bound for one delta's gzip body; larger saves are full writes. Rules enforce the same limit. */
+export const MAX_DELTA_BODY_BYTES = 256 * 1024;
 export const SCENE_CONTENT_TYPE = 'application/gzip';
-/** Why a head write happened. `migrate` is written only by the migration function. */
-export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate'];
+/** Why a head write happened. `migrate` and `compact` are written only by functions. */
+export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate', 'compact'];
 /** Reasons a client may put on a head write (rules enforce this list). */
 export const CLIENT_WRITE_REASONS = ['edit', 'restore', 'import', 'named'];
 /** A write with one of these reasons always keeps the previous object as a version (ADR §2.2). */
@@ -77,6 +87,7 @@ function assertRevision(revision) {
 // Firestore
 export const SCENE_HEADS_COLLECTION = 'sceneHeads';
 export const SCENE_VERSIONS_COLLECTION = 'versions';
+export const SCENE_DELTAS_COLLECTION = 'deltas';
 export function sceneHeadPath(boardId) {
     assertBoardId(boardId);
     return `${SCENE_HEADS_COLLECTION}/${boardId}`;
@@ -92,6 +103,16 @@ export function sceneVersionPath(boardId, revision) {
 /** Client-side names for the two helpers above. */
 export const versionsCollectionPath = sceneVersionsPath;
 export const versionPath = sceneVersionPath;
+/** Client-chosen delta ids (`{sessionId}-{seq}`); the rules enforce the same pattern. */
+export const DELTA_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/;
+export function sceneDeltasPath(boardId) {
+    return `${sceneHeadPath(boardId)}/${SCENE_DELTAS_COLLECTION}`;
+}
+export function sceneDeltaPath(boardId, deltaId) {
+    if (!DELTA_ID_PATTERN.test(deltaId))
+        throw new Error(`Invalid delta id: ${String(deltaId)}`);
+    return `${sceneDeltasPath(boardId)}/${deltaId}`;
+}
 // Storage
 export function sceneObjectPrefix(boardId) {
     assertBoardId(boardId);
@@ -209,6 +230,27 @@ export function encodeSceneObject(scene) {
 export function decodeSceneObject(bytes) {
     const json = gunzipSync(bytes, { maxOutputLength: MAX_DECODED_SCENE_BYTES }).toString('utf8');
     return validateSceneObject(JSON.parse(json));
+}
+export function validateDeltaBody(value) {
+    if (!isPlainObject(value) || !Array.isArray(value.elements))
+        throw new Error('Delta body elements must be an array.');
+    if (value.appState !== undefined && !isPlainObject(value.appState))
+        throw new Error('Delta body appState must be an object.');
+    if (!isPlainObject(value.files))
+        throw new Error('Delta body files must be an object.');
+    if (!Array.isArray(value.fileIds) || !value.fileIds.every(isFileId))
+        throw new Error('Delta body fileIds must be file ids.');
+    validateElements(value.elements);
+    return value;
+}
+export function encodeDeltaBody(body) {
+    return new Uint8Array(gzipSync(Buffer.from(JSON.stringify(validateDeltaBody(body)), 'utf8')));
+}
+export function decodeDeltaBody(bytes) {
+    if (bytes.byteLength > MAX_DELTA_BODY_BYTES)
+        throw new Error('Delta body exceeds the size limit.');
+    const json = gunzipSync(bytes, { maxOutputLength: MAX_DECODED_SCENE_BYTES }).toString('utf8');
+    return validateDeltaBody(JSON.parse(json));
 }
 export function sha256Hex(bytes) {
     return createHash('sha256').update(bytes).digest('hex');

@@ -19,6 +19,7 @@ import {
   rtdbPut,
   seedBoard,
   Timestamp,
+  headDoc,
   unique,
   v2,
 } from './helpers.mjs'
@@ -31,6 +32,18 @@ const denied = (result, message) =>
 const sceneBytes = () =>
   format.encodeSceneObject(format.createSceneObject({ elements: [{ id: 'a', type: 'rectangle', version: 1, versionNonce: 1 }] }))
 const objectName = (revision) => `${revision}-${randomUUID()}.json.gz`
+const deltaBody = () =>
+  format.encodeDeltaBody({ elements: [{ id: 'a', type: 'rectangle', version: 2, versionNonce: 1 }], files: {}, fileIds: [] })
+const deltaFor = (user, extra = {}) => withBody(deltaBody(), {
+  formatVersion: 1,
+  baseRevision: 1,
+  elementCount: 1,
+  createdAt: null,
+  createdBy: user.uid,
+  ...extra,
+})
+/** A delta whose sizeBytes is its body's size, as the rules require. */
+const withBody = (body, data) => ({ ...data, body, sizeBytes: body.byteLength })
 
 void describe('v2 rules', () => {
   let board, owner, editor, viewer, stranger
@@ -163,6 +176,115 @@ void describe('v2 rules', () => {
     const stored = (await db.doc(headPath).get()).data()
     assert.equal(stored.revision, 3)
     assert.equal(stored.ownerId, board.ownerId)
+  })
+
+  void test('Firestore head (delta saves): format 2 or 3, folded fields only 0/null, compact is server-only', async () => {
+    const headPath = format.sceneHeadPath(board.boardId)
+    const next = async () => (await db.doc(headPath).get()).data().revision + 1
+    const path = (revision) => `boards/${board.boardId}/scenes/${objectName(revision)}`
+    let revision = await next()
+    denied(await clientWrite(headPath, editor.token, headFor(revision, path(revision), { reason: 'compact' }), { exists: true }), 'compact is server-only')
+    denied(await clientWrite(headPath, editor.token, headFor(revision, path(revision), { formatVersion: 4 }), { exists: true }), 'unknown head format')
+    denied(await clientWrite(headPath, editor.token, headFor(revision, path(revision), { foldedCount: 3 }), { exists: true }), 'foldedCount set by a client')
+    denied(
+      await clientWrite(headPath, editor.token, headFor(revision, path(revision), { foldedThrough: new Date() }), { exists: true }),
+      'foldedThrough set by a client',
+    )
+    ok(
+      await clientWrite(headPath, editor.token, headFor(revision, path(revision), { formatVersion: 3, foldedCount: 0, foldedThrough: null }), { exists: true }),
+      'format 3 write that resets the folded fields',
+    )
+    revision = await next()
+    ok(await clientWrite(headPath, editor.token, headFor(revision, path(revision)), { exists: true }), 'format 2 (current writers) still accepted')
+    // After a compaction (server) the stored head carries real folded values: a client full write must
+    // reset them explicitly, because an update merges into the stored document.
+    await db.doc(headPath).update({ reason: 'compact', foldedCount: 5, foldedThrough: Timestamp.now() })
+    revision = await next()
+    const { ownerId: _o, projectId: _p, ...fields } = headFor(revision, path(revision))
+    denied(await clientWrite(headPath, editor.token, fields, { exists: true, merge: true }), 'an update() keeps the server folded values')
+    ok(
+      await clientWrite(headPath, editor.token, { ...fields, foldedCount: 0, foldedThrough: null }, { exists: true, merge: true }),
+      'client update() after a compaction that resets them',
+    )
+  })
+
+  void test('deltas: the access matrix decides who may create and read (delta saves §5)', async () => {
+    const linkEditorBoard = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'editor' })
+    const linkViewerBoard = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'viewer' })
+    const revokedEmail = `${unique('revoked')}@example.com`.toLowerCase()
+    const revokedBoard = await seedBoard({ members: { [revokedEmail]: 'editor' } })
+    const deletedBoard = await seedBoard({ members: { [editorEmail]: 'editor' } })
+    const headlessBoard = await seedBoard({ members: { [editorEmail]: 'editor' } })
+    for (const target of [linkEditorBoard, linkViewerBoard, revokedBoard, deletedBoard]) {
+      const object = { path: `boards/${target.boardId}/scenes/${objectName(1)}`, sha256: 'a'.repeat(64), sizeBytes: 10 }
+      await db.doc(format.sceneHeadPath(target.boardId)).set(headDoc({ ...target, revision: 1, object, updatedAtMs: Date.now() }))
+    }
+    const someone = (label, email) => {
+      const uid = unique(label)
+      return { uid, token: idToken(uid, { email: email ?? `${uid}@example.com` }) }
+    }
+    const revoked = someone('revoked_uid', revokedEmail)
+    const linkUser = someone('link_user')
+    const ownerOf = (target) => ({ uid: target.ownerId, token: idToken(target.ownerId) })
+    const create = (target, user) =>
+      clientWrite(format.sceneDeltaPath(target.boardId, unique('d')), user.token, deltaFor(user), { exists: false, serverTime: ['createdAt'] })
+
+    ok(await create(board, owner), 'owner creates a delta')
+    ok(await create(board, editor), 'invited editor creates a delta')
+    ok(await create(linkEditorBoard, linkUser), 'link editor creates a delta')
+    denied(await create(board, viewer), 'invited viewer')
+    denied(await create(linkViewerBoard, linkUser), 'link viewer')
+    denied(await create(board, stranger), 'stranger')
+    ok(await create(revokedBoard, revoked), 'editor before revocation')
+    await db.doc(`boardShares/${revokedBoard.boardId}`).update({ invitedEmails: [], collaborators: {} })
+    denied(await create(revokedBoard, revoked), 'revoked editor')
+    await db.doc(`users/${deletedBoard.ownerId}/projects/${deletedBoard.projectId}/boards/${deletedBoard.boardId}`).update({ active: false })
+    denied(await create(deletedBoard, ownerOf(deletedBoard)), 'deleted board (owner)')
+    denied(await create(deletedBoard, editor), 'deleted board (editor)')
+    denied(await create(headlessBoard, editor), 'board without a head')
+    denied(await create(headlessBoard, ownerOf(headlessBoard)), 'board without a head (owner)')
+
+    // Reads: board readers, like versions.
+    const deltas = format.sceneDeltasPath(board.boardId)
+    ok(await clientList(deltas, viewer.token), 'viewer lists deltas')
+    ok(await clientList(format.sceneDeltasPath(linkViewerBoard.boardId), linkUser.token), 'link viewer lists deltas')
+    denied(await clientList(deltas, stranger.token), 'stranger lists deltas')
+    denied(await clientList(format.sceneDeltasPath(revokedBoard.boardId), revoked.token), 'revoked editor lists deltas')
+    denied(await clientList(format.sceneDeltasPath(deletedBoard.boardId), editor.token), 'deleted board deltas')
+  })
+
+  void test('deltas: exact shape, size cap, create-only', async () => {
+    const path = () => format.sceneDeltaPath(board.boardId, unique('d'))
+    const create = (data, options = {}) =>
+      clientWrite(options.path ?? path(), editor.token, data, { exists: false, serverTime: ['createdAt'], ...options })
+    const base = deltaFor(editor)
+    ok(await create(base), 'valid delta')
+    ok(await create(withBody(new Uint8Array(262144), base)), 'body exactly at the 256 KiB cap')
+    denied(await create(withBody(new Uint8Array(262145), base)), 'body over the cap')
+    denied(await create({ ...base, body: 'not bytes' }), 'body must be bytes')
+    denied(await create({ ...base, extra: 1 }), 'unknown key')
+    const { elementCount: _drop, ...missing } = base
+    denied(await create(missing), 'missing key')
+    denied(await create({ ...base, formatVersion: 2 }), 'formatVersion must be 1')
+    denied(await create({ ...base, baseRevision: 1.5 }), 'baseRevision must be an int')
+    denied(await create({ ...base, baseRevision: '1' }), 'baseRevision must be an int (string)')
+    denied(await create({ ...base, sizeBytes: -1 }), 'sizeBytes >= 0')
+    denied(await create({ ...base, sizeBytes: base.sizeBytes + 1 }), 'sizeBytes must equal the body size')
+    denied(await create({ ...base, sizeBytes: 1048576 }), 'an inflated sizeBytes cannot force a compaction')
+    denied(await create({ ...base, createdBy: owner.uid }), 'createdBy must be the caller')
+    denied(await create({ ...base, createdAt: new Date() }, { serverTime: [] }), 'createdAt must be request.time')
+    denied(await create(base, { path: `${format.sceneDeltasPath(board.boardId)}/bad.id` }), 'delta id pattern')
+
+    const fixed = path()
+    ok(await create(base, { path: fixed }), 'create')
+    denied(await clientWrite(fixed, editor.token, base, { exists: true, serverTime: ['createdAt'] }), 'update (same author)')
+    denied(await create(base, { path: fixed, exists: undefined }), 'overwrite by id')
+    const firestore = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents`
+    const remove = await fetch(`${firestore}/${fixed}`, { method: 'DELETE', headers: { Authorization: `Bearer ${owner.token}` } })
+    denied({ status: remove.status }, 'owner delete')
+    assert.ok((await db.doc(fixed).get()).exists)
+    ok(await clientGet(fixed, viewer.token), 'viewer reads one delta')
+    denied(await clientGet(`compaction/${board.boardId}`, owner.token), 'compaction lease is server-only')
   })
 
   void test('versions are readable by board readers and never writable by clients', async () => {

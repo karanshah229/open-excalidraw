@@ -1,6 +1,6 @@
 /** Firestore helpers for v2 heads and versions (Admin SDK). */
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { FORMAT_VERSION, isRevision, SCENE_WRITE_REASONS, sceneHeadPath, sceneVersionPath, sceneVersionsPath, versionExpiresAtMs, } from './format.js';
+import { FORMAT_VERSION, HEAD_FORMAT_VERSIONS, isRevision, SCENE_WRITE_REASONS, sceneDeltasPath, sceneHeadPath, sceneVersionPath, sceneVersionsPath, versionExpiresAtMs, } from './format.js';
 /** A document's data (undefined when missing), read inside `tx` when given. */
 export async function readData(path, tx) {
     const ref = getFirestore().doc(path);
@@ -9,14 +9,18 @@ export async function readData(path, tx) {
 export const headRef = (boardId) => getFirestore().doc(sceneHeadPath(boardId));
 export const versionRef = (boardId, revision) => getFirestore().doc(sceneVersionPath(boardId, revision));
 export const versionsCollection = (boardId) => getFirestore().collection(sceneVersionsPath(boardId));
+export const deltasCollection = (boardId) => getFirestore().collection(sceneDeltasPath(boardId));
 /** Millis of a Firestore Timestamp (or anything with `toMillis()`); NaN otherwise. */
 export const millis = (value) => typeof value?.toMillis === 'function' ? value.toMillis() : Number.NaN;
 export function writeReason(value) {
     return SCENE_WRITE_REASONS.includes(value) ? value : 'edit';
 }
-/** Minimal shape check for a head read from Firestore; null if unusable. */
+/** Minimal shape check for a head read from Firestore (format 2, or 3 with deltas); null if unusable. */
 export function readHead(data) {
-    if (!data || data.formatVersion !== FORMAT_VERSION || !isRevision(data.revision) || typeof data.objectPath !== 'string')
+    if (!data ||
+        !HEAD_FORMAT_VERSIONS.includes(data.formatVersion) ||
+        !isRevision(data.revision) ||
+        typeof data.objectPath !== 'string')
         return null;
     return data;
 }

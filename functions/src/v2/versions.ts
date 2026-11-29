@@ -2,8 +2,10 @@
 import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore'
 import {
   FORMAT_VERSION,
+  HEAD_FORMAT_VERSIONS,
   isRevision,
   SCENE_WRITE_REASONS,
+  sceneDeltasPath,
   sceneHeadPath,
   sceneVersionPath,
   sceneVersionsPath,
@@ -26,6 +28,7 @@ export async function readData(path: string, tx?: Transaction): Promise<Document
 export const headRef = (boardId: string) => getFirestore().doc(sceneHeadPath(boardId))
 export const versionRef = (boardId: string, revision: number) => getFirestore().doc(sceneVersionPath(boardId, revision))
 export const versionsCollection = (boardId: string) => getFirestore().collection(sceneVersionsPath(boardId))
+export const deltasCollection = (boardId: string) => getFirestore().collection(sceneDeltasPath(boardId))
 
 /** Millis of a Firestore Timestamp (or anything with `toMillis()`); NaN otherwise. */
 export const millis = (value: unknown): number =>
@@ -35,9 +38,14 @@ export function writeReason(value: unknown): SceneWriteReason {
   return (SCENE_WRITE_REASONS as readonly unknown[]).includes(value) ? (value as SceneWriteReason) : 'edit'
 }
 
-/** Minimal shape check for a head read from Firestore; null if unusable. */
+/** Minimal shape check for a head read from Firestore (format 2, or 3 with deltas); null if unusable. */
 export function readHead(data: DocumentData | undefined): AdminSceneHead | null {
-  if (!data || data.formatVersion !== FORMAT_VERSION || !isRevision(data.revision) || typeof data.objectPath !== 'string')
+  if (
+    !data ||
+    !(HEAD_FORMAT_VERSIONS as readonly unknown[]).includes(data.formatVersion) ||
+    !isRevision(data.revision) ||
+    typeof data.objectPath !== 'string'
+  )
     return null
   return data as AdminSceneHead
 }

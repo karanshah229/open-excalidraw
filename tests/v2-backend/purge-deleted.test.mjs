@@ -28,6 +28,7 @@ import {
   idToken,
   objectExists,
   putFile,
+  putDelta,
   putSceneObject,
   repoRoot,
   rtdb,
@@ -73,14 +74,20 @@ async function contentBoard(ownerId = unique('owner'), projectId = unique('proje
   await db.doc(`slideNotes/${boardId}/versions/1`).set({ pageCount: 1, createdAt: Timestamp.now() })
   await db.doc(`slideNotes/${boardId}/versions/1/pages/000000`).set({ notes: { s1: 'old note' } })
   await rtdb.ref(`rooms/${boardId}/elements/r1`).set({ version: 1, versionNonce: 1, data: '{"id":"r1"}' })
+  // Delta saves: two pending deltas and a compaction lease go with the head.
+  await putDelta(boardId, 'pending-1', { elements: [element('A', { version: 3 })] })
+  await putDelta(boardId, 'pending-2', { elements: [element('B')] })
+  await db.doc(`compaction/${boardId}`).set({ holder: 'stale', expiresAt: Timestamp.fromMillis(Date.now() - 1) })
   return { ownerId, projectId, boardId, invitee, objects: [v1.path, v2Object.path, file] }
 }
 
 async function contentOf(board) {
   const { boardId } = board
-  const [head, versions, notes, versionNotes, room, storageAccess, view, members, boardAccess, share, meta] = await Promise.all([
+  const [head, versions, deltas, lease, notes, versionNotes, room, storageAccess, view, members, boardAccess, share, meta] = await Promise.all([
     db.doc(format.sceneHeadPath(boardId)).get(),
     db.collection(format.sceneVersionsPath(boardId)).get(),
+    db.collection(format.sceneDeltasPath(boardId)).get(),
+    db.doc(`compaction/${boardId}`).get(),
     db.collection(`slideNotes/${boardId}/notes`).get(),
     db.doc(`slideNotes/${boardId}/versions/1/pages/000000`).get(),
     rtdb.ref(`rooms/${boardId}`).get(),
@@ -95,6 +102,8 @@ async function contentOf(board) {
   return {
     head: head.exists,
     versions: versions.size,
+    deltas: deltas.size,
+    lease: lease.exists,
     objects: objects.filter(Boolean).length,
     notes: notes.size,
     versionNotes: versionNotes.exists,
@@ -111,6 +120,7 @@ async function contentOf(board) {
 function assertIntact(content, label) {
   assert.equal(content.head, true, `${label}: head`)
   assert.equal(content.versions, 1, `${label}: versions`)
+  assert.equal(content.deltas, 2, `${label}: pending deltas`)
   assert.equal(content.objects, 3, `${label}: Storage objects`)
   assert.equal(content.notes, 1, `${label}: notes`)
   assert.equal(content.versionNotes, true, `${label}: version notes`)
@@ -120,6 +130,8 @@ function assertIntact(content, label) {
 function assertPurged(content, board, label) {
   assert.equal(content.head, false, `${label}: head deleted`)
   assert.equal(content.versions, 0, `${label}: versions deleted`)
+  assert.equal(content.deltas, 0, `${label}: pending deltas deleted with the head`)
+  assert.equal(content.lease, false, `${label}: compaction lease deleted`)
   assert.equal(content.objects, 0, `${label}: Storage objects deleted`)
   assert.equal(content.notes, 0, `${label}: notes deleted`)
   assert.equal(content.versionNotes, false, `${label}: version notes deleted`)
@@ -165,6 +177,7 @@ void describe('purge of deleted boards', () => {
     assert.equal(run.boards.purged, 1, JSON.stringify(run))
     assert.equal(run.objectsDeleted, 3)
     assert.equal(run.versionsDeleted, 1)
+    assert.equal(run.deltasDeleted, 2)
     assert.equal(run.notesDeleted, 1)
     assert.equal(run.roomsRemoved, 1)
     assert.deepEqual(run.failures, [])

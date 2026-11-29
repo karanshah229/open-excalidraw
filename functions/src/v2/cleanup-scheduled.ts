@@ -4,6 +4,9 @@
  * next run continues where this one stopped. A failing board is logged and skipped; it never
  * stops the run (the old history cleanup stopped at the first bad board).
  *
+ * Each board's cleanup also compacts deltas left pending (the backstop for lost or failed delta
+ * triggers and for boards nobody edits again).
+ *
  * Deleted boards keep normal retention during their grace period; the purge (purge-deleted.ts)
  * then deletes the head before anything else, so a purged board is never walked again.
  */
@@ -37,6 +40,8 @@ export type CleanupRunSummary = {
   objectsDeleted: number
   filesDeleted: number
   roomRecordsRemoved: number
+  /** Boards whose leftover deltas were folded into a new base. */
+  boardsCompacted: number
   /** Board id to start after next time, or null when the walk wrapped around. */
   nextCursor: string | null
 }
@@ -57,6 +62,7 @@ function addResult(summary: CleanupRunSummary, result: BoardCleanupResult) {
   summary.objectsDeleted += result.expiredObjectsDeleted + result.orphanSceneObjectsDeleted
   summary.filesDeleted += result.orphanFilesDeleted
   if (result.room.state === 'cleaned') summary.roomRecordsRemoved += result.room.removedRecords
+  if (result.compaction?.state === 'committed') summary.boardsCompacted++
 }
 
 function addFailure(summary: CleanupRunSummary, boardId: string, error: unknown) {
@@ -82,6 +88,7 @@ export async function runSceneCleanup(options: CleanupRunOptions = {}): Promise<
     objectsDeleted: 0,
     filesDeleted: 0,
     roomRecordsRemoved: 0,
+    boardsCompacted: 0,
     nextCursor: startCursor,
   }
   let lastProcessed = startCursor

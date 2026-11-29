@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import {
+  bucket,
   DAY,
   db,
   element,
   headDoc,
   imageElement,
   objectExists,
+  putDelta,
   putFile,
   putSceneObject,
   rtdb,
@@ -108,6 +110,85 @@ void describe('cleanupBoard', () => {
     await assert.rejects(cleanupBoard(board.boardId, LATER))
     assert.ok(await objectExists(file))
   })
+})
+
+void describe('cleanupBoard with pending deltas (delta saves §4.7, §4.10)', () => {
+    void test('an image referenced only by a pending delta older than a day is kept; the backstop then folds it', async () => {
+    const board = await seedBoard()
+    const { boardId } = board
+    const imgDelta = unique('imgDelta')
+    const imgMetaOnly = unique('imgMeta')
+    const imgOrphan = unique('imgOrphan')
+    for (const id of [imgDelta, imgMetaOnly, imgOrphan]) await putFile(boardId, id)
+    const headObject = await putSceneObject(boardId, 2, { elements: [element('h')] })
+    await db.doc(format.sceneHeadPath(boardId)).set(headDoc({ ...board, revision: 2, object: headObject, updatedAtMs: NOW }))
+    // A delta saved two days before LATER, never folded (trigger lost).
+    await putDelta(
+      boardId,
+      'old-1',
+      { elements: [imageElement('img', imgDelta)], files: { [imgDelta]: { id: imgDelta, mimeType: 'image/png' } }, fileIds: [imgDelta] },
+      { createdAtMs: NOW - DAY },
+    )
+    // A writer that listed metadata but forgot fileIds still protects the file.
+    await putDelta(boardId, 'old-2', { elements: [], files: { [imgMetaOnly]: { id: imgMetaOnly, mimeType: 'image/png' } }, fileIds: [] }, { createdAtMs: NOW - DAY })
+
+    const result = await cleanupBoard(boardId, LATER)
+    assert.equal(result.orphanFilesDeleted, 1, 'only the unreferenced image')
+    assert.ok(await objectExists(`boards/${boardId}/files/${imgDelta}`), 'image referenced only by a pending delta')
+    assert.ok(await objectExists(`boards/${boardId}/files/${imgMetaOnly}`), 'image named only by delta metadata')
+    assert.equal(await objectExists(`boards/${boardId}/files/${imgOrphan}`), false)
+
+    // 5. Backstop: the leftover deltas are folded into a new base.
+    assert.deepEqual(result.compaction, { state: 'committed', revision: 3, folded: 2 })
+    const head = (await db.doc(format.sceneHeadPath(boardId)).get()).data()
+    assert.equal(head.reason, 'compact')
+    assert.equal((await db.collection(format.sceneDeltasPath(boardId)).get()).size, 0)
+    const [bytes] = await bucket.file(head.objectPath).download()
+    const base = format.decodeSceneObject(new Uint8Array(bytes))
+    assert.deepEqual(base.elements.map((item) => item.id).sort(byCodeUnit), ['h', 'img'])
+    assert.deepEqual(base.fileIds, [imgDelta], 'the folded base now references the image')
+    assert.ok(await objectExists(headObject.path), 'the previous base is left to the checkpoint trigger')
+
+    // The next run finds nothing to fold.
+    assert.deepEqual((await cleanupBoard(boardId, LATER)).compaction, { state: 'empty' })
+  })
+
+  void test('fails closed when a pending delta cannot be decoded: no image is deleted, nothing is folded', async () => {
+    const board = await seedBoard()
+    const headObject = await putSceneObject(board.boardId, 1, { elements: [element('h')] })
+    await db.doc(format.sceneHeadPath(board.boardId)).set(headDoc({ ...board, revision: 1, object: headObject, updatedAtMs: NOW }))
+    const file = await putFile(board.boardId, unique('img'))
+    await putDelta(board.boardId, 'bad', null, { raw: new Uint8Array([7, 7, 7]) })
+    await assert.rejects(cleanupBoard(board.boardId, LATER), /cannot be decoded/)
+    assert.ok(await objectExists(file), 'fail closed')
+    assert.equal((await db.doc(format.sceneHeadPath(board.boardId)).get()).data().revision, 1)
+    assert.equal((await db.collection(format.sceneDeltasPath(board.boardId)).get()).size, 1)
+  })
+
+  void test('the daily run counts boards it compacted', async () => {
+    const board = await seedBoard()
+    const headObject = await putSceneObject(board.boardId, 1, { elements: [element('h')] })
+    await db.doc(format.sceneHeadPath(board.boardId)).set(headDoc({ ...board, revision: 1, object: headObject, updatedAtMs: NOW }))
+    await putDelta(board.boardId, 'left-1', { elements: [element('d')] })
+    const cursorDocPath = `system/${unique('v2cleanup')}`
+    const summary = await runSceneCleanup({
+      nowMs: NOW,
+      cursorDocPath,
+      cleanBoard: (boardId, nowMs, limits) => (boardId === board.boardId ? cleanupBoard(boardId, nowMs, limits) : fakeClean(boardId)),
+    })
+    assert.equal(summary.boardsCompacted, 1)
+    assert.equal((await db.collection(format.sceneDeltasPath(board.boardId)).get()).size, 0)
+  })
+})
+
+const fakeClean = async (boardId) => ({
+  boardId,
+  expiredVersionsDeleted: 0,
+  expiredObjectsDeleted: 0,
+  orphanSceneObjectsDeleted: 0,
+  orphanFilesDeleted: 0,
+  room: { state: 'skipped' },
+  truncated: false,
 })
 
 void describe('runSceneCleanup', () => {

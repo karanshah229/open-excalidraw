@@ -4,13 +4,19 @@
  * 2. orphaned scene objects older than ORPHAN_GRACE_MS, referenced by neither head nor version;
  * 3. orphaned image files older than ORPHAN_GRACE_MS, referenced by neither the head object nor
  *    any retained version (so previews/restores of retained versions keep their images);
- * 4. abandoned RTDB room records already contained in the head.
+ * 4. abandoned RTDB room records already contained in the head;
+ * 5. backstop compaction of deltas left pending (lost triggers, idle boards; delta saves §4.10).
+ *
+ * Files referenced only by pending deltas count as referenced (delta saves §4.7).
  *
  * Fails closed: if any referencing set cannot be computed exactly, the matching sweep is skipped
  * for this board and an error is thrown so the run logs it (other boards continue).
  */
 import { Timestamp } from 'firebase-admin/firestore'
+import { compactBoard, type CompactionOutcome } from './compact.js'
 import {
+  collectFileIds,
+  decodeDeltaBody,
   fileObjectPrefix,
   isSceneObjectPathFor,
   ORPHAN_GRACE_MS,
@@ -27,7 +33,15 @@ import {
   type LoadedSceneObject,
   type StoredObjectInfo,
 } from './storage-io.js'
-import { headRef, readHead, versionsCollection, type AdminSceneHead, type AdminSceneVersion } from './versions.js'
+import { pagedQuery } from './iterate.js'
+import {
+  deltasCollection,
+  headRef,
+  readHead,
+  versionsCollection,
+  type AdminSceneHead,
+  type AdminSceneVersion,
+} from './versions.js'
 
 export type BoardCleanupLimits = {
   /** Expired versions processed per board per run. */
@@ -46,6 +60,8 @@ export type BoardCleanupResult = {
   orphanSceneObjectsDeleted: number
   orphanFilesDeleted: number
   room: RoomCleanupResult | { state: 'skipped' }
+  /** Backstop compaction (absent when the board has no head). */
+  compaction?: CompactionOutcome
   /** True when a listing hit its limit; the rest is handled on a later run. */
   truncated: boolean
 }
@@ -86,10 +102,27 @@ async function requireHeadScene(boardId: string, headScene: HeadScene, step: str
   return loaded
 }
 
-/** Every file id the head object or a retained version references (fails closed). */
+/** File ids the pending deltas reference; a delta that cannot be decoded fails closed. */
+async function pendingDeltaFileIds(boardId: string): Promise<string[]> {
+  const ids: string[] = []
+  for await (const doc of pagedQuery(deltasCollection(boardId).orderBy('createdAt').select('body'), 100)) {
+    let body
+    try {
+      body = decodeDeltaBody(doc.get('body') as Uint8Array)
+    } catch (error) {
+      throw new FailClosedError(`Delta ${doc.id} of ${boardId} cannot be decoded (${String(error)}); file sweep skipped.`)
+    }
+    // The listed ids plus what the elements and metadata name, in case a writer omitted one.
+    ids.push(...body.fileIds, ...collectFileIds(body.elements, body.files))
+  }
+  return ids
+}
+
+/** Every file id the head object, a retained version or a pending delta references (fails closed). */
 async function referencedFileIds(boardId: string, hasHead: boolean, retained: AdminSceneVersion[], headScene: HeadScene) {
   const ids = new Set(hasHead ? (await requireHeadScene(boardId, headScene, 'file sweep')).scene.fileIds : [])
   for (const version of retained) for (const id of await versionFileIds(boardId, version)) ids.add(id)
+  for (const id of await pendingDeltaFileIds(boardId)) ids.add(id)
   return ids
 }
 
@@ -218,5 +251,8 @@ export async function cleanupBoard(
   await sweep.orphanFiles(() => referencedFileIds(boardId, Boolean(head), retained, headScene))
   // 4. Abandoned room (only for boards with a head).
   if (head) sweep.result.room = await cleanupRoom(boardId, () => headElements(boardId, headScene))
+  // 5. Last, so the sweeps above judged references against the head they read: a compaction moves
+  // the head, and the checkpoint trigger (not this sweep) decides the fate of the previous base.
+  if (head) sweep.result.compaction = await compactBoard(boardId, { nowMs, force: true })
   return sweep.result
 }

@@ -14,6 +14,9 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `iterate.ts` | Shared iteration helpers: `inBatches` (bounded parallelism), `pagedQuery` (async generator over a Firestore query), `ownerOfProject`/`ownerBoardOf` (owner and project of a `users/{o}/projects/{p}(/boards/{b})` path). |
 | `versions.ts` | Head/version refs, `readData` (one document, optionally inside a transaction), version document builder, newest-version and "is this object referenced" queries. |
 | `checkpoint-trigger.ts` | `checkpointSceneHead`: Firestore `onDocumentWritten sceneHeads/{boardId}` (retry on). Core `processHeadWrite()` and pure `decideKeepPrevious()` are exported. |
+| `merge.ts` | Delta saves: server port of the client's `mergeElements`, `pruneTombstones`, `referencedFileIds`, plus `foldDeltas()` (base + deltas, composed like the client's `composeSceneObject`). Pinned by `merge-contract.test.mjs`. |
+| `compact.ts` | Delta saves: `compactBoard()` folds pending deltas into a new base under the server-only lease `compaction/{boardId}`, commits the head only if its revision is unchanged (reason `compact`, `foldedCount`, `foldedThrough`), then deletes exactly the delta ids it read. Thresholds are the `COMPACT_*` constants. |
+| `delta-trigger.ts` | `compactSceneDeltas`: `onDocumentCreated sceneHeads/{boardId}/deltas/{deltaId}` (retry off), calls `compactBoard()` when a threshold is reached. |
 | `cleanup-board.ts` | Per-board retention: expired versions, orphan scene objects, orphan image files (B30), abandoned room records. Fails closed. |
 | `room-cleanup.ts` | Conditional RTDB removal with the B22 cold-cache pattern; abandoned-room cleanup. |
 | `cleanup-scheduled.ts` | `cleanupV2Scenes`: daily schedule, cursor over `sceneHeads`, time and board budget, per-board error isolation. Core `runSceneCleanup()`. |
@@ -33,13 +36,14 @@ Backend half of the simple board core from [ADR 008](../decisions/008-simple-boa
 | `rename.ts` | `renameBoardV2` callable: owner or editor rename of the owner's metadata document and `boardShares.boardName`. |
 | `revoke-download-tokens.ts` | `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange` (security finding #11). |
 | ~~`rollout-gate.ts`~~ | Deleted in Phase 3. It held `assertBoardNotMigrated()` / `isBoardMigrated()` for legacy writers and the RTDB fence `boards/{id}/migratedToV2`. |
-| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `purgeDeletedV2Boards`, `migrateBoardToV2`, `renameBoardV2`, `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`; re-exported by `functions/src/index.ts`. |
+| `index.ts` | Exports `checkpointSceneHead`, `cleanupV2Scenes`, `compactSceneDeltas`, `purgeDeletedV2Boards`, `migrateBoardToV2`, `renameBoardV2`, `revokeBoardTokensOnAccessChange`, `revokeProjectTokensOnAccessChange`; re-exported by `functions/src/index.ts`. |
 
 ## Data model
 
 | Location | Shape | Written by |
 |---|---|---|
 | Firestore `sceneHeads/{boardId}` | `{ formatVersion: 2, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt? (always null) }` | Clients (CAS, rules) and `migrateBoardToV2` |
+| Firestore `sceneHeads/{boardId}/deltas/{deltaId}` (delta saves; no client writes them yet) | `{ formatVersion: 1, baseRevision, body (gzip JSON of { elements, appState?, files, fileIds }, <= 256 KiB), sizeBytes, elementCount, createdAt, createdBy }`. Heads may carry `foldedCount` / `foldedThrough` and `formatVersion` 3; see [delta-saves-design.md](delta-saves-design.md) | Editors create; compaction deletes |
 | Firestore `sceneHeads/{boardId}/versions/{revision}` | `{ formatVersion, revision, objectPath, sha256, sizeBytes, elementCount, fileIds, createdAt, createdBy, reason, keptBecause, label, expiresAt }` | Functions only |
 | Storage `boards/{boardId}/scenes/{revision}-{uuid}.json.gz` | gzip of `{ formatVersion: 2, elements, appState (persisted subset), files: {id → metadata}, fileIds }` | Clients, migration |
 | Storage `boards/{boardId}/files/{fileId}` | image bytes, immutable | Clients, migration |

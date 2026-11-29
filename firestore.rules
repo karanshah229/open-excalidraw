@@ -126,13 +126,25 @@ service cloud.firestore {
       return ['formatVersion', 'ownerId', 'projectId', 'revision', 'objectPath', 'sha256', 'sizeBytes',
         'elementCount', 'updatedAt', 'updatedBy', 'reason'];
     }
+    function v2DeltaKeys() {
+      return ['formatVersion', 'baseRevision', 'body', 'sizeBytes', 'elementCount', 'createdAt', 'createdBy'];
+    }
     // Optional: label (named writes) and lastCheckpointAt (reserved by ADR 008; the backend derives
     // the checkpoint time from the versions collection, so clients may only keep it null).
+    // Optional: foldedCount / foldedThrough (delta saves). Only compaction (server) sets real values;
+    // a client full write must reset them to 0 / null. An update merges into the stored head, so a
+    // client writing after a compaction has to send both fields explicitly.
     // Shape shared by create and update. The object path must be this board's scene object for
     // exactly this revision: boards/{boardId}/scenes/{revision}-{uuid}.json.gz
+    // TODO(delta saves phase 3): accept only formatVersion 3 once the client writers save deltas, so
+    // an old bundle cannot write a base that ignores pending deltas (delta-saves-design.md §4.11).
+    // Until then 2 (today's writers) stays accepted so the current app keeps saving.
     function v2ValidHead(boardId, head) {
-      return head.keys().hasOnly(v2HeadKeys().concat(['label', 'lastCheckpointAt'])) && head.keys().hasAll(v2HeadKeys())
-        && head.formatVersion == 2
+      return head.keys().hasOnly(v2HeadKeys().concat(['label', 'lastCheckpointAt', 'foldedCount', 'foldedThrough']))
+        && head.keys().hasAll(v2HeadKeys())
+        && head.formatVersion in [2, 3]
+        && head.get('foldedCount', 0) == 0
+        && head.get('foldedThrough', null) == null
         && head.ownerId is string
         && (head.projectId == null || head.projectId is string)
         && head.revision is int && head.revision >= 1
@@ -143,6 +155,7 @@ service cloud.firestore {
         && head.elementCount is int && head.elementCount >= 0
         && head.updatedAt == request.time
         && head.updatedBy == request.auth.uid
+        // migrate and compact are server-only.
         && head.reason in ['edit', 'restore', 'import', 'named']
         && (head.get('label', null) == null || (head.reason == 'named' && head.label is string && head.label.size() <= 200))
         && head.get('lastCheckpointAt', null) == null;
@@ -195,6 +208,37 @@ service cloud.firestore {
           get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.get('projectId', null), false);
         allow write: if false;
       }
+
+      // Delta saves (delta-saves-design.md §5.1): one save's changed elements, gzip bytes. Readers
+      // read them like versions; editors (the same check as a head write) create them once; only
+      // compaction (Admin SDK) deletes them. A missing head denies both (the get() fails).
+      match /deltas/{deltaId} {
+        allow read: if v2Access(boardId,
+          get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.ownerId,
+          get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.get('projectId', null), false);
+        allow create: if signedIn()
+          && deltaId.matches('^[A-Za-z0-9_-]{1,160}$')
+          && v2Access(boardId,
+            get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.ownerId,
+            get(/databases/$(database)/documents/sceneHeads/$(boardId)).data.get('projectId', null), true)
+          && request.resource.data.keys().hasOnly(v2DeltaKeys())
+          && request.resource.data.keys().hasAll(v2DeltaKeys())
+          && request.resource.data.formatVersion == 1
+          && request.resource.data.baseRevision is int
+          && request.resource.data.body is bytes
+          && request.resource.data.body.size() <= 262144
+          // The stated size is the body's: compaction's 1 MiB threshold sums it.
+          && request.resource.data.sizeBytes == request.resource.data.body.size()
+          && request.resource.data.elementCount is int && request.resource.data.elementCount >= 0
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Compaction leases (functions/src/v2/compact.ts), server-only.
+    match /compaction/{boardId} {
+      allow read, write: if false;
     }
 
   }

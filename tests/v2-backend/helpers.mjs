@@ -138,6 +138,24 @@ export function headDoc({ ownerId, projectId, revision, object, updatedAtMs, rea
   }
 }
 
+/**
+ * A delta document (delta saves) written with Admin, as an editor's save would create it.
+ * body: { elements, appState?, files?, fileIds? }; raw: bytes used as the body instead.
+ */
+export async function putDelta(boardId, deltaId, body, { createdAtMs = Date.now(), createdBy = 'u_delta', baseRevision = 1, raw } = {}) {
+  const format = await v2('format')
+  const bytes = raw ?? format.encodeDeltaBody({ files: {}, fileIds: [], ...body })
+  await db.doc(format.sceneDeltaPath(boardId, deltaId)).set({
+    formatVersion: 1,
+    baseRevision,
+    body: Buffer.from(bytes),
+    sizeBytes: bytes.byteLength,
+    elementCount: body?.elements?.length ?? 0,
+    createdAt: Timestamp.fromMillis(createdAtMs),
+    createdBy,
+  })
+}
+
 export const element = (id, extra = {}) => ({
   id,
   type: 'rectangle',
@@ -193,6 +211,7 @@ function toValue(value) {
   if (typeof value === 'boolean') return { booleanValue: value }
   if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }
   if (value instanceof Date) return { timestampValue: value.toISOString() }
+  if (value instanceof Uint8Array) return { bytesValue: Buffer.from(value).toString('base64') }
   if (Array.isArray(value)) return { arrayValue: { values: value.map(toValue) } }
   return { mapValue: { fields: toFields(value) } }
 }
@@ -225,12 +244,14 @@ export async function clientList(path, token) {
 
 /**
  * Write one document as a client through :commit. `serverTime` lists fields set to request.time.
- * exists: true (update), false (create), undefined (either).
+ * exists: true (update), false (create), undefined (either). merge: only the given fields change (an
+ * update mask, like the web SDK's update()); otherwise the document is replaced.
  */
-export async function clientWrite(path, token, data, { exists, serverTime = ['updatedAt'] } = {}) {
+export async function clientWrite(path, token, data, { exists, serverTime = ['updatedAt'], merge = false } = {}) {
   const fields = toFields(Object.fromEntries(Object.entries(data).filter(([key]) => !serverTime.includes(key))))
   const write = {
     update: { name: docName(path), fields },
+    ...(merge ? { updateMask: { fieldPaths: Object.keys(fields) } } : {}),
     ...(serverTime.length
       ? { updateTransforms: serverTime.map((fieldPath) => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }
       : {}),

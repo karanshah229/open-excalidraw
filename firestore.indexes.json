@@ -12,6 +12,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "deltas",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
       "collectionGroup": "versions",
       "fieldPath": "expiresAt",
       "indexes": [

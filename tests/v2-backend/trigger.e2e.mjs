@@ -1,6 +1,6 @@
 /**
  * End-to-end wiring on the functions emulator: the deployed `checkpointSceneHead` trigger reacts to
- * head writes, the `migrateBoardToV2` callable answers over HTTP, and the download-token revocation
+ * head writes, the `compactSceneDeltas` trigger folds deltas, the `migrateBoardToV2` callable answers over HTTP, and the download-token revocation
  * trigger (finding #11) reacts to boardShares writes, and the metadata/policy triggers and sharing
  * callables keep storageAccess/{boardId} (what storage.rules read) current. Run by run.mjs (phase B).
  */
@@ -16,6 +16,7 @@ import {
   MINUTE,
   objectExists,
   PROJECT,
+  putDelta,
   putSceneObject,
   RTDB_NS,
   seedBoard,
@@ -58,6 +59,26 @@ await eventually(() => versionExists(4), 'named write listed immediately')
 assert.equal((await db.doc(format.sceneVersionPath(board.boardId, 4)).get()).data().label, 'From e2e')
 await eventually(() => versionExists(3), 'previous object kept for a named write')
 console.log('trigger e2e: checkpoint trigger OK')
+
+// Delta saves: a delta whose oldest pending sibling is >= 5 minutes old makes the deployed trigger fold
+// them; the head moves with reason compact, and the checkpoint trigger reacts to that head write.
+const deltaBoard = await seedBoard()
+const deltaHead = db.doc(format.sceneHeadPath(deltaBoard.boardId))
+const deltaBase = await putSceneObject(deltaBoard.boardId, 1, { elements: [element('base')] })
+await deltaHead.set(headDoc({ ...deltaBoard, revision: 1, object: deltaBase, updatedAtMs: Date.now() - 10 * MINUTE }))
+// The recent one first: its own trigger finds nothing due, so one compaction folds both.
+await putDelta(deltaBoard.boardId, 'new-1', { elements: [element('b')] })
+await putDelta(deltaBoard.boardId, 'old-1', { elements: [element('a')] }, { createdAtMs: Date.now() - 6 * MINUTE })
+await eventually(async () => (await deltaHead.get()).get('revision') === 2, 'delta trigger compacted the board')
+const compacted = (await deltaHead.get()).data()
+assert.equal(compacted.reason, 'compact')
+assert.equal(compacted.foldedCount, 2)
+await eventually(async () => (await db.collection(format.sceneDeltasPath(deltaBoard.boardId)).get()).empty, 'folded deltas deleted')
+await eventually(
+  async () => (await db.doc(format.sceneVersionPath(deltaBoard.boardId, 1)).get()).exists,
+  'checkpoint trigger kept the pre-compaction base as the first version',
+)
+console.log('trigger e2e: delta compaction trigger OK')
 
 // Callable over HTTP (emulator accepts unsigned ID tokens).
 const embedded = await seedBoard()
