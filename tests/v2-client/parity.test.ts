@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BoardScene } from '../../apps/whiteboard/src/features/board-core/board-session'
-import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { isSpectatorSession } from '../../apps/whiteboard/src/features/board-core/live-room'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import {
   createV2BoardSession,
   type V2BoardSessionOptions,
@@ -36,8 +36,9 @@ function make(overrides: Partial<V2BoardSessionOptions<El>> & { boardId: string 
     ...overrides,
   })
 }
+/** The persisted scene's elements: the head's object merged with the pending deltas. */
 async function headElements(backend: MemoryCloudBackend, boardId: string) {
-  return (await decodeSceneObject(backend.objects.get(backend.heads.get(boardId)!.objectPath)!)).elements as El[]
+  return (await readHeadScene<El>(backend, boardId))!.scene.elements
 }
 const idle = (session: ReturnType<typeof make>) =>
   session.status$.get().kind === 'synced' && !session.status$.get().pending
@@ -154,11 +155,11 @@ void test('v1 draft import: unsynced v1 edits merge LWW on the first v2 open, ar
   viewer.dispose()
 
   // A draft already contained in the cloud scene writes nothing.
-  const commits = cloud.calls.commit
+  const saves = cloud.calls.commit + cloud.calls.createDelta
   const clean = make({ boardId, cloud, legacyLocalScene: async () => scene([el('b', 2, 1, { x: 7 })]) })
   const cleanLoaded = await clean.load()
   assert.equal(cleanLoaded.pending, false)
   await sleep(60)
-  assert.equal(cloud.calls.commit, commits)
+  assert.equal(cloud.calls.commit + cloud.calls.createDelta, saves)
   clean.dispose()
 })

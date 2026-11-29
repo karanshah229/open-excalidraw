@@ -145,7 +145,7 @@ export class MemoryCloudBackend implements CloudBackend {
       return { ok: false, current: current ? structuredClone(current) : null }
     }
     const head: SceneHead = {
-      formatVersion: write.formatVersion ?? 2,
+      formatVersion: write.formatVersion ?? 3, // as FirebaseCloudBackend (HEAD_WRITE_FORMAT_VERSION)
       ownerId: current?.ownerId ?? write.ownerId,
       projectId: current?.projectId ?? write.projectId,
       revision: (baseRevision ?? 0) + 1,

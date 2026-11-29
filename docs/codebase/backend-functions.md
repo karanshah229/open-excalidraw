@@ -127,7 +127,7 @@ Non-exported helpers:
 
 | Location | Shape | Written by |
 | --- | --- | --- |
-| Firestore `sceneHeads/{boardId}` | `{ formatVersion: 2, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt: null }` | Clients (CAS) and `migrateBoardToV2` |
+| Firestore `sceneHeads/{boardId}` | `{ formatVersion: 3, ownerId, projectId, revision, objectPath, sha256, sizeBytes, elementCount, updatedAt, updatedBy, reason, label?, lastCheckpointAt: null, foldedCount?, foldedThrough?, foldedDigest? }`. Writers send `HEAD_WRITE_FORMAT_VERSION` (3), the only format the rules accept; readers also accept 2 (heads written before delta saves) | Clients (CAS), `migrateBoardToV2`, compaction (keeps the stored format) |
 | Firestore `sceneHeads/{boardId}/versions/{revision}` | `{ revision, objectPath, sha256, sizeBytes, elementCount, fileIds, createdAt, createdBy, reason, keptBecause, label, expiresAt, ... }` | Functions only |
 | Storage `boards/{boardId}/scenes/{revision}-{uuid}.json.gz` | gzip of `{ formatVersion: 2, elements, appState, files: {id → metadata}, fileIds }` | Clients, migration |
 | Storage `boards/{boardId}/files/{fileId}` | Image bytes, immutable | Clients, migration |

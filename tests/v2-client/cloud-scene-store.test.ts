@@ -4,6 +4,7 @@ import test from 'node:test'
 import { CloudSceneStore } from '../../apps/whiteboard/src/features/board-core/cloud-scene-store'
 import { DAY_MS, decodeSceneObject, fileObjectPath } from '../../apps/whiteboard/src/features/board-core/format'
 import { ManualConnectivity, systemClock } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import type { BoardScene } from '../../apps/whiteboard/src/features/board-core/board-session'
 import { MemoryCloudBackend, el, sleep, waitFor, type El } from './fakes'
 
@@ -11,6 +12,12 @@ import { MemoryCloudBackend, el, sleep, waitFor, type El } from './fakes'
 const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
 
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
+/**
+ * Tests of the full-write path itself (CAS, conflicts, uploads, orphan clean-up, cadence) keep delta
+ * writes off: with deltas (the default) a plain edit never moves the head. delta-saves.test.ts covers
+ * the delta path.
+ */
+const fullWrites = { ...fast, deltaSaves: false }
 const scene = (elements: El[], extra: Partial<BoardScene<El>> = {}): BoardScene<El> => ({
   elements,
   appState: {},
@@ -54,7 +61,7 @@ void test('debounced and single-flight: many edits → one commit; first write b
 void test('an older acknowledgement never clears a newer pending edit (B07)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load()
   let release!: () => void
   backend.commitGate = new Promise((resolve) => (release = resolve))
@@ -74,8 +81,8 @@ void test('an older acknowledgement never clears a newer pending edit (B07)', as
 void test('concurrent writers converge via CAS conflict → merge → retry; failed uploads deleted (B16)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
-  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await Promise.all([a.load(), b.load()])
   await Promise.all([
     a.enqueue(scene([el('from-a', 1, 1), el('shared', 2, 50)]), { immediate: true }),
@@ -95,8 +102,8 @@ void test('a CAS race the rules report as permission-denied is a conflict, not a
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
-  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
-  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await Promise.all([a.load(), b.load()])
   await Promise.all([
     a.enqueue(scene([el('from-a', 1, 1)]), { immediate: true }),
@@ -114,8 +121,8 @@ void test('a lost CAS race stays a conflict even when server reads lag (no perma
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
-  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
-  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await Promise.all([a.load(), b.load()])
   // Every listener-servable read keeps answering the empty base, as a lagging head listener did on
   // real dev; only the strongly consistent read sees the winner's commit.
@@ -194,9 +201,11 @@ void test('never saves without a downloaded base; a placeholder never overwrites
   void store.enqueue(scene([el('offline-new', 1, 1)]), { immediate: true })
   await waitFor(() => store.state$.get().phase === 'offline')
   assert.equal(backend.heads.get(id)!.revision, 1)
+  assert.equal(backend.deltas.get(id)?.size ?? 0, 0, 'nothing saved without a base')
   backend.offline = false
-  await waitFor(() => backend.heads.get(id)!.revision === 2 && !store.hasPending)
-  const ids = (await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit)
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle')
+  // The persisted scene (head object plus pending deltas) keeps the cloud elements.
+  const ids = (await readHeadScene<El>(backend, id))!.scene.elements.map((e) => e.id).sort(byCodeUnit)
   assert.deepEqual(ids, ['offline-new', 'real-1', 'real-2'], 'cloud elements preserved')
   store.dispose()
 })
@@ -222,8 +231,11 @@ void test('adopting a newer head keeps pending local edits and merges them (B09,
   await waitFor(() => remotes.length === 1)
   assert.deepEqual(remotes[0], ['remote'])
   assert.equal(aWithRemote.hasPending, true, 'pending edit kept')
-  await waitFor(() => !aWithRemote.hasPending && backend.heads.get(id)!.revision === 2)
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['local', 'remote'])
+  await waitFor(() => !aWithRemote.hasPending && aWithRemote.state$.get().phase === 'idle')
+  assert.deepEqual(
+    (await readHeadScene<El>(backend, id))!.scene.elements.map((e) => e.id).sort(byCodeUnit),
+    ['local', 'remote'],
+  )
   for (const s of [a, b, aWithRemote]) s.dispose()
 })
 
@@ -249,7 +261,7 @@ void test('image files upload once, metadata only in the object, bytes hydrated 
   const id = newBoard()
   const dataURL = 'data:image/png;base64,AAECAwQ='
   const file = { id: 'f1', mimeType: 'image/png', dataURL, created: 1 }
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load()
   await store.enqueue(scene([el('img', 1, 1, { fileId: 'f1' })], { files: { f1: file } }), { immediate: true })
   assert.ok(backend.objects.has(fileObjectPath(id, 'f1')))
@@ -266,11 +278,11 @@ void test('image files upload once, metadata only in the object, bytes hydrated 
   assert.deepEqual((await headScene(backend, id)).fileIds, ['f1'])
   store.dispose()
 
-  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   const loaded = await reader.load()
   assert.equal(loaded.scene.files.f1.dataURL, dataURL)
   const gets = backend.calls.get
-  const knownReader = new CloudSceneStore<El>({ boardId: id, backend, ...fast, knownFiles: () => ({ f1: file }) })
+  const knownReader = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites, knownFiles: () => ({ f1: file }) })
   await knownReader.load()
   assert.equal(backend.calls.get - gets, 1, 'known bytes reused: only the scene object downloaded')
   reader.dispose()
@@ -312,7 +324,7 @@ void test('a save captured for one user is never written under another (B08)', a
 void test('a head whose object the checkpoint trigger already deleted moves on to the current head', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await writer.load()
   void writer.enqueue(scene([el("a")]))
   await waitFor(() => backend.heads.get(id)?.revision === 1)
@@ -326,7 +338,7 @@ void test('a head whose object the checkpoint trigger already deleted moves on t
   assert.equal(loaded.head.revision, 2)
   assert.deepEqual(loaded.object.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   // A head listener delivering the stale head adopts the current one instead of failing.
-  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   reader.notifyHead(stale)
   await waitFor(() => reader.state$.get().revision === 2)
   // The current head's own object missing is a real error.
@@ -341,7 +353,7 @@ void test('a head whose object the checkpoint trigger already deleted moves on t
 void test('a continuous edit stream with no debounce pause still commits within the maximum wait', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 60, maxWaitMs: 150, minIntervalMs: 100 })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites, debounceMs: 60, maxWaitMs: 150, minIntervalMs: 100 })
   await store.load()
   // An edit every 15 ms for 750 ms: never a 60 ms pause, like drawing (onChange about every frame).
   const streamStart = Date.now()
@@ -369,7 +381,7 @@ void test('edits made during a save do not chain the next save back-to-back: it 
     if (path.includes('/scenes/')) puts.push(Date.now())
     return put(path, bytes)
   }
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 400 })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 400 })
   await store.load()
   // The interval runs from a save's start (state 'saving'), not its upload, which comes after
   // packing and starts later on a loaded machine.
@@ -397,7 +409,7 @@ void test('edits made during a save do not chain the next save back-to-back: it 
 void test('flush saves pending edits at once, ignoring the interval (pagehide, close warning B67)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 5000 })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 5000 })
   await store.load()
   await store.enqueue(scene([el('a', 1, 1)]))
   void store.enqueue(scene([el('a', 2, 2)]))
@@ -429,13 +441,13 @@ void test('a CAS denial whose re-read still shows the old head (stale server rea
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load()
   await store.enqueue(scene([el('mine', 1, 1)]), { immediate: true })
   const base = structuredClone(backend.heads.get(id)!)
   // Another writer commits revision 2 first; our CAS on revision 1 is denied by the rules, and the
   // first server read after the denial still answers revision 1.
-  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await other.load()
   await other.enqueue(scene([el('theirs', 1, 1)]), { immediate: true })
   const stale = { head: base, count: 0 }
@@ -480,8 +492,8 @@ const watch = (backend: MemoryCloudBackend, id: string, store: CloudSceneStore<E
 void test('a newer head announced during the upload: no commit attempt for it, the upload is deleted, edits merge onto the new head', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
-  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const a = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
+  const b = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await Promise.all([a.load(), b.load()])
   const unwatch = watch(backend, id, a)
   const gate = gatePuts(backend)
@@ -530,7 +542,7 @@ void test('edits already in the newer head (a peer committed what it saw live) a
 void test('a commit that failed before applying leaves no orphan once its revision is taken by our retry (B17 kept)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load()
   backend.failCommits = 1 // unavailable before applying: outcome unknown to the client
   await waitForSave(store, scene([el('a', 1, 1)]))
@@ -571,7 +583,7 @@ void test('writers that lost a CAS race retry with full jitter, and still conver
   const delays: number[] = []
   const clock = { ...systemClock, setTimeout: (fn: () => void, ms: number) => (delays.push(ms), systemClock.setTimeout(fn, ms)) }
   const stores = Array.from({ length: 4 }, () =>
-    new CloudSceneStore<El>({ boardId: id, backend, ...fast, conflictBaseMs: 40, clock }),
+    new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites, conflictBaseMs: 40, clock }),
   )
   await Promise.all(stores.map((s) => s.load()))
   await Promise.all(stores.map((s, i) => s.enqueue(scene([el(`w${i}`, 1, 1)]), { immediate: true })))

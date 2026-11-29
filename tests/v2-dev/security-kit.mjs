@@ -370,13 +370,13 @@ export async function uploadScene(actor, boardId, revision, bytes, binding, cont
   return path
 }
 
-/** The client's CAS commit (transaction.update with the client-owned fields). */
+/** The client's CAS commit (transaction.update with the client-owned fields; head format 3, as the app). */
 export async function commitHead(actor, boardId, baseRevision, write, { revision = baseRevision + 1, extra = {} } = {}) {
   const reference = fbFs.doc(actor.fs, 'sceneHeads', boardId)
   return fbFs.runTransaction(actor.fs, async (tx) => {
     await tx.get(reference)
     const fields = {
-      formatVersion: 2,
+      formatVersion: 3,
       revision,
       objectPath: write.objectPath,
       sha256: write.sha256,

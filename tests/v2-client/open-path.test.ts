@@ -22,6 +22,8 @@ import { firstOpenCreate } from '../../apps/whiteboard/src/features/editor/persi
 const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
 
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
+/** Delta writes off, for tests about head moves (CAS on a handed head, newer heads): a delta moves none. */
+const fullWrites = { ...fast, deltaSaves: false }
 let n = 0
 const newBoard = () => `open-${++n}`
 const EMPTY: SceneObject<El> = {
@@ -42,7 +44,7 @@ async function seeded(ids: string[]) {
   void writer.enqueue({ elements: ids.map((x) => el(x)), appState: {}, files: {} }, { force: ids.length === 0 })
   await waitFor(() => backend.heads.get(id)?.revision === 1)
   writer.dispose()
-  backend.calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0 }
+  backend.calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0, createDelta: 0, readDelta: 0 }
   return { backend, id }
 }
 
@@ -62,14 +64,14 @@ void test('a head handed to load is not read again; its object is still download
   assert.equal(snapshot.head?.revision, 1)
   assert.equal(store.state$.get().hasBase, true)
   await sleep(60)
-  assert.equal(backend.calls.commit + backend.calls.put, 0)
+  assert.equal(backend.calls.commit + backend.calls.put + backend.calls.createDelta, 0)
   store.dispose()
 })
 
 void test('a known empty object (new board) needs no read and no download; the first save is a CAS on it', async () => {
   const { backend, id } = await seeded([])
   const head = structuredClone(backend.heads.get(id)!)
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load({ head, object: EMPTY })
   assert.equal(backend.calls.readHead + backend.calls.get, 0)
   void store.enqueue({ elements: [el('x')], appState: {}, files: {} })
@@ -82,12 +84,12 @@ void test('a handed head that went stale before the load still converges: the CA
   const { backend, id } = await seeded(['a'])
   const stale = structuredClone(backend.heads.get(id)!)
   // Someone else saves revision 2 between the opener's head read and this load.
-  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await other.load()
   void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   other.dispose()
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await store.load({ head: stale })
   assert.equal(store.currentHead?.revision, 1)
   void store.enqueue({ elements: [el('a'), el('c', 1, 3)], appState: {}, files: {} })
@@ -99,13 +101,13 @@ void test('a handed head that went stale before the load still converges: the CA
 void test('a handed head whose object the checkpoint trigger deleted moves on to the current head', async () => {
   const { backend, id } = await seeded(['a'])
   const stale = structuredClone(backend.heads.get(id)!)
-  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await other.load()
   void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   other.dispose()
   backend.objects.delete(stale.objectPath)
-  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   const snapshot = await store.load({ head: stale })
   assert.equal(snapshot.head?.revision, 2)
   assert.deepEqual(snapshot.scene.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
@@ -143,7 +145,7 @@ void test('the session uses the handed head once: its first load reads no head, 
     ['a'],
   )
   // The head listener still delivers a newer head after the load.
-  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
+  const other = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
   await other.load()
   void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => first.status$.get().revision === 2)
@@ -175,7 +177,7 @@ void test('migratedHeadFromReply: only a head this call wrote is rebuilt; empty 
   assert.ok(written)
   assert.equal(written.empty, true)
   assert.deepEqual(written.head, {
-    formatVersion: SCENE_FORMAT_VERSION,
+    formatVersion: 3, // the migration writes head format 3 (delta saves §4.11)
     ownerId: 'owner-1',
     projectId: 'project-1',
     revision: 1,

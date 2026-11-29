@@ -321,7 +321,7 @@ try {
     const headRead = await firestoreGet(`sceneHeads/${id}`, attacker.auth.currentUser)
     let headClaim = 'denied'
     await fs.setDoc(fs.doc(attacker.db, 'sceneHeads', `${id}-unclaimed`), {
-      formatVersion: 2, ownerId: attackerUid, projectId: null, revision: 1, objectPath: `boards/${id}-unclaimed/scenes/1-attacker00.json.gz`,
+      formatVersion: 3, ownerId: attackerUid, projectId: null, revision: 1, objectPath: `boards/${id}-unclaimed/scenes/1-attacker00.json.gz`,
       sha256: 'b'.repeat(64), sizeBytes: 20, elementCount: 0, updatedAt: fs.serverTimestamp(), updatedBy: attackerUid, reason: 'edit',
     }).then(() => { headClaim = 'accepted' }, () => {})
     const privateRead = await firestoreGet(`users/${uid}/projects/${projectOf(id)}/boards/${id}`, attacker.auth.currentUser)

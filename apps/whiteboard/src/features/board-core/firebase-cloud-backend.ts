@@ -23,7 +23,7 @@ import { deleteObject, getBytes, getMetadata, ref, uploadBytes, type FirebaseSto
 import type { CloudBackend, CommitOutcome, HeadWrite, SceneDeltaRecord } from './cloud-backend'
 import {
   DELTA_FORMAT_VERSION,
-  SCENE_FORMAT_VERSION,
+  HEAD_WRITE_FORMAT_VERSION,
   sceneDeltaPath,
   sceneDeltasPath,
   sceneHeadPath,
@@ -169,7 +169,7 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
       const uid = deps.uid()
       if (!uid) throw new NotSignedInError()
       const fields = {
-        formatVersion: write.formatVersion ?? SCENE_FORMAT_VERSION,
+        formatVersion: write.formatVersion ?? HEAD_WRITE_FORMAT_VERSION,
         revision: (baseRevision ?? 0) + 1,
         objectPath: write.objectPath,
         sha256: write.sha256,

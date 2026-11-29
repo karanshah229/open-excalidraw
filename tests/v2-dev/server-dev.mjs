@@ -563,7 +563,7 @@ if (only.has('migration')) {
   // v2NoLegacyContent: no client head over legacy content
   const createHeadOver = (actor, boardId) =>
     fbFs.setDoc(fbFs.doc(actor.fs, 'sceneHeads', boardId), {
-      formatVersion: 2, ownerId: owner.uid, projectId: LP, revision: 1, objectPath: format.sceneObjectPath(boardId, 1, uuid()),
+      formatVersion: 3, ownerId: owner.uid, projectId: LP, revision: 1, objectPath: format.sceneObjectPath(boardId, 1, uuid()),
       sha256: 'c'.repeat(64), sizeBytes: 10, elementCount: 0, updatedAt: fbFs.serverTimestamp(), updatedBy: actor.uid, reason: 'edit', label: null,
     })
   await L.check(S, 'editor', 'client head create over chunked legacy board', 'deny', () => createHeadOver(A.editor, LG1))

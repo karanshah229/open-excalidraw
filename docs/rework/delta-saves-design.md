@@ -1,6 +1,6 @@
 # Delta saves: design proposal (Track O)
 
-Status: proposal, 2026-11-28. Nothing here is implemented. Production has not switched to v2, so the format can still change cheaply; only the dev project's `coretest-` boards exist in v2 form.
+Status: proposal 2026-11-28; built 2026-11-30. Delta saves are on by default; `VITE_DELTA_SAVES=false` turns delta writes off for one release (the tab still reads deltas and writes head format 3). Production has not switched to v2; only the dev project's `coretest-` boards exist in v2 form.
 
 ## 1. Recommendation and expected gains
 
@@ -226,6 +226,8 @@ A delta document is never orphaned: every delta in the collection is part of the
 | v2 `coretest-` boards on dev | No data migration. A head with `formatVersion: 2` and no deltas is read as a base with an empty delta list; the first new write sets 3 |
 | Old v2 bundles on dev | Fail closed: the rules accept only `formatVersion: 3` on head writes, so an old bundle cannot write a base that ignores deltas. It shows "Sync failed" until reloaded |
 
+Built: migration writes head `formatVersion: 3` (`HEAD_WRITE_FORMAT_VERSION` in both `format.ts` files; scene objects stay 2), every client full write sends 3 whether or not the tab writes deltas (any reader applies deltas, so any full write is a valid format 3 head), and `v2ValidHead` in `firestore.rules` requires `formatVersion == 3`. Compaction updates a head in place and keeps its stored format. Rollout: the rules and a hosting bundle that writes 3 deploy together; the rules deny the previous bundle's format 2 head writes.
+
 ## 5. Security
 
 ### 5.1 Rule changes
@@ -234,7 +236,7 @@ A delta document is never orphaned: every delta in the collection is part of the
 |---|---|---|
 | `storage.rules` | **None.** Scene objects and files keep today's rules | 1 (`storageAccess`), 2 for the uploader's delete: within the limit of 2 |
 | `firestore.rules`, new `match /sceneHeads/{boardId}/deltas/{deltaId}` | `get, list`: board readers, the same expression as `versions/*`. `create`: `v2Access(..., true)` with the binding from `get(sceneHeads/{boardId})`; exact key set; `formatVersion == 1`; `body is bytes` and `body.size() <= 262144`; `createdAt == request.time`; `createdBy == request.auth.uid`; `baseRevision is int`. `update, delete`: false | about 5–6 (head, owner's project, board metadata, `boardShares`, `projectShares`), the same set the `versions` read rule already uses; Firestore allows 10 per request |
-| `firestore.rules`, `sceneHeads/{boardId}` | `formatVersion == 3` on writes; optional keys `foldedCount` and `foldedThrough` must be `0` and `null` on client writes; reason `compact` stays server-only (not in the client list) | unchanged |
+| `firestore.rules`, `sceneHeads/{boardId}` | `formatVersion == 3` on writes (built); optional keys `foldedCount`, `foldedThrough` and `foldedDigest` must be `0`, `null` and `null` on client writes; reason `compact` stays server-only (not in the client list) | unchanged |
 | `firestore.indexes.json` | Field override: no index on `deltas.body` | — |
 | `database.rules.json` | None | — |
 
@@ -260,6 +262,8 @@ flowchart LR
 ```
 
 Readers must ship before writers: a reader that ignores deltas shows stale content.
+
+Status (2026-11-30): phases 0 to 3 are built and green on dev Firebase; writers save deltas by default, with `VITE_DELTA_SAVES=false` as a one-release escape hatch, and the rules accept only head format 3 (§4.11).
 
 ### 6.1 Existing suites that change
 

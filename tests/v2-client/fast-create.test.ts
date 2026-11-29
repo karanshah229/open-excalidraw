@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BoardScene, SyncStatus } from '../../apps/whiteboard/src/features/board-core/board-session'
 import { CloudSceneStore, type InitialCloudHead } from '../../apps/whiteboard/src/features/board-core/cloud-scene-store'
-import { SCENE_FORMAT_VERSION, decodeSceneObject, type SceneObject } from '../../apps/whiteboard/src/features/board-core/format'
+import { SCENE_FORMAT_VERSION, type SceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import {
   createV2BoardSession,
   type BoardCreation,
@@ -79,12 +80,14 @@ function make(
   return { session, statuses }
 }
 
+/** Live element ids of the persisted scene (the head's object plus pending deltas); null without a head. */
 async function headIds(backend: MemoryCloudBackend, id: string) {
-  const head = backend.heads.get(id)
-  if (!head) return null
-  const object = await decodeSceneObject(backend.objects.get(head.objectPath)!)
-  return object.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort(byCodeUnit)
+  const read = await readHeadScene<El>(backend, id)
+  if (!read) return null
+  return read.scene.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort(byCodeUnit)
 }
+/** Cloud writes of any kind: uploads, head commits and delta documents. */
+const cloudWrites = (backend: MemoryCloudBackend) => backend.calls.put + backend.calls.commit + backend.calls.createDelta
 
 const ids = (elements: readonly El[]) => elements.map((e) => e.id).sort(byCodeUnit)
 
@@ -104,11 +107,11 @@ void test('opens at once before the head exists; edits wait for it, then are sav
 
   assert.equal(session.saveLocal(scene([el('a')])).accepted, true)
   await sleep(80)
-  assert.equal(backend.calls.put + backend.calls.commit, 0, 'no upload or commit before the head exists (B10)')
+  assert.equal(cloudWrites(backend), 0, 'no upload, commit or delta before the head exists (B10)')
   assert.equal(session.status$.get().pending, true, 'the edit is pending (close warning armed)')
 
   attempts[0].resolve(await serverCreatesHead(backend, id))
-  await waitFor(() => backend.heads.get(id)?.revision === 2 && session.status$.get().kind === 'synced', 3000, 'saved')
+  await waitFor(() => session.status$.get().kind === 'synced' && !session.status$.get().pending, 3000, 'saved')
   assert.deepEqual(await headIds(backend, id), ['a'])
   assert.equal(session.status$.get().pending, false)
   assert.ok(!statuses.some((status) => status.kind === 'blocked' || status.kind === 'conflict'))
@@ -190,7 +193,7 @@ void test('a failing creation is retried (backoff, and at once on focus); "error
   session.dispose()
 })
 
-void test('a second client opening the board while it is being created converges (CAS conflict merged)', async () => {
+void test('a second client opening the board while it is being created converges (both edits persisted)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const a = manualCreation()
@@ -203,15 +206,17 @@ void test('a second client opening the board while it is being created converges
   // The server writes one head; both calls answer it.
   const created = await serverCreatesHead(backend, id)
   a.attempts[0].resolve(created)
-  await waitFor(() => backend.heads.get(id)?.revision === 2, 3000, 'first save')
-  // The second call answers the head it found (revision 1), already stale: the CAS merges.
+  await waitFor(() => first.session.status$.get().kind === 'synced' && !first.session.status$.get().pending, 3000, 'first save')
+  // The second call answers the head it found (revision 1), possibly already stale: its save merges
+  // (a delta on the current head, or a CAS conflict merged for a full write).
   b.attempts[0].resolve({ head: created.head })
   await waitFor(
     () =>
-      backend.heads.get(id)?.revision === 3 &&
-      first.session.status$.get().revision === 3 &&
       first.session.status$.get().kind === 'synced' &&
-      second.session.status$.get().kind === 'synced',
+      second.session.status$.get().kind === 'synced' &&
+      !second.session.status$.get().pending &&
+      first.session.status$.get().revision === backend.heads.get(id)?.revision &&
+      second.session.status$.get().revision === backend.heads.get(id)?.revision,
     5000,
     'both converge',
   )
@@ -235,7 +240,7 @@ void test('a refused creation shows "blocked", keeps the edits on the device and
   await sleep(1200)
   assert.equal(attempts.length, 1, 'a denial is not retried automatically')
   await session.flush()
-  assert.equal(backend.calls.commit, 0)
+  assert.equal(backend.calls.commit + backend.calls.createDelta, 0)
   const record = await local.get<{ scene: BoardScene<El>; pending: boolean }>('scenes', `user-a:${id}`)
   assert.deepEqual(
     record?.scene.elements.map((e) => e.id),
@@ -259,7 +264,7 @@ void test('a head created with content elsewhere is downloaded and merged LWW wi
   const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await other.load()
   void other.enqueue(scene([el('x')]))
-  await waitFor(() => backend.heads.get(id)?.revision === 2)
+  await waitFor(() => !other.hasPending && other.state$.get().phase === 'idle')
   other.dispose()
   const { attempts, creation } = manualCreation()
   const { session } = make(backend, id, creation)
@@ -268,7 +273,7 @@ void test('a head created with content elsewhere is downloaded and merged LWW wi
   await session.load()
   session.saveLocal(scene([el('a')]))
   attempts[0].resolve({ head: structuredClone(backend.heads.get(id)!) }) // "present": no known object
-  await waitFor(() => session.status$.get().kind === 'synced' && backend.heads.get(id)?.revision === 3, 3000, 'merged')
+  await waitFor(() => session.status$.get().kind === 'synced' && !session.status$.get().pending, 3000, 'merged')
   assert.deepEqual(remote, ['x'], 'the head content reached the editor')
   assert.deepEqual(await headIds(backend, id), ['a', 'x'])
   session.dispose()
@@ -284,9 +289,9 @@ void test('the store never assumes an empty base while the head is being created
   await store.refreshFromServer() // a reconnect re-read finds no head
   assert.equal(store.state$.get().hasBase, false)
   assert.equal(store.state$.get().creating, true)
-  assert.equal(backend.calls.commit + backend.calls.put, 0)
+  assert.equal(cloudWrites(backend), 0)
   await store.headCreated(await serverCreatesHead(backend, id))
-  await waitFor(() => backend.heads.get(id)?.revision === 2 && !store.hasPending, 3000, 'saved')
+  await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'saved')
   assert.equal(store.state$.get().creating, false)
   assert.deepEqual(await headIds(backend, id), ['a'])
   store.dispose()

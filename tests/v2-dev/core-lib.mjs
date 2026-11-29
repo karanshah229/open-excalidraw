@@ -100,7 +100,7 @@ const INSTRUMENT = () => {
           throw error
         }
       })
-      // Delta saves (VITE_DELTA_SAVES on the dev server): one Firestore create per save.
+      // Delta saves (the default; off with VITE_DELTA_SAVES=false on the dev server): one Firestore create per save.
       wrap(backend, 'createDelta', async (orig, boardId, deltaId, delta) => {
         const t0 = t()
         try {
@@ -452,7 +452,7 @@ export async function adminScene(boardId) {
   }
 }
 
-/** The page's build saves deltas (VITE_DELTA_SAVES=true on the dev server). */
+/** The page's build saves deltas (the default; VITE_DELTA_SAVES=false on the dev server turns it off). */
 export const pageDeltaSaves = (page) =>
   page.evaluate(async () => (await import('/src/features/board-core/cloud-scene-store.ts')).deltaSavesEnabled())
 

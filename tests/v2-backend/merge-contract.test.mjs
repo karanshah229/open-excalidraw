@@ -173,6 +173,7 @@ void test('delta body codec: round trip, size cap, validation', () => {
   assert.equal(serverFormat.sceneDeltaPath('b1', 'sess-1'), 'sceneHeads/b1/deltas/sess-1')
   assert.throws(() => serverFormat.sceneDeltaPath('b1', 'a/b'))
   assert.deepEqual([...serverFormat.HEAD_FORMAT_VERSIONS], [2, 3])
+  assert.equal(serverFormat.HEAD_WRITE_FORMAT_VERSION, 3, 'firestore.rules accepts only this head format on writes')
   assert.ok(serverFormat.SCENE_WRITE_REASONS.includes('compact'))
   assert.ok(!serverFormat.CLIENT_WRITE_REASONS.includes('compact'), 'compact is server-only')
 })

@@ -25,7 +25,7 @@
  * deltas in parallel with the head; the session's delta listener feeds `notifyDeltas`. Saves,
  * dirtiness and the room's "already persisted" checks all compare with that persisted scene.
  *
- * Delta writes (phase 3, behind `deltaSaves` / VITE_DELTA_SAVES; design §2.2, §4.2-4.7): a plain
+ * Delta writes (`deltaSaves`, on unless VITE_DELTA_SAVES=false; design §2.2, §4.2-4.7): a plain
  * edit on a board with a head writes one delta document with this tab's changed elements instead of
  * a base object and a head move. Restore, import, named versions, forced and whole-scene writes, a
  * new board's first save and a delta whose gzip body exceeds MAX_DELTA_BODY_BYTES stay full writes.
@@ -52,6 +52,7 @@ import {
   sameObjectContent,
 } from './cloud-object'
 import {
+  HEAD_WRITE_FORMAT_VERSION,
   MAX_DELTA_BODY_BYTES,
   SAVE_DEBOUNCE_MS,
   SCENE_CONTENT_TYPE,
@@ -87,14 +88,16 @@ export { readCurrentObject } from './cloud-object'
 export { SAVE_MAX_INTERVAL_MS, SAVE_MAX_WAIT_MS, SAVE_MIN_INTERVAL_MS } from './cloud-save-queue'
 
 /**
- * Delta saves (phase 3) are off unless the build sets VITE_DELTA_SAVES=true. Node scripts and tests
- * may set the same variable in their environment, or pass `deltaSaves` explicitly.
+ * Delta saves are on by default (phase 4). VITE_DELTA_SAVES=false turns delta writes off: an escape
+ * hatch kept for one release, then removed with the full-write-only path. A tab with delta writes off
+ * still reads deltas and still writes head format 3. Node scripts and tests may set the same variable
+ * in their environment, or pass `deltaSaves` explicitly.
  */
 export function deltaSavesEnabled(): boolean {
   const flag =
     import.meta.env?.VITE_DELTA_SAVES ??
     (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.VITE_DELTA_SAVES
-  return flag === 'true'
+  return flag !== 'false'
 }
 
 /** Re-reads after a CAS denial while the head still shows our base (a server read can lag). */
@@ -910,7 +913,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       label: snapshot.reason === 'named' ? snapshot.label : null,
       ownerId,
       projectId,
-      formatVersion: this.deltaSaves ? 3 : 2,
+      // 3 even with delta writes off: every reader applies deltas, and the rules accept only 3.
+      formatVersion: HEAD_WRITE_FORMAT_VERSION,
     })
     const committed = outcome.ok ? outcome.head : outcome.current
     if (committed?.objectPath === path) {

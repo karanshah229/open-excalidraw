@@ -50,7 +50,7 @@ void describe('v2 rules', () => {
   const editorEmail = `${unique('editor')}@example.com`.toLowerCase()
   const viewerEmail = `${unique('viewer')}@example.com`.toLowerCase()
   const headFor = (revision, objectPath, extra = {}) => ({
-    formatVersion: 2,
+    formatVersion: 3,
     ownerId: board.ownerId,
     projectId: board.projectId,
     revision,
@@ -141,6 +141,10 @@ void describe('v2 rules', () => {
       await clientWrite(headPath, editor.token, headFor(1, objectPath), { exists: false, serverTime: [] }),
       'updatedAt must be request.time',
     )
+    denied(
+      await clientWrite(headPath, editor.token, headFor(1, objectPath, { formatVersion: 2 }), { exists: false }),
+      'format 2 create (an old bundle, delta saves §4.11)',
+    )
     ok(await clientWrite(headPath, editor.token, headFor(1, objectPath, { lastCheckpointAt: null }), { exists: false }), 'editor create')
     ok(await clientGet(headPath, viewer.token), 'viewer reads head')
     denied(await clientGet(headPath, stranger.token), 'stranger reads head')
@@ -178,7 +182,7 @@ void describe('v2 rules', () => {
     assert.equal(stored.ownerId, board.ownerId)
   })
 
-  void test('Firestore head (delta saves): format 2 or 3, folded fields only 0/null, compact is server-only', async () => {
+  void test('Firestore head (delta saves): format 3 only, folded fields only 0/null, compact is server-only', async () => {
     const headPath = format.sceneHeadPath(board.boardId)
     const next = async () => (await db.doc(headPath).get()).data().revision + 1
     const path = (revision) => `boards/${board.boardId}/scenes/${objectName(revision)}`
@@ -204,7 +208,19 @@ void describe('v2 rules', () => {
       'format 3 write that resets the folded fields',
     )
     revision = await next()
-    ok(await clientWrite(headPath, editor.token, headFor(revision, path(revision)), { exists: true }), 'format 2 (current writers) still accepted')
+    denied(
+      await clientWrite(headPath, editor.token, headFor(revision, path(revision), { formatVersion: 2 }), { exists: true }),
+      'format 2 update: an old bundle cannot write a base that ignores pending deltas (§4.11)',
+    )
+    // A head stored as format 2 (written before delta saves) still reads; the next client write sets 3.
+    await db.doc(headPath).update({ formatVersion: 2 })
+    const { ownerId: _owner, projectId: _project, formatVersion: _format, ...keepsStoredFormat } = headFor(revision, path(revision))
+    denied(
+      await clientWrite(headPath, editor.token, keepsStoredFormat, { exists: true, merge: true }),
+      'an update() that keeps the stored format 2',
+    )
+    ok(await clientWrite(headPath, editor.token, headFor(revision, path(revision)), { exists: true }), 'format 3 over a stored format 2 head')
+    assert.equal((await db.doc(headPath).get()).data().formatVersion, 3)
     // After a compaction (server) the stored head carries real folded values: a client full write must
     // reset them explicitly, because an update merges into the stored document.
     await db.doc(headPath).update({ reason: 'compact', foldedCount: 5, foldedThrough: Timestamp.now(), foldedDigest: 'b'.repeat(64) })

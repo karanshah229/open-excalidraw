@@ -1,7 +1,7 @@
 /** Types and building blocks shared by the migration paths (migrate.ts, migrate-legacy.ts). */
 import { randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
-import { createSceneObject, encodeSceneObject, FORMAT_VERSION, pickPersistedAppState, SCENE_CONTENT_TYPE, sceneObjectPath, sha256Hex, } from './format.js';
+import { createSceneObject, encodeSceneObject, HEAD_WRITE_FORMAT_VERSION, pickPersistedAppState, SCENE_CONTENT_TYPE, sceneObjectPath, sha256Hex, } from './format.js';
 import { flattenLegacyNotes } from './legacy-notes.js';
 import { createObject, deleteObjectIfExists } from './storage-io.js';
 import { millis } from './versions.js';
@@ -49,7 +49,7 @@ export async function discardUploads(uploaded) {
 }
 export function newHead(binding, revision, object, scene, uid) {
     return {
-        formatVersion: FORMAT_VERSION,
+        formatVersion: HEAD_WRITE_FORMAT_VERSION,
         ownerId: binding.ownerId,
         projectId: binding.projectId,
         revision,

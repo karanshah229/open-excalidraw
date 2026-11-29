@@ -12,11 +12,17 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 // ---------------------------------------------------------------------------
 export const FORMAT_VERSION = 2;
 /**
- * Head formats the server accepts. 3 marks a head whose scene is the base object plus the pending
- * deltas (delta saves, docs/rework/delta-saves-design.md §2.2); 2 is what today's writers produce.
- * Scene objects stay FORMAT_VERSION either way.
+ * Head formats the server reads. 3 marks a head whose scene is the base object plus the pending
+ * deltas (delta saves, docs/rework/delta-saves-design.md §2.2); 2 is a head written before delta
+ * saves, read with whatever deltas are pending. Scene objects stay FORMAT_VERSION either way.
  */
 export const HEAD_FORMAT_VERSIONS = [2, 3];
+/**
+ * The head format every head writer sends (client full writes, migration). The rules accept only
+ * this, so an old bundle cannot write a base that ignores pending deltas (design §4.11).
+ * Compaction updates a head in place and keeps its format.
+ */
+export const HEAD_WRITE_FORMAT_VERSION = 3;
 /** Client-side name for FORMAT_VERSION (apps/whiteboard/src/features/board-core/format.ts). */
 export const SCENE_FORMAT_VERSION = FORMAT_VERSION;
 export const DAY_MS = 24 * 60 * 60 * 1000;

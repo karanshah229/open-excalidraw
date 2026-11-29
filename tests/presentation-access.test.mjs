@@ -150,7 +150,7 @@ try {
     const revision = current.revision + 1
     const value = (v) => (typeof v === 'number' ? { integerValue: String(v) } : { stringValue: v })
     const fields = {
-      formatVersion: value(2),
+      formatVersion: value(3),
       ownerId: value(uids.owner),
       projectId: value(projectId),
       revision: value(revision),

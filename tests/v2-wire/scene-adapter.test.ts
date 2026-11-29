@@ -4,11 +4,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BoardSession, RemoteSceneUpdate } from '../../apps/whiteboard/src/features/board-core/board-session'
-import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
-import { commitWholeScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
+import { commitWholeScene, readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import {
   GUARD_FALLBACK_MS,
   createV2SceneAdapter,
@@ -78,11 +77,12 @@ async function setup(
 const change = (ctx: Awaited<ReturnType<typeof setup>>) =>
   ctx.adapter.onChange(ctx.excalidraw.api.getSceneElementsIncludingDeleted(), ctx.excalidraw.api.getAppState())
 
+/** The persisted scene's elements (the head's object plus pending deltas); [] without a head. */
 async function headElements(cloud: MemoryCloudBackend, boardId: string) {
-  const head = cloud.heads.get(boardId)
-  if (!head) return []
-  return (await decodeSceneObject(cloud.objects.get(head.objectPath)!)).elements as any[]
+  return ((await readHeadScene<any>(cloud, boardId))?.scene.elements ?? []) as any[]
 }
+/** Saves that reached the cloud: head commits and delta documents. */
+const saves = (cloud: MemoryCloudBackend) => cloud.calls.commit + cloud.calls.createDelta
 
 void test('load normalization and pre-interaction changes are never saved (B02, B65)', async () => {
   const ctx = await setup()
@@ -90,7 +90,7 @@ void test('load normalization and pre-interaction changes are never saved (B02, 
   change(ctx)
   change(ctx)
   await sleep(40)
-  assert.equal(ctx.cloud.calls.commit, 0, 'nothing written on open')
+  assert.equal(saves(ctx.cloud), 0, 'nothing written on open')
   assert.equal(ctx.session.status$.get().pending, false)
   assert.equal(ctx.published.length, 2, 'slides still receive the scene')
   ctx.session.dispose()
@@ -117,10 +117,11 @@ void test('elements that vanish after interaction become versioned tombstones (B
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a', 3), el('b')])
   change(ctx)
-  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1, 2000)
+  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1 && !ctx.session.status$.get().pending, 2000)
+  const before = saves(ctx.cloud)
   ctx.excalidraw.setElements([el('b')]) // e.g. a programmatic replace dropped "a"
   change(ctx)
-  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 2, 2000)
+  await waitFor(() => saves(ctx.cloud) > before && !ctx.session.status$.get().pending, 2000)
   const a = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'a')
   assert.equal(a.isDeleted, true)
   assert.ok(a.version > 3, 'tombstone wins LWW against the live copy')
@@ -133,7 +134,7 @@ void test('remote updates apply with captureUpdate NEVER and the echo never save
   ctx.excalidraw.setElements([el('a')])
   change(ctx)
   await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 1, 2000)
-  const commits = ctx.cloud.calls.commit
+  const commits = saves(ctx.cloud)
   // Another writer commits a newer head with a new element.
   await commitWholeScene(
     ctx.cloud,
@@ -155,7 +156,7 @@ void test('remote updates apply with captureUpdate NEVER and the echo never save
   ctx.frames.flush()
   assert.equal(ctx.refs.applyingRemoteSceneRef.current, false)
   await sleep(50)
-  assert.equal(ctx.cloud.calls.commit, commits + 1, 'only the other writer committed; the echo saved nothing')
+  assert.equal(saves(ctx.cloud), commits + 1, 'only the other writer committed; the echo saved nothing')
   assert.equal(ctx.session.status$.get().pending, false)
   ctx.session.dispose()
 })
@@ -218,7 +219,7 @@ void test('restore results and undo resets clear the undo stack; viewers never s
   ctx.excalidraw.setElements([el('a')])
   change(ctx)
   await sleep(40)
-  assert.equal(ctx.cloud.calls.commit, 0, 'viewer edits are not persisted')
+  assert.equal(saves(ctx.cloud), 0, 'viewer edits are not persisted')
   ctx.adapter.applyScene({ elements: [el('r', 9)], appState: {}, files: {} }, { clearUndo: true })
   assert.equal(ctx.excalidraw.undoClears, 1)
   assert.equal(ctx.excalidraw.updates.at(-1)?.captureUpdate, 'NEVER')
@@ -230,14 +231,15 @@ void test('a deletion that keeps its version is bumped and re-applied locally (B
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a', 2)])
   change(ctx)
-  await waitFor(() => ctx.cloud.heads.has(ctx.boardId), 2000)
+  await waitFor(() => ctx.cloud.heads.has(ctx.boardId) && !ctx.session.status$.get().pending, 2000)
+  const before = saves(ctx.cloud)
   // Excalidraw undo can restore an element without raising its version.
   ctx.excalidraw.setElements([el('a', 2, 1, { isDeleted: true })])
   change(ctx)
   const local = ctx.excalidraw.api.getSceneElementsIncludingDeleted().find((e: any) => e.id === 'a')
   assert.equal(local.isDeleted, true)
   assert.ok(local.version > 2, 'the bump came back as a local-bump update and was applied')
-  await waitFor(() => ctx.cloud.heads.get(ctx.boardId)?.revision === 2, 2000)
+  await waitFor(() => saves(ctx.cloud) > before && !ctx.session.status$.get().pending, 2000)
   const persisted = (await headElements(ctx.cloud, ctx.boardId)).find((e) => e.id === 'a')
   assert.equal(persisted.version, local.version, 'persisted version equals the local/broadcast version (B37)')
   ctx.session.dispose()
@@ -305,7 +307,7 @@ void test('index normalisation of a remote merge is not an edit: never saved or 
   change(ctx)
   await waitFor(() => ctx.cloud.heads.has(ctx.boardId) && !ctx.session.status$.get().pending, 2000, 'mine saved')
   await sleep(150)
-  const commits = ctx.cloud.calls.commit
+  const commits = saves(ctx.cloud)
   const writes = mine.writes.length
   // ... while the peer appended "theirs" after the same element and got the same key.
   const theirs = el('theirs', 1, 500, { index: 'a1' })
@@ -324,7 +326,7 @@ void test('index normalisation of a remote merge is not an edit: never saved or 
     [],
     'nothing broadcast',
   )
-  assert.equal(ctx.cloud.calls.commit, commits, 'nothing saved')
+  assert.equal(saves(ctx.cloud), commits, 'nothing saved')
   // The owner deletes its element: Excalidraw bumps it to v2 with its own nonce.
   const committed = await peer.writeElement(
     'theirs',
@@ -339,7 +341,7 @@ void test('index normalisation of a remote merge is not an edit: never saved or 
       .map((e: any) => (e.id === 'mine' ? { ...e, x: 99, version: e.version + 1, versionNonce: 77 } : e)),
   )
   change(ctx)
-  await waitFor(() => ctx.cloud.calls.commit > commits && !ctx.session.status$.get().pending, 2000, 'edit saved')
+  await waitFor(() => saves(ctx.cloud) > commits && !ctx.session.status$.get().pending, 2000, 'edit saved')
   const head = new Map((await headElements(ctx.cloud, ctx.boardId)).map((e) => [e.id, e]))
   assert.equal(head.get('mine').x, 99)
   assert.ok(!head.get('theirs') || head.get('theirs').isDeleted, 'the head never holds the deleted element live')
@@ -367,8 +369,9 @@ void test('load normalisation of colliding keys is not saved with the first edit
   change(ctx) // first onChange, before any interaction
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([...ctx.excalidraw.api.getSceneElementsIncludingDeleted(), el('new', 1, 9, { index: 'a2' })])
+  const before = saves(cloud)
   change(ctx)
-  await waitFor(() => cloud.heads.get(boardId)?.revision === 2 && !ctx.session.status$.get().pending, 2000, 'saved')
+  await waitFor(() => saves(cloud) > before && !ctx.session.status$.get().pending, 2000, 'saved')
   const head = new Map((await headElements(cloud, boardId)).map((e) => [e.id, e]))
   assert.ok(head.has('new'))
   assert.equal(head.get('p').version, 1, 'load normalisation is not an edit')
@@ -382,8 +385,9 @@ void test('load normalisation of colliding keys is not saved with the first edit
       .getSceneElementsIncludingDeleted()
       .map((e: any) => (e.id === 'q' ? { ...e, x: 5, version: e.version + 1, versionNonce: 31 } : e)),
   )
+  const beforeEdit = saves(cloud)
   change(ctx)
-  await waitFor(() => cloud.heads.get(boardId)?.revision === 3 && !ctx.session.status$.get().pending, 2000, 'edit')
+  await waitFor(() => saves(cloud) > beforeEdit && !ctx.session.status$.get().pending, 2000, 'edit')
   const edited = (await headElements(cloud, boardId)).find((e) => e.id === 'q')
   assert.equal(edited.version, 2)
   assert.equal(edited.index, q.index)

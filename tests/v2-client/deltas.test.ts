@@ -107,7 +107,8 @@ void test('a live delta merges by LWW, reaches the editor, and is not saved agai
 void test('local pending edits still win over deltas; a save then holds both', async () => {
   const backend = new MemoryCloudBackend()
   const boardId = await seeded(backend, [el('a', 1, 1)])
-  const { session } = open(backend, boardId)
+  // Full writes: the end of this test checks the new base object a full write composes.
+  const { session } = open(backend, boardId, { cloudOptions: { ...fast, deltaSaves: false } })
   await session.load()
   session.saveLocal({ elements: [el('a', 5, 1, { x: 1 })], appState: {}, files: {} })
   await backend.putDelta(boardId, 's3-1', { elements: [el('a', 4, 1, { x: 2 }), el('b', 1, 1)] })

@@ -7,9 +7,9 @@ import type {
   RemoteSceneUpdate,
   SyncStatus,
 } from '../../apps/whiteboard/src/features/board-core/board-session'
-import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { MemoryKeyValueBackend } from '../../apps/whiteboard/src/features/board-core/local-scene-store'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import {
   MAX_SEED_ELEMENTS,
   createV2BoardSession,
@@ -32,6 +32,8 @@ import {
 const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
 
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 }
+/** Delta writes off: for tests of history versions, which only head moves keep. */
+const fullWrites = { ...fast, deltaSaves: false }
 let n = 0
 const newBoard = () => `sboard-${++n}`
 
@@ -63,9 +65,12 @@ const scene = (elements: El[], appState: Record<string, unknown> = {}): BoardSce
 })
 const idle = (session: BoardSession<El>) =>
   ['synced', 'local-only'].includes(session.status$.get().kind) && !session.status$.get().pending
+/** The persisted scene's elements: the head's object merged with the pending deltas. */
 async function headElements(backend: MemoryCloudBackend, boardId: string) {
-  return (await decodeSceneObject(backend.objects.get(backend.heads.get(boardId)!.objectPath)!)).elements as El[]
+  return (await readHeadScene<El>(backend, boardId))!.scene.elements
 }
+/** Saves that reached the cloud: head commits and delta documents. */
+const cloudSaves = (backend: MemoryCloudBackend) => backend.calls.commit + backend.calls.createDelta
 
 void test('status machine: loading → synced → saved-locally/saving → synced; open writes nothing (B02, B13)', async () => {
   const cloud = new MemoryCloudBackend()
@@ -141,8 +146,9 @@ void test('offline edit survives reload and syncs on reconnect; not-downloaded b
   cloud.offline = false
   const online = make({ boardId, cloud, local })
   await online.session.load()
-  await waitFor(() => cloud.heads.get(boardId)!.revision === 2 && idle(online.session), 3000, 'pending synced')
-  assert.deepEqual((await headElements(cloud, boardId)).map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
+  await waitFor(() => idle(online.session), 3000, 'pending synced')
+  // The persisted scene (head object plus pending deltas) holds the offline edit.
+  assert.deepEqual((await readHeadScene<El>(cloud, boardId))!.scene.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   online.session.dispose()
 
   // A device that never downloaded the scene cannot edit offline.
@@ -179,7 +185,8 @@ void test('reconnect re-reads the head before accepting edits and clears undo (B
 void test('viewers never write or persist; restore/checkpoint refused (B28, B59)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
-  const owner = make({ boardId, cloud })
+  // Full writes: restoring revision 1 needs its version, which only a head move keeps.
+  const owner = make({ boardId, cloud, cloudOptions: fullWrites })
   await owner.session.load()
   owner.session.saveLocal(scene([el('a', 1, 1)]))
   await waitFor(() => idle(owner.session))
@@ -199,8 +206,8 @@ void test('viewers never write or persist; restore/checkpoint refused (B28, B59)
 void test('history: list/preview never write; restore is an LWW edit with reason restore and clearUndo (B26, ADR §2.2)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
-  const a = make({ boardId, cloud })
-  const b = make({ boardId, cloud })
+  const a = make({ boardId, cloud, cloudOptions: fullWrites })
+  const b = make({ boardId, cloud, cloudOptions: fullWrites })
   await a.session.load()
   a.session.saveLocal(scene([el('a', 1, 1, { x: 1 })]))
   await waitFor(() => idle(a.session) && cloud.heads.get(boardId)?.revision === 1)
@@ -301,7 +308,7 @@ void test('lazy room: solo listens to sessions only; collab streams elements, pr
   assert.ok(!b.session.room.peers$.get().some((p) => p.sessionId === tb.sessionId), 'own session excluded')
 
   // Live edit from A reaches B as a room update.
-  const commitsBefore = cloud.calls.commit
+  const savesBefore = cloudSaves(cloud)
   a.session.saveLocal(scene([el('shape', 2, 1, { x: 40 })]))
   await waitFor(() => bScene.find((e) => e.id === 'shape')?.x === 40, 3000, 'live edit at B')
   assert.ok(b.remotes.some((u) => u.source === 'room'))
@@ -313,7 +320,7 @@ void test('lazy room: solo listens to sessions only; collab streams elements, pr
   assert.equal(res.bumped[0].version, 3)
   await waitFor(() => server.elements.get('shape')?.version === 3, 3000, 'bumped deletion in room')
   await waitFor(() => idle(a.session) && idle(b.session), 4000, 'both persisted')
-  assert.ok(cloud.calls.commit > commitsBefore)
+  assert.ok(cloudSaves(cloud) > savesBefore)
   const persisted = (await headElements(cloud, boardId)).find((e) => e.id === 'shape')!
   assert.equal(persisted.version, 3, 'broadcast version = persisted version (B37)')
   assert.equal(persisted.isDeleted, true)
@@ -369,7 +376,12 @@ void test('peer fallback persists live edits when the author vanished; viewers n
   })
   const opener = make({ boardId, cloud, room: new FakeRoomTransport(server2, 'user-a') })
   const loaded = await opener.session.load()
-  await waitFor(() => (cloud.heads.get(boardId)?.revision ?? 0) >= 2, 3000, 'recovered and saved')
+  await waitFor(
+    () => (cloud.heads.get(boardId)?.revision ?? 0) >= 2 || (cloud.deltas.get(boardId)?.size ?? 0) > 0,
+    3000,
+    'recovered and saved',
+  )
+  assert.ok((await headElements(cloud, boardId)).some((e) => e.id === 'left'), 'the recovered record is persisted')
   assert.ok(
     loaded.scene.elements.some((e) => e.id === 'left') ||
       opener.remotes.some((u) => u.elements.some((e) => e.id === 'left')),
@@ -537,6 +549,7 @@ void test('opened offline, then online with the download still failing: never sy
   assert.equal(s.session.status$.get().pending, true)
   assert.equal(server.sessions.has(tb.sessionId), false, 'still no room')
   assert.equal(cloud.calls.commit, 1, 'never saved without a base (B10)')
+  assert.equal(cloud.calls.createDelta, 0, 'no delta without a base either (B10)')
 
   cloud.failObjectGets = false // the retry downloads the head: room, save, synced
   await waitFor(() => server.sessions.has(tb.sessionId) && idle(s.session), 6000, 'recovered')
@@ -558,14 +571,15 @@ void test('entering collaboration seeds only unsaved elements, and at most MAX_S
     a.session.saveLocal(scene([el('saved', 1, 1)]))
     await waitFor(() => idle(a.session) && cloud.heads.has(boardId), 3000, 'saved')
     let release!: () => void
-    cloud.commitGate = new Promise((resolve) => (release = resolve)) // keep the new edits unsaved
+    // Keep the new edits unsaved, as a full write or as a delta.
+    cloud.commitGate = cloud.deltaGate = new Promise((resolve) => (release = resolve))
     const fresh = Array.from({ length: unsaved }, (_, i) => el(`n${i}`, 1, 1))
     a.session.saveLocal(scene([el('saved', 1, 1), ...fresh]))
     await new FakeRoomTransport(server, 'user-b').joinSession({ uid: 'user-b', joinedAt: 1, canEdit: true })
     await waitFor(() => a.session.room.mode$.get() === 'collab', 3000, 'collab')
     await sleep(30)
     const seeded = ta.writes.map((write) => write.id)
-    cloud.commitGate = null
+    cloud.commitGate = cloud.deltaGate = null
     release()
     await waitFor(() => idle(a.session), 3000, 'flushed')
     const persisted = (await headElements(cloud, boardId)).length
@@ -576,7 +590,7 @@ void test('entering collaboration seeds only unsaved elements, and at most MAX_S
   assert.deepEqual(few.seeded.sort(byCodeUnit), ['n0', 'n1', 'n2'], 'unsaved elements seeded; saved ones not (B43, B57)')
   const many = await seedsFor(MAX_SEED_ELEMENTS + 1)
   assert.equal(many.seeded.length, 0, 'over the cap nothing is seeded')
-  assert.equal(many.persisted, MAX_SEED_ELEMENTS + 2, 'the flush delivers them through the head')
+  assert.equal(many.persisted, MAX_SEED_ELEMENTS + 2, 'the flush delivers them through the persisted scene')
 })
 
 // ---- Local writes (finding 4) ----

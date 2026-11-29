@@ -5,7 +5,7 @@ import type { SceneActor, SceneBinding } from '../scene-access.js'
 import {
   createSceneObject,
   encodeSceneObject,
-  FORMAT_VERSION,
+  HEAD_WRITE_FORMAT_VERSION,
   pickPersistedAppState,
   SCENE_CONTENT_TYPE,
   sceneObjectPath,
@@ -115,7 +115,7 @@ export async function discardUploads(uploaded: string[]): Promise<void> {
 
 export function newHead(binding: SceneBinding, revision: number, object: StoredScene, scene: SceneObject, uid: string): AdminSceneHead {
   return {
-    formatVersion: FORMAT_VERSION,
+    formatVersion: HEAD_WRITE_FORMAT_VERSION,
     ownerId: binding.ownerId,
     projectId: binding.projectId,
     revision,

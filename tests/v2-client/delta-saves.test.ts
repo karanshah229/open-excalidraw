@@ -113,7 +113,7 @@ void test('flag off: the same edit is a full write (upload + head move), no delt
   await s.load()
   await s.enqueue(scene([el('a', 2, 1, { x: 2 })]), { immediate: true })
   assert.equal(backend.heads.get(boardId)!.revision, 2)
-  assert.equal(backend.heads.get(boardId)!.formatVersion, 2)
+  assert.equal(backend.heads.get(boardId)!.formatVersion, 3, 'head format 3 even with delta writes off')
   assert.equal(deltaCount(backend, boardId), 0)
   assert.equal(backend.calls.createDelta, 0)
   s.dispose()

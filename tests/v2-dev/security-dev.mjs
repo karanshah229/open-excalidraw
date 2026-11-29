@@ -155,10 +155,11 @@ async function matrix(label, actor, board, role, section = 'matrix') {
     return commitHead(actor, b, current.revision, fakeWrite(boardOther.boardId, current.revision + 1))
   })
   await check('fs sceneHeads delete', 'deny', () => fbFs.deleteDoc(fsDoc(actor, 'sceneHeads', b)))
-  await check('fs sceneHeads CAS formatVersion 3 (delta saves)', can(role, EDITORS), async () => {
+  await check('fs sceneHeads CAS formatVersion 2 (an old bundle, delta saves §4.11)', 'deny', async () => {
     const current = await head()
+    // A real object for editors: if the rules wrongly allowed it, the head would still be readable.
     const write = can(role, EDITORS) === 'allow' ? await adminObjectFor(b, current.revision + 1) : fakeWrite(b, current.revision + 1)
-    return commitHead(actor, b, current.revision, write, { extra: { formatVersion: 3 } })
+    return commitHead(actor, b, current.revision, write, { extra: { formatVersion: 2 } })
   })
   await check('fs sceneHeads foldedCount from a client', 'deny', async () => {
     const current = await head()
@@ -341,7 +342,7 @@ if (only.has('matrix')) {
   const F = boardF.boardId
   const createHead = (actor, extra = {}) =>
     fbFs.setDoc(fsDoc(actor, 'sceneHeads', F), {
-      formatVersion: 2,
+      formatVersion: 3,
       ownerId: owner.uid,
       projectId: Q,
       revision: 1,
@@ -361,6 +362,7 @@ if (only.has('matrix')) {
   await L.check('head-create', 'editorInv', 'create head revision 2', 'deny', () => createHead(A.editorInv, { revision: 2, objectPath: format.sceneObjectPath(F, 2, uuid()) }))
   await L.check('head-create', 'editorInv', 'create head foreign ownerId', 'deny', () => createHead(A.editorInv, { ownerId: A.editorInv.uid }))
   await L.check('head-create', 'editorInv', 'create head with lastCheckpointAt', 'deny', () => createHead(A.editorInv, { lastCheckpointAt: fbFs.serverTimestamp() }))
+  await L.check('head-create', 'editorInv', 'create head formatVersion 2 (an old bundle)', 'deny', () => createHead(A.editorInv, { formatVersion: 2 }))
   await L.check('head-create', 'editorInv', 'delta create on a board without a head', 'deny', () => createDeltaAs(A.editorInv, F))
   await L.check('head-create', 'editorInv', 'create head revision 1 (valid)', 'allow', () => createHead(A.editorInv))
 

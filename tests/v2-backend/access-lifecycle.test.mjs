@@ -115,7 +115,7 @@ void describe('(a) project squatting', () => {
     const { boardId, projectId, ownerId } = victim
     const headPath = format.sceneHeadPath(boardId)
     const headFor = (revision, objectPath) => ({
-      formatVersion: 2,
+      formatVersion: 3,
       ownerId,
       projectId,
       revision,

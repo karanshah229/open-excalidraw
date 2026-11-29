@@ -25,6 +25,12 @@ export const SCENE_FORMAT_VERSION = FORMAT_VERSION
  */
 export const HEAD_FORMAT_VERSIONS = [2, 3] as const
 export type HeadFormatVersion = (typeof HEAD_FORMAT_VERSIONS)[number]
+/**
+ * The head format every head writer sends (client full writes, migration), whether or not the tab
+ * writes deltas: every reader applies deltas, so any full write is a valid format 3 head. The rules
+ * accept only this, so an old bundle cannot write a base that ignores pending deltas (design §4.11).
+ */
+export const HEAD_WRITE_FORMAT_VERSION = 3 as const
 export const DAY_MS = 24 * 60 * 60 * 1000
 export const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000
 export const VERSION_TTL_DAYS = 30

@@ -11,6 +11,7 @@ import {
   surelySameContent,
 } from '../../apps/whiteboard/src/features/board-core/merge'
 import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-core/runtime'
+import { readHeadScene } from '../../apps/whiteboard/src/features/board-core/scene-reader-core'
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
 import { ViewIndex } from '../../apps/whiteboard/src/features/board-core/view-index'
 import { MemoryCloudBackend, el, manualActivity, waitFor, type El } from './fakes'
@@ -165,15 +166,17 @@ void test('saveLocal on a big board builds no whole-scene maps per frame; the vi
 
   // Undo back to the committed scene (stroke gone as a never-persisted tombstone): clean (B66).
   await waitFor(() => session.status$.get().kind === 'synced' && !session.status$.get().pending, 3000, 'stroke saved')
-  const head = cloud.heads.get(boardId)!
-  assert.equal(head.elementCount, 3001)
+  // The persisted scene (head object plus pending deltas) holds the stroke.
+  assert.equal((await readHeadScene<El>(cloud, boardId))!.scene.elements.length, 3001)
+  const saves = () => cloud.calls.commit + cloud.calls.createDelta
+  const savesBefore = saves()
   const moved = { ...canvas[10], x: -1, version: 2, versionNonce: 9 }
   const edited = canvas.map((element, i) => (i === 10 ? moved : element))
   session.saveLocal(scene([...edited, { ...stroke }]))
   assert.equal(session.status$.get().pending, true)
   session.saveLocal(scene([...edited.map((element, i) => (i === 10 ? { ...canvas[10], version: 3, versionNonce: 4 } : element)), { ...stroke }]))
   await waitFor(() => !session.status$.get().pending, 3000, 'content back to the head: not dirty (B66)')
-  assert.equal(cloud.heads.get(boardId)!.revision, head.revision, 'nothing saved for an undo to the head')
+  assert.equal(saves(), savesBefore, 'nothing saved for an undo to the persisted scene')
   session.dispose()
 })
 
@@ -259,7 +262,12 @@ void test('open: the downloaded scene is stored on the device after the load, co
     activity: manualActivity(),
     cloudOptions: { debounceMs: 10, minIntervalMs: 0, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 },
   }
-  const writer = createV2BoardSession<El>({ ...base, local: new MemoryKeyValueBackend() })
+  // The writer moves the head on every save (full writes): this test is about remote heads.
+  const writer = createV2BoardSession<El>({
+    ...base,
+    cloudOptions: { ...base.cloudOptions, deltaSaves: false },
+    local: new MemoryKeyValueBackend(),
+  })
   await writer.load()
   writer.saveLocal({ elements: [el('a', 1, 1)], appState: {}, files: {} })
   await writer.flush()

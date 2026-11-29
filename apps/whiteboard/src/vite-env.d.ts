@@ -13,6 +13,9 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_APPCHECK_KEY?: string
   readonly VITE_FIREBASE_APPCHECK_DEBUG_TOKEN?: string
   readonly VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT?: string
-  /** 'true': plain edits save as delta documents (delta saves phase 3, dev flag). */
+  /**
+   * Plain edits save as delta documents by default. 'false' turns delta writes off (escape hatch,
+   * kept for one release); the tab still reads deltas and writes head format 3.
+   */
   readonly VITE_DELTA_SAVES?: string
 }

@@ -5,7 +5,7 @@
  * without emulators.
  */
 import type { Unsubscribe } from './board-session'
-import type { HeadFormatVersion, SaveReason, SceneHead, SceneVersion } from './format'
+import type { HEAD_WRITE_FORMAT_VERSION, SaveReason, SceneHead, SceneVersion } from './format'
 
 export interface HeadWrite {
   objectPath: string
@@ -18,8 +18,8 @@ export interface HeadWrite {
   /** Used only when creating the head: binds the board to its real owner/project (B20). */
   ownerId: string
   projectId: string | null
-  /** 3 from a client that saves deltas (delta saves); 2 when absent. */
-  formatVersion?: HeadFormatVersion
+  /** Head format (HEAD_WRITE_FORMAT_VERSION, 3, when absent; the rules accept only 3). */
+  formatVersion?: typeof HEAD_WRITE_FORMAT_VERSION
 }
 
 /** One delta save as written; the backend adds `createdAt` (server time) and `createdBy`. */

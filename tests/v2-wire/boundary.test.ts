@@ -128,7 +128,8 @@ async function sessionWithHistory() {
     local: new MemoryKeyValueBackend(),
     cloud,
     connectivity: new ManualConnectivity(true),
-    cloudOptions: { debounceMs: 5, conflictBaseMs: 1, retryBaseMs: 5, retryMaxMs: 20 },
+    // Full writes: the fixture needs a history version, which only a head move keeps.
+    cloudOptions: { debounceMs: 5, conflictBaseMs: 1, retryBaseMs: 5, retryMaxMs: 20, deltaSaves: false },
   })
   await session.load()
   session.saveLocal({ elements: [el('a')], appState: {}, files: {} })

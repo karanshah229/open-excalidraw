@@ -196,7 +196,7 @@ void describe('purge of deleted boards', () => {
     const owner = idToken(board.ownerId)
     const headPath = format.sceneHeadPath(board.boardId)
     const headFor = (ownerId, projectId, objectPath) => ({
-      formatVersion: 2,
+      formatVersion: 3,
       ownerId,
       projectId,
       revision: 1,

@@ -49,8 +49,11 @@ import {
 } from './e2e-helpers.mjs'
 import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
-/** Delta saves (phase 3): the runner hands VITE_DELTA_SAVES to Vite, so the app under test saves deltas. */
-const deltaSaves = process.env.VITE_DELTA_SAVES === 'true'
+/**
+ * Delta saves: the app saves deltas by default; the runner hands VITE_DELTA_SAVES to Vite, and 'false'
+ * (the one-release escape hatch) makes the app under test write full saves only.
+ */
+const deltaSaves = process.env.VITE_DELTA_SAVES !== 'false'
 
 /** The default sort order (UTF-16 code units), written out. */
 const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
@@ -1613,14 +1616,15 @@ if (target !== 'dev')
       assert.equal((await adminList(`sceneHeads/${id}/deltas`)).length, 1)
     } else {
       assert.equal(edited.fields.reason.stringValue, 'edit')
+      assert.equal(edited.fields.formatVersion.integerValue, '3', 'a full write with delta writes off is head format 3')
       assert.equal(edited.fields.foldedCount.integerValue, '0')
       assert.ok('nullValue' in edited.fields.foldedThrough)
     }
     await screenshot(owner, out, 'h-deltas')
   })
 
-// Delta saves phase 3: writers save deltas when the build sets VITE_DELTA_SAVES=true (the runner
-// passes the variable to Vite). The compaction and the version are the real triggers.
+// Delta saves: writers save deltas unless the build sets VITE_DELTA_SAVES=false (the runner passes
+// the variable to Vite). The compaction and the version are the real triggers.
 if (deltaSaves && target !== 'dev')
   await scenario(
     'deltawrite',

@@ -9,7 +9,7 @@ import type { CloudBackend } from './cloud-backend'
 import { downloadSceneFiles } from './cloud-files'
 import { emptySceneObject } from './cloud-object'
 import { CloudSceneStore, readCurrentObject, type InitialCloudHead } from './cloud-scene-store'
-import { SCENE_FORMAT_VERSION, type SaveReason, type SceneElement, type SceneHead } from './format'
+import { HEAD_WRITE_FORMAT_VERSION, type SaveReason, type SceneElement, type SceneHead } from './format'
 import { decodeDeltas, foldDeltas, type SceneDelta } from './scene-deltas'
 import { classifyError, errorMessage } from './runtime'
 
@@ -225,7 +225,7 @@ export function migratedHeadFromReply(
     return null
   return {
     head: {
-      formatVersion: SCENE_FORMAT_VERSION,
+      formatVersion: HEAD_WRITE_FORMAT_VERSION, // what the migration wrote
       ownerId,
       projectId,
       revision: revision as number,
