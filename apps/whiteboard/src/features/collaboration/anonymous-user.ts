@@ -49,12 +49,10 @@ const pendingAnonymousSignIns = new WeakMap<Auth, Promise<User | null>>()
  * Guarantees that the same user/visitor gets the identical anonymous avatar across refreshes.
  */
 export function getAnonymousProfile(uid: string): { displayName: string; color: string } {
-  let hash = 0
-  for (let i = 0; i < uid.length; i++) {
-    hash = (hash << 5) - hash + uid.charCodeAt(i)
-    hash |= 0
-  }
-  const positiveHash = Math.abs(hash)
+  // A 32-bit string hash (hash * 31 + code); storing into an Int32Array wraps it to 32 bits.
+  const hash = new Int32Array(1)
+  for (let i = 0; i < uid.length; i++) hash[0] = Math.imul(hash[0], 31) + uid.charCodeAt(i)
+  const positiveHash = Math.abs(hash[0])
   const cityIndex = positiveHash % CITIES.length
   const colorIndex = (positiveHash >> 3) % COLLAB_COLORS.length
 
