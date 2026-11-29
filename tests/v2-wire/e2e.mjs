@@ -222,17 +222,20 @@ function callHold() {
   return hold
 }
 
-/** A page in `context` whose `migrateBoardToV2` calls go through `hold`. Real Firebase stays unreachable. */
+/**
+ * A page in `context` whose `migrateBoardToV2` calls go through `hold`. On the emulators real
+ * Firebase stays unreachable; on dev only that call is intercepted, everything else goes through.
+ */
 async function heldPage(context, role, hold) {
   const page = await context.newPage()
   await page.setViewport({ width: 1400, height: 900 })
   page.on('dialog', (dialog) => dialog.accept())
   page.on('pageerror', (error) => pageErrors.push({ role, error: error.message }))
-  if (target === 'dev') return page
   await page.setRequestInterception(true)
   page.on('request', (request) => {
     const url = new URL(request.url())
-    if (/googleapis\.com|firebaseio\.com|cloudfunctions\.net/.test(url.hostname)) return void request.abort()
+    if (target !== 'dev' && /googleapis\.com|firebaseio\.com|cloudfunctions\.net/.test(url.hostname))
+      return void request.abort()
     if (/migrateBoardToV2/.test(url.pathname)) hold.pass(request)
     else void request.continue().catch(() => {})
   })
