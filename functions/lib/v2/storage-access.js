@@ -21,7 +21,7 @@
  * and policy triggers, synchronously by the sharing callables and the migration callable, and by
  * the operator backfill (scripts/v2/migrate-all.mjs).
  */
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, } from 'firebase-admin/firestore';
 import { compareCodeUnits } from './format.js';
 import { inBatches, ownerBoardOf } from './iterate.js';
 export const STORAGE_ACCESS_COLLECTION = 'storageAccess';
@@ -65,44 +65,65 @@ function sameAccess(left, right) {
     return Object.keys(right).every((key) => JSON.stringify(left[key] ?? null) === JSON.stringify(right[key] ?? null));
 }
 const bindingOf = (data) => data?.ownerId ? { ownerId: String(data.ownerId), projectId: data.projectId ? String(data.projectId) : null } : null;
+/** The board's access computed from its sources, and the access document, as `tx` read them. */
+async function readStorageAccess(tx, boardId, hint) {
+    const db = getFirestore();
+    const accessRef = db.doc(`${STORAGE_ACCESS_COLLECTION}/${boardId}`);
+    const [head, share, existing] = await Promise.all([
+        tx.get(db.doc(`sceneHeads/${boardId}`)),
+        tx.get(db.doc(`boardShares/${boardId}`)),
+        tx.get(accessRef),
+    ]);
+    const binding = bindingOf(head.data()) ?? bindingOf(share.data()) ?? bindingOf(existing.data()) ?? hint ?? null;
+    const [projectMeta, boardMeta, projectShare] = binding?.projectId
+        ? await Promise.all([
+            tx.get(db.doc(`users/${binding.ownerId}/projects/${binding.projectId}`)),
+            tx.get(db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`)),
+            tx.get(db.doc(`projectShares/${binding.projectId}`)),
+        ])
+        : [undefined, undefined, undefined];
+    const access = computeStorageAccess({
+        binding,
+        share: share.data(),
+        projectMeta: projectMeta?.data(),
+        boardMeta: boardMeta?.data(),
+        projectShare: projectShare?.data(),
+    });
+    const stored = { ref: accessRef, data: existing.data() };
+    return { access, stored, current: access ? sameAccess(stored.data, access) : !stored.data };
+}
 /**
  * Recomputes `storageAccess/{boardId}` from the current sources in one transaction. `hint` is the
  * binding of the metadata document that triggered the call; it is used only for a board that has
  * no head, no share policy and no access document yet (a brand-new private board).
+ *
+ * Most calls change nothing (every metadata, policy and head trigger refreshes), so a read-only
+ * transaction checks first: it reads one consistent snapshot without taking locks. A read-write
+ * transaction locks what it reads, `sceneHeads/{id}` included, and the triggers a new board fires
+ * held those locks while the owner's first save wrote the head, which then waited for them. When the
+ * snapshot shows the stored access current, nothing is written: a source written after the
+ * snapshot fires its own trigger, which refreshes again.
  */
 export async function refreshStorageAccess(boardId, hint) {
     const db = getFirestore();
-    const accessRef = db.doc(`${STORAGE_ACCESS_COLLECTION}/${boardId}`);
+    const check = await db.runTransaction((tx) => readStorageAccess(tx, boardId, hint), { readOnly: true });
+    if (check.current)
+        return check.access;
     return db.runTransaction(async (tx) => {
-        const [head, share, existing] = await Promise.all([
-            tx.get(db.doc(`sceneHeads/${boardId}`)),
-            tx.get(db.doc(`boardShares/${boardId}`)),
-            tx.get(accessRef),
-        ]);
-        const binding = bindingOf(head.data()) ?? bindingOf(share.data()) ?? bindingOf(existing.data()) ?? hint ?? null;
-        const [projectMeta, boardMeta, projectShare] = binding?.projectId
-            ? await Promise.all([
-                tx.get(db.doc(`users/${binding.ownerId}/projects/${binding.projectId}`)),
-                tx.get(db.doc(`users/${binding.ownerId}/projects/${binding.projectId}/boards/${boardId}`)),
-                tx.get(db.doc(`projectShares/${binding.projectId}`)),
-            ])
-            : [undefined, undefined, undefined];
-        const access = computeStorageAccess({
-            binding,
-            share: share.data(),
-            projectMeta: projectMeta?.data(),
-            boardMeta: boardMeta?.data(),
-            projectShare: projectShare?.data(),
-        });
-        if (!access) {
-            if (existing.exists)
-                tx.delete(accessRef);
-            return null;
-        }
-        if (!sameAccess(existing.data(), access))
-            tx.set(accessRef, { ...access, updatedAt: FieldValue.serverTimestamp() });
+        const { access, stored } = await readStorageAccess(tx, boardId, hint);
+        writeStorageAccess(tx, stored, access);
         return access;
     });
+}
+/** Writes `access` over `existing` (the access document as the transaction read it); null removes it. */
+export function writeStorageAccess(tx, existing, access) {
+    if (!access) {
+        if (existing.data)
+            tx.delete(existing.ref);
+        return;
+    }
+    if (!sameAccess(existing.data, access))
+        tx.set(existing.ref, { ...access, updatedAt: FieldValue.serverTimestamp() });
 }
 /**
  * Operator backfill: refreshes the access document of every board that has a head, and of every

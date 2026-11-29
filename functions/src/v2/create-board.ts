@@ -17,15 +17,29 @@
  * Only missing documents are created, never updated: the client's own workspace sync later writes
  * (merges) the same metadata as before. A board id already in use (share policy, legacy scene or
  * head) is never claimed here; the regular migration path decides those.
+ *
+ * The same transaction publishes the new board: its share policy, share view and storage access,
+ * exactly what publishBoardPolicy derives from the board document. Publishing it afterwards raced
+ * the publishProjectBoard trigger that the board write fires: both ran the policy transaction over
+ * the same documents, one aborted and retried with backoff, and the first save waited 2-4 s for the
+ * call. Now that trigger and the policy triggers find everything current and write nothing. The
+ * guards are read in this transaction, so they still hold when it commits: no policy for a deleted
+ * project or an inactive board, and a project policy someone else claimed neither names nor blocks.
  */
-import { getFirestore, type DocumentData } from 'firebase-admin/firestore'
+import { getFirestore, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
+import { readPolicyView, writePolicyView, type PolicyViewState } from '../sharing/policy.js'
+import { newBoardPolicy, ownerDisplayName } from '../sharing/publish-board.js'
+import { computeStorageAccess, STORAGE_ACCESS_COLLECTION, writeStorageAccess } from './storage-access.js'
 import { headRef } from './versions.js'
 
 export type FirstOpenMetadata = { project: DocumentData | null; board: DocumentData }
 
 export type FirstOpenOutcome = {
-  /** `created`: this call wrote the board metadata; `present`: it was already in the cloud; `skipped`: id in use. */
+  /**
+   * `created`: this call wrote the board metadata and published the board (policy, share view,
+   * storage access); `present`: the metadata was already in the cloud; `skipped`: id in use.
+   */
   status: 'created' | 'present' | 'skipped'
   /** Documents read (and written) by the transaction, by path; `undefined` = missing. Reused by the migration. */
   docs: Map<string, DocumentData | undefined>
@@ -90,10 +104,44 @@ function projectToCreate(
   return null
 }
 
+type NewBoard = {
+  ids: { ownerId: string; projectId: string; boardId: string }
+  board: DocumentData
+  /** The caller's project: the stored one, or the one this transaction creates. */
+  project: DocumentData
+  projectShare: DocumentData | undefined
+  view: PolicyViewState
+  access: { ref: DocumentReference; data: DocumentData | undefined }
+  displayName: Promise<string | null>
+}
+
 /**
- * Writes the caller's project (if missing) and board metadata (if missing) in one transaction.
- * Throws `failed-precondition` when the parent project is deleted, not the caller's, or missing
- * without metadata to create it.
+ * publishBoardPolicy's publication of a new board, inside the creating transaction: the private
+ * policy (inheriting the project's sharing), its share view and the board's storage access. The
+ * RTDB mirror is not a Firestore document; the call writes it after the commit. Returns the policy.
+ */
+async function publishNewBoard(tx: Transaction, input: NewBoard): Promise<DocumentData> {
+  const { ownerId, projectId, boardId } = input.ids
+  // Only the owner's own project policy counts; one claimed by someone else is ignored.
+  const ownProject = input.projectShare?.ownerId === ownerId ? input.projectShare : undefined
+  const policy = await newBoardPolicy(input.board, ownProject, input.ids, () => input.displayName)
+  tx.create(getFirestore().doc(`boardShares/${boardId}`), policy)
+  writePolicyView(tx, input.view, policy)
+  const access = computeStorageAccess({
+    binding: { ownerId, projectId },
+    share: policy,
+    projectMeta: input.project,
+    boardMeta: input.board,
+    projectShare: input.projectShare,
+  })
+  writeStorageAccess(tx, input.access, access)
+  return policy
+}
+
+/**
+ * Writes the caller's project (if missing) and board metadata (if missing) in one transaction and,
+ * with a new board, publishes it (publishNewBoard). Throws `failed-precondition` when the parent
+ * project is deleted, not the caller's, or missing without metadata to create it.
  */
 export async function ensureFirstOpenMetadata(
   boardId: string,
@@ -104,18 +152,24 @@ export async function ensureFirstOpenMetadata(
   const db = getFirestore()
   const projectRef = db.doc(`users/${uid}/projects/${projectId}`)
   const boardRef = projectRef.collection('boards').doc(boardId)
+  const policyRef = db.doc(`boardShares/${boardId}`)
+  const accessRef = db.doc(`${STORAGE_ACCESS_COLLECTION}/${boardId}`)
   const refs = [
     projectRef,
     boardRef,
     db.doc(`projectShares/${projectId}`),
-    db.doc(`boardShares/${boardId}`),
+    policyRef,
     db.doc(`boardScenes/${boardId}`),
     headRef(boardId),
+    accessRef,
   ]
+  // A new policy needs the owner's name when the project policy has none (always, for a new
+  // project): asked now, in parallel with the transaction's reads. Never rejects.
+  const displayName = ownerDisplayName(uid)
   return db.runTransaction(async (tx) => {
-    const snapshots = await tx.getAll(...refs)
+    const [snapshots, view] = await Promise.all([tx.getAll(...refs), readPolicyView(tx, 'board', boardId)])
     const docs = new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot.data()]))
-    const [project, board, projectShare, boardShare, legacy, head] = snapshots
+    const [project, board, projectShare, boardShare, legacy, head, access] = snapshots
     if (board.exists) return { status: 'present' as const, docs }
     if (boardShare.exists || legacy.exists || head.exists) return { status: 'skipped' as const, docs }
     const newProject = projectToCreate(project.data(), projectShare.data(), uid, metadata)
@@ -125,6 +179,16 @@ export async function ensureFirstOpenMetadata(
     }
     tx.create(boardRef, metadata.board)
     docs.set(boardRef.path, metadata.board)
+    const policy = await publishNewBoard(tx, {
+      ids: { ownerId: uid, projectId, boardId },
+      board: metadata.board,
+      project: newProject ?? project.data()!,
+      projectShare: projectShare.data(),
+      view,
+      access: { ref: accessRef, data: access.data() },
+      displayName,
+    })
+    docs.set(policyRef.path, policy)
     return { status: 'created' as const, docs }
   })
 }

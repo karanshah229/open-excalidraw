@@ -17,6 +17,7 @@ import {
   objectExists,
   PROJECT,
   putSceneObject,
+  RTDB_NS,
   seedBoard,
   unique,
   v2,
@@ -135,4 +136,72 @@ console.log('trigger e2e: download-token revocation trigger OK')
   await eventually(async () => (await clientDownload(file, owner)).status === 200, 'restored project reopens Storage to the owner')
 }
 console.log('trigger e2e: storageAccess triggers and callable OK')
+
+// A board created on a device (migrateBoardToV2 with `create`) racing the real triggers its writes
+// fire (publishProjectBoard, syncBoardShareView, mirrorBoardAccessToRtdb, checkpointSceneHead): the
+// call publishes the board in its creating transaction, so the triggers find everything current.
+{
+  const ownerId = unique('owner')
+  const projectId = unique('project')
+  const boardId = unique('board')
+  const NOW = new Date().toISOString()
+  const project = {
+    id: projectId,
+    name: 'General',
+    ownerId,
+    members: [{ principalId: ownerId, role: 'owner' }],
+    createdAt: NOW,
+    updatedAt: NOW,
+  }
+  const board = {
+    id: boardId,
+    projectId,
+    name: 'Fresh',
+    active: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+    syncStatus: 'synced',
+    revision: 0,
+  }
+  const started = Date.now()
+  const response = await fetch(`http://${functionsHost}/${PROJECT}/us-central1/migrateBoardToV2`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken(ownerId)}` },
+    body: JSON.stringify({ data: { boardId, projectId, create: { project, board } } }),
+  })
+  const body = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.result.metadata, 'created')
+  console.log(`trigger e2e: create call answered in ${Date.now() - started} ms`)
+  const paths = [`boardShares/${boardId}`, `boardShareViews/${boardId}`, `storageAccess/${boardId}`]
+  const snapshots = async () => Promise.all(paths.map((path) => db.doc(path).get()))
+  const [policy, view, access] = await snapshots()
+  assert.equal(policy.data().ownerId, ownerId)
+  assert.equal(view.data().boardName, 'Fresh')
+  assert.equal(access.data().live, true, 'Storage authorizes the owner when the call answers')
+  // The functions emulator's default RTDB namespace depends on the firebase-tools version: read both.
+  const mirrors = await Promise.all(
+    [RTDB_NS, PROJECT].map(async (ns) => {
+      const url = `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST}/boardAccess/${boardId}.json?ns=${ns}`
+      return (await fetch(url, { headers: { Authorization: 'Bearer owner' } })).json()
+    }),
+  )
+  assert.ok(
+    mirrors.some((mirror) => mirror?.ownerId === ownerId && mirror.blocked === false),
+    `RTDB mirror written before the call answers: ${JSON.stringify(mirrors)}`,
+  )
+  // Let the board, policy and head triggers run, then check none of them rewrote anything.
+  const owner = idToken(ownerId)
+  const file = `boards/${boardId}/files/${unique('img')}`
+  assert.equal((await clientUpload(file, owner, new Uint8Array([1, 2, 3]), 'image/png')).status, 200, 'owner uploads')
+  await new Promise((resolve) => setTimeout(resolve, 8000))
+  const after = await snapshots()
+  assert.deepEqual(
+    after.map((snapshot) => snapshot.updateTime?.toMillis()),
+    [policy, view, access].map((snapshot) => snapshot.updateTime.toMillis()),
+    'the triggers wrote nothing',
+  )
+  assert.equal(after[0].data().accessRevision, 1)
+}
+console.log('trigger e2e: create call racing the publish triggers OK')
 process.exit(0)

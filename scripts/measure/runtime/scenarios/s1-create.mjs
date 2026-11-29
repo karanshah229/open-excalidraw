@@ -32,6 +32,9 @@ export async function run(ctx) {
           firstEditToSyncedMs: sync.syncedMs,
           createToSyncedMs: sync.syncedMs === null ? null : upAt + sync.syncedMs - t0,
           createToSettledMs: upAt + sync.settledMs - t0,
+          // Backend requests of the flow, relative to the click on Create (diagnostics).
+          firstEditAtMs: upAt - t0,
+          requests: session.net.timeline(t0),
           network,
           roundTrip,
           errors: session.errors.length,

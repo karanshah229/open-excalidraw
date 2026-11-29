@@ -116,19 +116,26 @@ function writeView(tx, viewRef, current, next) {
     if (!current || !same(current, next))
         tx.set(viewRef, next);
 }
+export async function readPolicyView(tx, kind, targetId) {
+    const viewRef = getFirestore().doc(`${shareViewCollection[kind]}/${targetId}`);
+    const [view, members] = await Promise.all([tx.get(viewRef), tx.get(viewRef.collection('members'))]);
+    return { viewRef, view: view.data(), members: members.docs };
+}
+/** Writes the view of `policy` (none: removes the view) where it differs from `state`. */
+export function writePolicyView(tx, state, policy) {
+    if (policy)
+        writeView(tx, state.viewRef, state.view, publicPolicyView(policy));
+    else if (state.view)
+        tx.delete(state.viewRef);
+    writeMembers(tx, state.viewRef, state.members, policy ? policyMembers(policy) : {});
+}
 /** Idempotently rewrites the PII-free view and member records from the current authoritative policy. */
 export async function syncPolicyView(kind, targetId) {
     const db = getFirestore();
     const mainRef = db.doc(`${kind}Shares/${targetId}`);
-    const viewRef = db.doc(`${shareViewCollection[kind]}/${targetId}`);
     await db.runTransaction(async (tx) => {
-        const [main, view, members] = await Promise.all([tx.get(mainRef), tx.get(viewRef), tx.get(viewRef.collection('members'))]);
-        const policy = main.data();
-        if (policy)
-            writeView(tx, viewRef, view.data(), publicPolicyView(policy));
-        else if (view.exists)
-            tx.delete(viewRef);
-        writeMembers(tx, viewRef, members.docs, policy ? policyMembers(policy) : {});
+        const [main, view] = await Promise.all([tx.get(mainRef), readPolicyView(tx, kind, targetId)]);
+        writePolicyView(tx, view, main.data());
     });
 }
 /**

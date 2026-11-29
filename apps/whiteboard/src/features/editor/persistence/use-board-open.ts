@@ -81,7 +81,8 @@ export function useBoardOpen(options: BoardOpenOptions): BoardOpen {
   const [boardMeta, setBoardMeta] = useState<BoardMeta | null>(null)
   const [presentationConfig, setPresentationConfig] = useState<BoardShareConfig | undefined>()
   const initialHeadRef = useRef<{ boardId: string; at: number; initial: PreparedV2Scene['initial'] } | null>(null)
-  const creationRef = useRef<{ boardId: string; creation: CreatingBoard } | null>(null)
+  // `reread`: the creation produced its head before this open applied its access (see onCreation).
+  const creationRef = useRef<{ boardId: string; creation: CreatingBoard; reread?: boolean } | null>(null)
   const latest = useRef(options)
   latest.current = options
 
@@ -108,6 +109,8 @@ export function useBoardOpen(options: BoardOpenOptions): BoardOpen {
       // Live re-resolution runs on every watched change; an unchanged answer changes nothing.
       if (refresh && JSON.stringify(previous) === JSON.stringify(next)) return
       if (access.kind !== 'allowed') latest.current.unmountCanvas()
+      // Known at once (not only after the render): a creation settling now re-reads as a refresh.
+      openedRef.current = next
       setOpened(next)
       if (access.kind !== 'allowed') return
       // A re-check also carries a rename made elsewhere: collaborators read the policy's name,
@@ -126,13 +129,26 @@ export function useBoardOpen(options: BoardOpenOptions): BoardOpen {
         // The creation call also wrote the board's share policy: read the access again (as after a
         // migration on open), so the board is known shared without waiting for a listener.
         void creation.created.then(() => {
-          if (creationRef.current?.creation === creation) setAccessRevision((revision) => revision + 1)
+          const known = creationRef.current
+          if (known?.creation !== creation) return
+          // Before this open applied its access, a re-read would not be a refresh: it would open the
+          // board again (editor reset and reload), which held the first save ~0.5 s when the call
+          // answered before the access reads (emulators, 2026-11-29). The open re-reads once applied.
+          if (openedRef.current?.boardId === boardId && openedRef.current.access)
+            setAccessRevision((revision) => revision + 1)
+          else known.reread = true
         })
       },
     })
       .then((access) => {
         openMark('opened')
-        if (active) apply(access)
+        if (!active) return
+        apply(access)
+        const known = creationRef.current
+        if (!refresh && known?.boardId === boardId && known.reread) {
+          known.reread = false
+          setAccessRevision((revision) => revision + 1)
+        }
       })
       .catch((error) => {
         console.error('Failed to open board:', error)

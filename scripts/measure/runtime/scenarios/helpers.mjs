@@ -69,7 +69,7 @@ export function compactNetwork(summary) {
   for (const [cat, c] of Object.entries(summary.byCategory)) {
     byCategory[cat] = Object.fromEntries(Object.entries(c).filter(([, v]) => v))
   }
-  return { backend: summary.backend, callables: summary.callables, byCategory }
+  return { backend: summary.backend, callables: summary.callables, preflights: summary.preflights, byCategory }
 }
 
 export const snapshot = (session) => sceneSnapshot(session.page)

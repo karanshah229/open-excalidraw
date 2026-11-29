@@ -20,7 +20,7 @@
 import { getFirestore, type DocumentData, type DocumentReference, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 import { verifiedEmailOf } from '../access-role.js'
-import { publishBoardPolicy } from '../project-access.js'
+import { mirrorCurrentPolicy, publishBoardPolicy } from '../project-access.js'
 import { authorizeScene, type SceneActor, type SceneBinding } from '../scene-access.js'
 import { ensureFirstOpenMetadata, parseFirstOpenMetadata, type FirstOpenOutcome } from './create-board.js'
 import { isBoardId } from './format.js'
@@ -202,8 +202,13 @@ function actorOf(request: CallableRequest): SceneActor {
  * exist (the editor then starts with the live room instead of restarting its session when the
  * metadata trigger lands a second later) and Storage must be able to authorize it. Runs once the
  * caller is authorized, while the head is written.
+ *
+ * A board this call created (`created`) was published by the creating transaction (policy, view,
+ * storage access; create-board.ts): only the RTDB mirror is left. Running publishBoardPolicy again
+ * here is what raced the publishProjectBoard trigger.
  */
-function publishAccess(boardId: string, binding: SceneBinding): Promise<unknown> {
+function publishAccess(boardId: string, binding: SceneBinding, created: boolean): Promise<unknown> {
+  if (created) return mirrorCurrentPolicy('board', boardId)
   return binding.projectId
     ? publishBoardPolicy(binding.ownerId, binding.projectId, boardId)
     : refreshStorageAccess(boardId)
@@ -231,7 +236,7 @@ export const migrateBoardToV2 = onCall(
       projectId,
       // The metadata transaction read the head, legacy head, policies and metadata: no second read.
       prefetched: firstOpen?.docs,
-      onAuthorized: (binding) => publishAccess(boardId, binding),
+      onAuthorized: (binding) => publishAccess(boardId, binding, firstOpen?.status === 'created'),
     })
     return firstOpen ? { ...result, metadata: firstOpen.status } : result
   },

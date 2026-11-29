@@ -7,7 +7,7 @@ import { refreshStorageAccess } from '../v2/storage-access.js';
 import { mirrorCurrentPolicy, syncPolicyView } from './policy.js';
 import { restrictedSharing, timestamp } from './request.js';
 /** The owner's display name for a new policy when no project policy carries one. */
-async function ownerDisplayName(uid) {
+export async function ownerDisplayName(uid) {
     try {
         return (await getAuth().getUser(uid)).displayName || null;
     }
@@ -40,15 +40,18 @@ function updatePublishedPolicy(tx, ref, current, board, key) {
     tx.update(ref, update);
     return true;
 }
-/** A new board policy: private, inheriting the project's sharing. */
-async function newBoardPolicy(board, ownProject, key) {
+/**
+ * A new board policy: private, inheriting the project's sharing. `displayName` is asked only when
+ * the owner's own project policy carries no owner name.
+ */
+export async function newBoardPolicy(board, ownProject, key, displayName = () => ownerDisplayName(key.ownerId)) {
     return {
         boardId: key.boardId,
         projectId: key.projectId,
         ownerId: key.ownerId,
         boardName: board.name,
         // Only the owner's own project policy may supply the name (a claimed project id must not).
-        ownerName: ownProject?.ownerName ?? (await ownerDisplayName(key.ownerId)) ?? 'Owner',
+        ownerName: ownProject?.ownerName ?? (await displayName()) ?? 'Owner',
         ...restrictedSharing(),
         inheritProjectAccess: true,
         sceneId: key.boardId,
@@ -64,7 +67,9 @@ async function newBoardPolicy(board, ownProject, key) {
  * Creates or updates boardShares/{boardId} from the owner's private board document (and its view,
  * RTDB mirror and storage access). Run by the board-metadata trigger, and synchronously by the
  * migration callable on a board's first open so the editor starts with the policy in place
- * instead of restarting its session when the trigger lands a second later. Idempotent.
+ * instead of restarting its session when the trigger lands a second later. Idempotent. A board
+ * created by that callable (`create`) is published in its creating transaction instead
+ * (create-board.ts), so this finds it current.
  */
 export async function publishBoardPolicy(ownerId, projectId, boardId) {
     const db = getFirestore();

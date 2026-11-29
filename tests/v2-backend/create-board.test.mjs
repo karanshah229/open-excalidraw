@@ -6,10 +6,12 @@
  */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { bucket, db, seedBoard, unique, v2 } from './helpers.mjs'
+import { bucket, db, functionsModule, rtdb, seedBoard, unique, v2 } from './helpers.mjs'
 
 const { migrateBoardToV2 } = await v2('migrate')
 const format = await v2('format')
+const { refreshProjectStorageAccess, refreshStorageAccess } = await v2('storage-access')
+const { publishBoardPolicy, syncPolicyView } = await functionsModule('project-access')
 
 const call = (uid, data, email) =>
   migrateBoardToV2.run({ auth: { uid, token: email ? { email, email_verified: true } : {} }, data, rawRequest: {} })
@@ -159,5 +161,187 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
     const other = await seedBoard({ shared: false })
     await assert.rejects(call(unique('stranger'), { boardId: other.boardId, projectId: other.projectId }), fails('permission-denied'))
     assert.equal((await db.doc(`sceneHeads/${other.boardId}`).get()).exists, false)
+  })
+})
+
+/**
+ * The call publishes a board it creates in the creating transaction (create-board.ts). It used to
+ * publish afterwards, racing the publishProjectBoard trigger fired by the board write: both ran the
+ * policy transaction, one aborted and retried with backoff (2-4 s on the first save).
+ */
+describe('migrateBoardToV2 create: the new board is published in the creating transaction', () => {
+  /** Each transaction's attempts, by the function that ran it (this process shares the Admin app). */
+  function countTransactions(onCommitted = () => {}) {
+    const original = db.runTransaction
+    const runs = []
+    db.runTransaction = function (fn, options) {
+      const name = /at (?:async )?(\w+)/.exec(new Error().stack.split('\n')[2] ?? '')?.[1] ?? '?'
+      const run = { name, attempts: 0 }
+      runs.push(run)
+      const counted = (tx) => {
+        run.attempts++
+        return fn(tx)
+      }
+      return original.call(this, counted, options).then((result) => {
+        onCommitted(name, result)
+        return result
+      })
+    }
+    return { runs, restore: () => (db.runTransaction = original) }
+  }
+  const updateTimes = async (boardId) =>
+    Promise.all(
+      [`boardShares/${boardId}`, `boardShareViews/${boardId}`, `storageAccess/${boardId}`].map(
+        async (path) => (await db.doc(path).get()).updateTime?.toMillis() ?? null,
+      ),
+    )
+
+  test('the triggers racing the call (fired the moment the board is written) abort nothing and write nothing', async () => {
+    const { ownerId, projectId, boardId, project, board } = fresh()
+    const triggers = []
+    // What the board, policy and head writes fire, started as soon as the creating transaction
+    // commits (earlier than a real trigger can), twice (triggers are delivered at least once).
+    const counter = countTransactions((name, result) => {
+      if (name !== 'ensureFirstOpenMetadata' || result?.status !== 'created') return
+      for (let i = 0; i < 2; i++)
+        triggers.push(
+          publishBoardPolicy(ownerId, projectId, boardId),
+          syncPolicyView('board', boardId),
+          refreshStorageAccess(boardId),
+        )
+    })
+    let reply
+    try {
+      reply = await call(ownerId, { boardId, projectId, create: { project, board } })
+      await Promise.all(triggers)
+    } finally {
+      counter.restore()
+    }
+    assert.equal(reply.metadata, 'created')
+    assert.equal(triggers.length, 6)
+    assert.deepEqual(
+      counter.runs.filter((run) => run.attempts !== 1),
+      [],
+      'no transaction aborted and retried',
+    )
+    assert.equal(counter.runs.filter((run) => run.name === 'publishBoardPolicy').length, 2, 'only the triggers ran it')
+    const policy = (await db.doc(`boardShares/${boardId}`).get()).data()
+    assert.equal(policy.accessRevision, 1)
+    assert.equal(policy.ownerId, ownerId)
+    assert.equal(policy.projectId, projectId)
+    assert.equal(policy.boardName, board.name)
+    assert.equal(policy.generalAccess, 'restricted')
+    assert.equal(policy.inheritProjectAccess, true)
+    const view = (await db.doc(`boardShareViews/${boardId}`).get()).data()
+    assert.equal(view.ownerId, ownerId)
+    assert.equal(view.boardName, board.name)
+    assert.equal(view.collaborators, undefined, 'the view stays PII-free')
+    const access = (await db.doc(`storageAccess/${boardId}`).get()).data()
+    assert.equal(access.live, true)
+    assert.equal(access.ownerId, ownerId)
+    const mirror = (await rtdb.ref(`boardAccess/${boardId}`).get()).val()
+    assert.equal(mirror.ownerId, ownerId)
+    assert.equal(mirror.blocked, false)
+  })
+
+  test('idempotent: a second call, the triggers and a refresh change nothing', async () => {
+    const { ownerId, projectId, boardId, project, board } = fresh()
+    const first = await call(ownerId, { boardId, projectId, create: { project, board } })
+    assert.equal(first.metadata, 'created')
+    const before = await updateTimes(boardId)
+    assert.ok(
+      before.every((time) => time !== null),
+      'policy, view and storage access exist',
+    )
+    const second = await call(ownerId, { boardId, projectId, create: { project, board } })
+    assert.equal(second.metadata, 'present')
+    assert.equal(second.head.objectPath, first.head.objectPath)
+    await publishBoardPolicy(ownerId, projectId, boardId)
+    await syncPolicyView('board', boardId)
+    await refreshStorageAccess(boardId)
+    assert.deepEqual(await updateTimes(boardId), before)
+    assert.equal((await db.doc(`boardShares/${boardId}`).get()).data().accessRevision, 1)
+  })
+
+  test('a deleted project gets no policy, view or storage access', async () => {
+    const { ownerId, projectId, boardId, project, board } = fresh()
+    await db.doc(`users/${ownerId}/projects/${projectId}`).set({ ...project, deletedAt: new Date().toISOString() })
+    await assert.rejects(
+      call(ownerId, { boardId, projectId, create: { project, board } }),
+      fails('failed-precondition'),
+    )
+    const other = fresh()
+    await db
+      .doc(`projectShares/${other.projectId}`)
+      .set({ ownerId: other.ownerId, deletedAt: new Date().toISOString() })
+    await assert.rejects(
+      call(other.ownerId, {
+        boardId: other.boardId,
+        projectId: other.projectId,
+        create: { project: other.project, board: other.board },
+      }),
+      fails('failed-precondition'),
+    )
+    for (const id of [boardId, other.boardId]) assert.deepEqual(await updateTimes(id), [null, null, null])
+  })
+
+  test('a project deleted while the call runs: nothing is written, or the board closes like any board of the project', async () => {
+    const outcomes = new Set()
+    for (let i = 0; i < 6; i++) {
+      const { ownerId, projectId, boardId, project, board } = fresh()
+      await db.doc(`users/${ownerId}/projects/${projectId}`).set(project)
+      const deletedAt = new Date().toISOString()
+      // The deletion's writes (manageProject delete): project policy, then private project document.
+      const deletion = async () => {
+        await new Promise((resolve) => setTimeout(resolve, i * 15))
+        await db.doc(`projectShares/${projectId}`).set({ ownerId, projectId, deletedAt })
+        await db.doc(`users/${ownerId}/projects/${projectId}`).update({ deletedAt, updatedAt: deletedAt })
+      }
+      const [result] = await Promise.allSettled([
+        call(ownerId, { boardId, projectId, create: { project, board } }),
+        deletion(),
+      ])
+      if (result.status === 'rejected') {
+        assert.equal(result.reason.code, 'failed-precondition', result.reason.stack)
+        assert.equal((await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).get()).exists, false)
+        assert.deepEqual(await updateTimes(boardId), [null, null, null])
+        outcomes.add('refused')
+        continue
+      }
+      // The transaction saw a live project, so the deletion came after it: the deletion's triggers
+      // (project metadata and project policy writes) close the board like any board of the project.
+      outcomes.add('created')
+      await refreshProjectStorageAccess(projectId, [ownerId])
+      assert.equal((await db.doc(`storageAccess/${boardId}`).get()).data().live, false)
+      await refreshStorageAccess(boardId)
+      assert.equal((await db.doc(`storageAccess/${boardId}`).get()).data().live, false)
+      assert.equal((await db.doc(`boardShares/${boardId}`).get()).data().projectId, projectId)
+    }
+    console.log(`deleted-project race outcomes: ${[...outcomes].join(', ')}`)
+  })
+
+  test('a project policy someone else claimed neither names the owner nor grants access', async () => {
+    const { ownerId, projectId, boardId, project, board } = fresh()
+    await db.doc(`projectShares/${projectId}`).set({
+      ownerId: unique('claimer'),
+      projectId,
+      ownerName: 'Mallory',
+      generalAccess: 'anyone_with_link',
+      generalRole: 'editor',
+      invitedEmails: ['mallory@example.com'],
+      collaborators: { 'mallory@example.com': { role: 'editor' } },
+    })
+    const reply = await call(ownerId, { boardId, projectId, create: { project, board } })
+    assert.equal(reply.metadata, 'created')
+    const policy = (await db.doc(`boardShares/${boardId}`).get()).data()
+    assert.notEqual(policy.ownerName, 'Mallory')
+    assert.equal(policy.ownerId, ownerId)
+    assert.notEqual((await db.doc(`boardShareViews/${boardId}`).get()).data().ownerName, 'Mallory')
+    const access = (await db.doc(`storageAccess/${boardId}`).get()).data()
+    assert.equal(access.live, true)
+    assert.equal(access.publicRead, false)
+    assert.equal(access.publicWrite, false)
+    assert.deepEqual(access.readerEmails, [])
+    assert.deepEqual(access.editorEmails, [])
   })
 })

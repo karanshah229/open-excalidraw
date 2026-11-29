@@ -11,15 +11,19 @@ export async function attachRecorder(page, classify) {
   const cdp = await page.createCDPSession()
   await cdp.send('Network.enable', { maxPostDataSize: 0 })
   const events = []
-  const requests = new Map() // requestId -> { cls, received }
+  const requests = new Map() // requestId -> { cls, received, start, preflight }
+  const timings = [] // finished or failed requests: { name, cat, start, end, preflight, failed }
   const sockets = new Map() // requestId -> cls
-  const push = (cls, type, bytes = 0) => events.push({ t: Date.now(), cat: cls.category, name: cls.name, type, bytes })
+  const push = (cls, type, bytes = 0, preflight = false) =>
+    events.push({ t: Date.now(), cat: cls.category, name: cls.name, type, bytes, ...(preflight ? { preflight } : {}) })
 
   cdp.on('Network.requestWillBeSent', async (e) => {
     if (e.request.url.startsWith('data:') || e.request.url.startsWith('blob:')) return
     const cls = classify(e.request.url, e.request.method)
-    requests.set(e.requestId, { cls, received: 0 })
-    push(cls, 'request')
+    // A CORS preflight (OPTIONS) is its own round trip, but not a call: counted apart from callables.
+    const preflight = e.type === 'Preflight' || e.request.method === 'OPTIONS'
+    requests.set(e.requestId, { cls, received: 0, start: Date.now(), preflight })
+    push(cls, 'request', 0, preflight)
     let up = 0
     if (e.request.postDataEntries?.length)
       up = e.request.postDataEntries.reduce((t, p) => t + payloadBytes(p.bytes, true), 0)
@@ -47,9 +51,22 @@ export async function attachRecorder(page, classify) {
     // encodedDataLength here is the total on the wire (incl. headers); add what was not streamed.
     const rest = Math.max(0, e.encodedDataLength - r.received)
     if (rest) push(r.cls, 'down', rest)
+    timings.push({ name: r.cls.name, cat: r.cls.category, start: r.start, end: Date.now(), preflight: r.preflight })
     requests.delete(e.requestId)
   })
-  cdp.on('Network.loadingFailed', (e) => requests.delete(e.requestId))
+  cdp.on('Network.loadingFailed', (e) => {
+    const r = requests.get(e.requestId)
+    if (r)
+      timings.push({
+        name: r.cls.name,
+        cat: r.cls.category,
+        start: r.start,
+        end: Date.now(),
+        preflight: r.preflight,
+        failed: true,
+      })
+    requests.delete(e.requestId)
+  })
   cdp.on('Network.webSocketCreated', (e) => {
     const cls = classify(e.url, 'WS')
     sockets.set(e.requestId, cls)
@@ -71,6 +88,20 @@ export async function attachRecorder(page, classify) {
       for (let i = events.length - 1; i >= 0; i--) if (filter(events[i])) return events[i].t
       return 0
     },
+    /** Backend requests that ended after `since` (ms epoch), times relative to `since`. */
+    timeline(since) {
+      return timings
+        .filter((t) => t.end >= since && t.cat !== 'app' && t.cat !== 'other')
+        .sort((a, b) => a.start - b.start)
+        .map((t) => ({
+          name: t.name.slice(0, 60),
+          cat: t.cat,
+          at: t.start - since,
+          ms: t.end - t.start,
+          ...(t.preflight ? { preflight: true } : {}),
+          ...(t.failed ? { failed: true } : {}),
+        }))
+    },
     summary(from = 0, to = events.length) {
       return summarizeEvents(events.slice(from, to))
     },
@@ -83,6 +114,7 @@ export function summarizeEvents(list) {
   const byCategory = {}
   const callables = {}
   const others = {}
+  const preflights = {}
   for (const ev of list) {
     const c = (byCategory[ev.cat] ??= {
       requests: 0,
@@ -96,7 +128,8 @@ export function summarizeEvents(list) {
     })
     if (ev.type === 'request') {
       c.requests++
-      if (ev.cat === 'callable') callables[ev.name] = (callables[ev.name] || 0) + 1
+      if (ev.preflight) preflights[ev.name] = (preflights[ev.name] || 0) + 1
+      else if (ev.cat === 'callable') callables[ev.name] = (callables[ev.name] || 0) + 1
       if (ev.cat === 'other') others[ev.name] = (others[ev.name] || 0) + 1
     } else if (ev.type === 'up') c.bytesUp += ev.bytes
     else if (ev.type === 'down') c.bytesDown += ev.bytes
@@ -119,6 +152,7 @@ export function summarizeEvents(list) {
       callables: Object.values(callables).reduce((a, b) => a + b, 0),
     },
     callables,
+    preflights,
     byCategory,
     others,
   }
@@ -126,10 +160,16 @@ export function summarizeEvents(list) {
 
 /** Merge summaries from several pages (e.g. both collaboration tabs). */
 export function mergeSummaries(...summaries) {
-  const all = { backend: { requests: 0, bytesUp: 0, bytesDown: 0, callables: 0 }, callables: {}, byCategory: {} }
+  const all = {
+    backend: { requests: 0, bytesUp: 0, bytesDown: 0, callables: 0 },
+    callables: {},
+    preflights: {},
+    byCategory: {},
+  }
   for (const s of summaries) {
     for (const k of Object.keys(all.backend)) all.backend[k] += s.backend[k]
     for (const [n, v] of Object.entries(s.callables)) all.callables[n] = (all.callables[n] || 0) + v
+    for (const [n, v] of Object.entries(s.preflights ?? {})) all.preflights[n] = (all.preflights[n] || 0) + v
     for (const [cat, c] of Object.entries(s.byCategory)) {
       const t = (all.byCategory[cat] ??= {})
       for (const [k, v] of Object.entries(c)) t[k] = (t[k] || 0) + v
