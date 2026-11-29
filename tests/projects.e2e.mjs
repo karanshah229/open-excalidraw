@@ -1,11 +1,15 @@
 import { chromePath, importFile } from './helpers/platform.mjs'
 import { warmFirestoreTriggers } from './helpers/warm-firestore-triggers.mjs'
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
+
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
 
 const require = createRequire(new URL('../functions/package.json', import.meta.url))
 const webRequire = createRequire(new URL('../apps/whiteboard/package.json', import.meta.url))
@@ -50,7 +54,8 @@ const warmup = await warmFirestoreTriggers(db, rtdb)
 console.log(`Firestore triggers warmed in ${warmup.durationMs} ms`)
 const imageData =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOioAAAAASUVORK5CYII='
-const password = 'Project-fixture-123!'
+/** Fixture users' password, generated per run (emulator only). */
+const password = randomBytes(18).toString('base64url')
 const identities = {}
 for (const role of ['owner', 'editor', 'viewer', 'outsider']) {
   const user = await getAuth(admin).createUser({
@@ -683,7 +688,7 @@ try {
       'Done must not resave an already persisted project policy',
     )
     const config = (await db.doc(`projectShares/${project.id}`).get()).data()
-    assert.deepEqual(config.invitedEmails.sort(), [identities.editor.email, identities.viewer.email].sort())
+    assert.deepEqual(config.invitedEmails.sort(byCodeUnit), [identities.editor.email, identities.viewer.email].sort(byCodeUnit))
     assert.equal(config.collaborators?.[identities.editor.email]?.role, 'editor', 'Editor invitation role must persist')
     assert.equal(config.collaborators?.[identities.viewer.email]?.role, 'viewer', 'Viewer invitation role must persist')
     editor = await page('editor')
@@ -1813,7 +1818,7 @@ try {
       const { unzipSync } = webRequire('fflate')
       for (const [index, name] of (await readdir(downloads))
         .filter((name) => name.endsWith('.zip'))
-        .sort()
+        .sort(byCodeUnit)
         .entries()) {
         assert.ok(name.endsWith(`-part-00${index + 1}.zip`))
         const files = unzipSync(await readFile(`${downloads}/${name}`))

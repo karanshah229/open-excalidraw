@@ -39,8 +39,8 @@ async function legacyBoardWithNotes() {
   return { ...board, editorEmail, viewerEmail }
 }
 
-describe('v2 parity: notes, reader migration, rename', () => {
-  test('a viewer migrates a legacy board; migration flattens the legacy note snapshot into the notes documents', async () => {
+void describe('v2 parity: notes, reader migration, rename', () => {
+  void test('a viewer migrates a legacy board; migration flattens the legacy note snapshot into the notes documents', async () => {
     const { boardId, ownerId, viewerEmail, editorEmail } = await legacyBoardWithNotes()
     await assert.rejects(call(migrateBoardToV2, unique('stranger'), { boardId }), fails('permission-denied'))
     const result = await call(migrateBoardToV2, unique('viewer'), { boardId }, viewerEmail)
@@ -65,7 +65,7 @@ describe('v2 parity: notes, reader migration, rename', () => {
     assert.equal((await note(boardId, 'slide-1')).text, 'v2 text')
   })
 
-  test('notes on a migrated board: revision-checked, idempotent writes; legacy head untouched; list and read agree', async () => {
+  void test('notes on a migrated board: revision-checked, idempotent writes; legacy head untouched; list and read agree', async () => {
     const { boardId, ownerId, editorEmail, viewerEmail } = await legacyBoardWithNotes()
     await call(migrateBoardToV2, ownerId, { boardId })
     const legacyBefore = (await db.doc(`boardScenes/${boardId}`).get()).data()
@@ -89,7 +89,7 @@ describe('v2 parity: notes, reader migration, rename', () => {
     await assert.rejects(call(slideNotes, unique('viewer'), { operation: 'write', ...write, mutationId: unique('m') }, viewerEmail), fails('permission-denied'))
   })
 
-  test('v2 versions keep the notes of their time', async () => {
+  void test('v2 versions keep the notes of their time', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const { boardId, ownerId, projectId } = await seedBoard({ members: { [editorEmail]: 'editor' } })
     const editor = unique('editor')
@@ -112,7 +112,7 @@ describe('v2 parity: notes, reader migration, rename', () => {
     assert.deepEqual(missing.notes, {})
   })
 
-  test('renameBoardV2: editors rename (metadata + share policy) like v1; viewers and strangers cannot', async () => {
+  void test('renameBoardV2: editors rename (metadata + share policy) like v1; viewers and strangers cannot', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const viewerEmail = `${unique('vw')}@example.com`.toLowerCase()
     const { boardId, ownerId, projectId } = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })

@@ -17,6 +17,9 @@ import {
   v2,
 } from './helpers.mjs'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
+
 const { cleanupBoard } = await v2('cleanup-board')
 const { runSceneCleanup } = await v2('cleanup-scheduled')
 const { removeIf, recordPersistedByHead } = await v2('room-cleanup')
@@ -40,8 +43,8 @@ const version = (revision, object, { expiresAtMs, fileIds = [], label = null } =
   expiresAt: expiresAtMs === null ? null : Timestamp.fromMillis(expiresAtMs ?? NOW + 20 * DAY),
 })
 
-describe('cleanupBoard', () => {
-  test('expired versions go (object first), retained versions keep their objects and images (B30)', async () => {
+void describe('cleanupBoard', () => {
+  void test('expired versions go (object first), retained versions keep their objects and images (B30)', async () => {
     const board = await seedBoard()
     const { boardId } = board
     const imgHead = unique('imgHead')
@@ -97,7 +100,7 @@ describe('cleanupBoard', () => {
     assert.equal(third.orphanSceneObjectsDeleted + third.orphanFilesDeleted + third.expiredVersionsDeleted, 0)
   })
 
-  test('fails closed when the head object cannot be read: no image is deleted', async () => {
+  void test('fails closed when the head object cannot be read: no image is deleted', async () => {
     const board = await seedBoard()
     const corrupt = await putSceneObject(board.boardId, 1, null, { raw: new Uint8Array([9, 9, 9]) })
     await db.doc(format.sceneHeadPath(board.boardId)).set(headDoc({ ...board, revision: 1, object: corrupt, updatedAtMs: NOW }))
@@ -107,8 +110,8 @@ describe('cleanupBoard', () => {
   })
 })
 
-describe('runSceneCleanup', () => {
-  test('one failing board is logged and skipped; the run continues and saves its cursor', async () => {
+void describe('runSceneCleanup', () => {
+  void test('one failing board is logged and skipped; the run continues and saves its cursor', async () => {
     const bad = await seedBoard()
     const corrupt = await putSceneObject(bad.boardId, 1, null, { raw: new Uint8Array([1]) })
     await db.doc(format.sceneHeadPath(bad.boardId)).set(headDoc({ ...bad, revision: 1, object: corrupt, updatedAtMs: NOW }))
@@ -139,7 +142,7 @@ describe('runSceneCleanup', () => {
     assert.equal(thrown.boardsFailed, all)
   })
 
-  test('bounded runs resume from the cursor and wrap around', async () => {
+  void test('bounded runs resume from the cursor and wrap around', async () => {
     const visited = []
     const cursorDocPath = `system/${unique('v2cleanup')}`
     const fake = async (boardId) => {
@@ -157,8 +160,8 @@ describe('runSceneCleanup', () => {
   })
 })
 
-describe('room cleanup', () => {
-  test('B22: a conditional transaction on a cold cache does not abort on the initial null', async () => {
+void describe('room cleanup', () => {
+  void test('B22: a conditional transaction on a cold cache does not abort on the initial null', async () => {
     const ref = rtdb.ref(`rooms/${unique('cold')}/elements/e1`)
     await ref.set({ version: 1, versionNonce: 1, data: '{}', updatedBy: 'u', updatedAt: 1 })
     // The broken pattern (abort when the first callback sees null) leaves the record behind.
@@ -182,7 +185,7 @@ describe('room cleanup', () => {
     assert.equal((await ref.get()).exists(), true)
   })
 
-  test('recordPersistedByHead follows LWW (version, then lower nonce)', () => {
+  void test('recordPersistedByHead follows LWW (version, then lower nonce)', () => {
     const head = { id: 'a', version: 3, versionNonce: 5 }
     assert.equal(recordPersistedByHead({ version: 2, versionNonce: 100 }, head), true)
     assert.equal(recordPersistedByHead({ version: 3, versionNonce: 5 }, head), true)
@@ -192,7 +195,7 @@ describe('room cleanup', () => {
     assert.equal(recordPersistedByHead({ version: 1, versionNonce: 0 }, undefined), false, 'not in head = unpersisted')
   })
 
-  test('abandoned rooms lose records the head contains; unpersisted records and active rooms stay', async () => {
+  void test('abandoned rooms lose records the head contains; unpersisted records and active rooms stay', async () => {
     const board = await seedBoard()
     const head = await putSceneObject(board.boardId, 4, {
       elements: [element('e1', { version: 3, versionNonce: 5 }), element('e2', { version: 2, versionNonce: 1 })],
@@ -207,12 +210,12 @@ describe('room cleanup', () => {
     const result = await cleanupBoard(board.boardId, NOW)
     assert.deepEqual(result.room, { state: 'cleaned', removedRecords: 1, keptRecords: 2, removedPresence: 1 })
     const after = (await room.get()).val()
-    assert.deepEqual(Object.keys(after.elements).sort(), ['e2', 'e3'])
+    assert.deepEqual(Object.keys(after.elements).sort(byCodeUnit), ['e2', 'e3'])
     assert.equal(after.presence, undefined)
 
     await room.child('sessions/s2').set({ uid: 'u', joinedAt: 1 })
     const active = await cleanupBoard(board.boardId, NOW)
     assert.deepEqual(active.room, { state: 'active', sessions: 1 })
-    assert.deepEqual(Object.keys((await room.child('elements').get()).val()).sort(), ['e2', 'e3'])
+    assert.deepEqual(Object.keys((await room.child('elements').get()).val()).sort(byCodeUnit), ['e2', 'e3'])
   })
 })

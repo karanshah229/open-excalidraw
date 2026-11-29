@@ -47,6 +47,9 @@ import {
 } from './e2e-helpers.mjs'
 import { rectangle, seedLegacyBoard } from './legacy-fixture.mjs'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
+
 const out = fileURLToPath(new URL(`../../.system_generated/v2-wire/${target === 'dev' ? 'e2e-dev' : 'e2e'}/`, import.meta.url))
 await mkdir(out, { recursive: true })
 const only =
@@ -481,7 +484,7 @@ await scenario(
                     ...e,
                     x: e.x + 5 + index,
                     version: e.version + 1,
-                    versionNonce: Math.floor(Math.random() * 2 ** 31),
+                    versionNonce: crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31,
                   }
                 : e,
             ),
@@ -711,7 +714,7 @@ await scenario('history', 'history list/preview/restore while a collaborator edi
   await setOffline(guest, false)
   await waitForSynced(guest, 40000)
   trace('history 6')
-  const expected = JSON.stringify([...new Set([...versionLive, 'concurrent-guest'])].sort())
+  const expected = JSON.stringify([...new Set([...versionLive, 'concurrent-guest'])].sort(byCodeUnit))
   const liveOf = () =>
     JSON.stringify(
       window.__excalidrawAPI

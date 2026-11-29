@@ -145,7 +145,7 @@ async function sizeArea() {
       await owner.evaluate((id) => {
         const api = window.__excalidrawAPI
         const els = api.getSceneElementsIncludingDeleted().map((e) =>
-          e.id === id ? { ...e, x: e.x + 30, version: e.version + 1, versionNonce: (Math.random() * 2 ** 31) | 0, updated: Date.now() } : e,
+          e.id === id ? { ...e, x: e.x + 30, version: e.version + 1, versionNonce: crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31, updated: Date.now() } : e,
         )
         api.updateScene({ elements: els, captureUpdate: 'IMMEDIATELY' })
       }, `s${n}-0`)

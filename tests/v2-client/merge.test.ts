@@ -35,7 +35,7 @@ import { bytesToDataUrl, dataUrlToBytes } from '../../apps/whiteboard/src/featur
 import { SceneContentTracker } from '../../apps/whiteboard/src/features/board-core/dirty'
 import { el } from './fakes'
 
-test('LWW: higher version wins, tie goes to lower nonce, inputs not mutated (B15, B39, B42)', () => {
+void test('LWW: higher version wins, tie goes to lower nonce, inputs not mutated (B15, B39, B42)', () => {
   const local = [el('a', 2, 50), el('b', 3, 10), el('c', 1, 1)]
   const remote = [el('a', 3, 99), el('b', 3, 5), el('d', 1, 1)]
   const before = JSON.stringify(local)
@@ -60,14 +60,14 @@ test('LWW: higher version wins, tie goes to lower nonce, inputs not mutated (B15
   assert.equal(winsOver(el('x', 1, 5), el('x', 1, 5)), false, 'identical stamps do not replace')
 })
 
-test('stale half-finished gesture never beats the final element (B39)', () => {
+void test('stale half-finished gesture never beats the final element (B39)', () => {
   const intermediate = el('a', 7, 300, { x: 50 })
   const final = el('a', 8, 900, { x: 100 })
   assert.equal(mergeElements([intermediate], [final])[0].x, 100)
   assert.equal(mergeElements([final], [intermediate])[0].x, 100)
 })
 
-test('tombstone pruning past the horizon; undated tombstones kept', () => {
+void test('tombstone pruning past the horizon; undated tombstones kept', () => {
   const now = Date.now()
   const elements = [
     el('old', 3, 1, { isDeleted: true, updated: now - 31 * DAY_MS }),
@@ -81,7 +81,7 @@ test('tombstone pruning past the horizon; undated tombstones kept', () => {
   )
 })
 
-test('stale local base past the horizon re-bases instead of resurrecting', () => {
+void test('stale local base past the horizon re-bases instead of resurrecting', () => {
   const now = Date.now()
   const baseTime = now - 40 * DAY_MS
   const local = [
@@ -98,7 +98,7 @@ test('stale local base past the horizon re-bases instead of resurrecting', () =>
   assert.equal(rebaseStaleLocal(local, cloud, now - DAY_MS, now).length, 3)
 })
 
-test('restore transform bumps above current and tombstones absent elements (ADR §2.2, B05)', () => {
+void test('restore transform bumps above current and tombstones absent elements (ADR §2.2, B05)', () => {
   let nonce = 1000
   const current = [el('a', 10, 1, { x: 5 }), el('b', 4, 1), el('gone', 2, 1, { isDeleted: true })]
   const version = [el('a', 3, 7, { x: 1 }), el('c', 6, 7)]
@@ -122,7 +122,7 @@ test('restore transform bumps above current and tombstones absent elements (ADR 
   assert.equal(mergeElements(restored, [later]).find((e) => e.id === 'a')!.x, 99)
 })
 
-test('persisted-version tracking finds only local versions newer than the head', () => {
+void test('persisted-version tracking finds only local versions newer than the head', () => {
   const head = buildVersionIndex([el('a', 2, 5), el('b', 3, 5)])
   const local = [el('a', 2, 5), el('b', 3, 4), el('c', 1, 1), el('a2', 1, 1)]
   assert.deepEqual(
@@ -131,7 +131,7 @@ test('persisted-version tracking finds only local versions newer than the head',
   )
 })
 
-test('VersionGuard bumps deletions / resurrections that kept their version, idempotently (B36, B38)', () => {
+void test('VersionGuard bumps deletions / resurrections that kept their version, idempotently (B36, B38)', () => {
   let nonce = 1
   const guard = new VersionGuard(() => nonce++)
   guard.observe([el('a', 5, 100)])
@@ -150,7 +150,7 @@ test('VersionGuard bumps deletions / resurrections that kept their version, idem
   assert.equal(guard.normalize([el('a', 9, 1)]).bumped.length, 0)
 })
 
-test('content signatures ignore transport fields; canonical JSON sorts keys (B22, B35)', () => {
+void test('content signatures ignore transport fields; canonical JSON sorts keys (B22, B35)', () => {
   assert.equal(
     contentSignature(el('a', 1, 1, { updated: 1 })),
     contentSignature(el('a', 9, 7, { updated: 2, lastModifiedBy: 'x' })),
@@ -175,7 +175,7 @@ test('content signatures ignore transport fields; canonical JSON sorts keys (B22
   )
 })
 
-test('format: paths, gzip codec round trip, validation', async () => {
+void test('format: paths, gzip codec round trip, validation', async () => {
   assert.equal(sceneHeadPath('b1'), 'sceneHeads/b1')
   assert.equal(versionPath('b1', 3), 'sceneHeads/b1/versions/3')
   assert.equal(sceneObjectPath('b1', 4, 'uuid-0001'), 'boards/b1/scenes/4-uuid-0001.json.gz')
@@ -203,7 +203,7 @@ test('format: paths, gzip codec round trip, validation', async () => {
   )
 })
 
-test('wire format: ASCII-escaped JSON keeps Unicode (B33); complete elements only (B44); clean payloads (B53)', () => {
+void test('wire format: ASCII-escaped JSON keeps Unicode (B33); complete elements only (B44); clean payloads (B53)', () => {
   const element = el('u', 1, 1, { text: '日本語 😀 \u{1F600}' })
   const data = serializeElement(element)
   assert.ok(
@@ -227,7 +227,7 @@ test('wire format: ASCII-escaped JSON keeps Unicode (B33); complete elements onl
   assert.deepEqual(dataUrlToBytes(bytesToDataUrl(bytes, 'image/png')), { bytes, mimeType: 'image/png' })
 })
 
-test('VersionGuard.normalize costs what changed, not the scene size (dev stress finding 4)', () => {
+void test('VersionGuard.normalize costs what changed, not the scene size (dev stress finding 4)', () => {
   // Elements whose content reads are counted: a content signature reads every field.
   let reads = 0
   const counted = (id: string) => {
@@ -251,7 +251,7 @@ test('VersionGuard.normalize costs what changed, not the scene size (dev stress 
   assert.equal(bumped[0].version, 2)
 })
 
-test('off-thread scene decode: chunked result equals decodeSceneObject; scene errors stay SceneFormatError', async () => {
+void test('off-thread scene decode: chunked result equals decodeSceneObject; scene errors stay SceneFormatError', async () => {
   const { encodeSceneObject, decodeSceneObject: decode, SceneFormatError } = await import(
     '../../apps/whiteboard/src/features/board-core/format'
   )

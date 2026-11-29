@@ -29,6 +29,9 @@ import { effectiveShareRole } from '../../apps/whiteboard/src/features/editor/pe
 import { readV1CloudDraft } from '../../apps/whiteboard/src/features/editor/persistence/v2/legacy-draft'
 import { MemoryCloudBackend, el, waitFor } from '../v2-client/fakes'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const status = (kind: SyncStatus['kind'], pending = false, extra: Partial<SyncStatus> = {}): SyncStatus => ({
   kind,
   pending,
@@ -38,7 +41,7 @@ const status = (kind: SyncStatus['kind'], pending = false, extra: Partial<SyncSt
 })
 const open = { readOnly: false, presentation: false, accessDenied: false }
 
-test('SyncStatus maps to the existing status labels', () => {
+void test('SyncStatus maps to the existing status labels', () => {
   assert.equal(editorStatusFromSync(status('loading')), 'Loading board')
   assert.equal(editorStatusFromSync(status('synced')), 'Synced')
   assert.equal(editorStatusFromSync(status('saved-locally', true)), 'Saving')
@@ -53,7 +56,7 @@ test('SyncStatus maps to the existing status labels', () => {
   assert.equal(editorStatusFromSync(status('synced'), { projectDeleted: true }), 'Project deleted')
 })
 
-test('close warning follows pending cloud changes only (B67, contract 44)', () => {
+void test('close warning follows pending cloud changes only (B67, contract 44)', () => {
   assert.equal(hasUnsavedV2Changes(status('synced'), open), false, 'opening a board never warns')
   assert.equal(hasUnsavedV2Changes(status('saved-locally', true), open), true)
   assert.equal(hasUnsavedV2Changes(status('offline', true), open), true)
@@ -66,7 +69,7 @@ test('close warning follows pending cloud changes only (B67, contract 44)', () =
   assert.equal(syncErrorText(status('synced')), null)
 })
 
-test('role arithmetic: strongest of direct and inherited grants', () => {
+void test('role arithmetic: strongest of direct and inherited grants', () => {
   const policy = (extra: Record<string, unknown>) =>
     ({
       boardId: 'b',
@@ -136,7 +139,7 @@ async function sessionWithHistory() {
   return { boardId, cloud, session }
 }
 
-test('history source: current entry first, cloud versions, preview never writes (B26)', async () => {
+void test('history source: current entry first, cloud versions, preview never writes (B26)', async () => {
   const { cloud, session } = await sessionWithHistory()
   let restored = 0
   const source = createV2HistorySource({
@@ -165,7 +168,7 @@ test('history source: current entry first, cloud versions, preview never writes 
   session.dispose()
 })
 
-test('history source: restore applies the result, resolves when durable, and wins LWW', async () => {
+void test('history source: restore applies the result, resolves when durable, and wins LWW', async () => {
   const { boardId, cloud, session } = await sessionWithHistory()
   let applied: any = null
   const source = createV2HistorySource({
@@ -185,7 +188,7 @@ test('history source: restore applies the result, resolves when durable, and win
   session.dispose()
 })
 
-test('scene reader: whole-scene commit binds owner/project, reads back with images', async () => {
+void test('scene reader: whole-scene commit binds owner/project, reads back with images', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = 'copy-1'
   const png = 'data:image/png;base64,iVBORw0KGgo='
@@ -209,7 +212,7 @@ test('scene reader: whole-scene commit binds owner/project, reads back with imag
   assert.deepEqual(read?.missingFileIds, [])
 })
 
-test('scene reader: a missing cloud image is reported; export fails unless local bytes cover it (B80)', async () => {
+void test('scene reader: a missing cloud image is reported; export fails unless local bytes cover it (B80)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = 'missing-image-1'
   const png = 'data:image/png;base64,iVBORw0KGgo='
@@ -230,7 +233,7 @@ test('scene reader: a missing cloud image is reported; export fails unless local
   cloud.objects.delete(fileObjectPath(boardId, 'shown'))
   cloud.objects.delete(fileObjectPath(boardId, 'deleted-only'))
   const read = (await readHeadScene(cloud, boardId))!
-  assert.deepEqual([...read.missingFileIds].sort(), ['deleted-only', 'shown'])
+  assert.deepEqual([...read.missingFileIds].sort(byCodeUnit), ['deleted-only', 'shown'])
   assert.equal(read.scene.files.shown, undefined, 'a missing image never blocks the scene read')
   assert.deepEqual(unavailableImageIds(read.scene, read.missingFileIds), ['shown'], 'only images live elements show')
   // Retained local bytes (known files) cover the gap: nothing is missing.
@@ -238,7 +241,7 @@ test('scene reader: a missing cloud image is reported; export fails unless local
   assert.deepEqual(unavailableImageIds(withLocal.scene, withLocal.missingFileIds), [])
 })
 
-test('scene reader: a denied commit rejects instead of retrying forever', async () => {
+void test('scene reader: a denied commit rejects instead of retrying forever', async () => {
   const cloud = new MemoryCloudBackend()
   await commitWholeScene(
     cloud,
@@ -258,7 +261,7 @@ test('scene reader: a denied commit rejects instead of retrying forever', async 
   )
 })
 
-test('reconnect: a transient head re-read failure is retried, then pending edits are saved (B60)', async () => {
+void test('reconnect: a transient head re-read failure is retried, then pending edits are saved (B60)', async () => {
   const boardId = `recover-${++n}`
   const cloud = new MemoryCloudBackend()
   const connectivity = new ManualConnectivity(true)
@@ -289,7 +292,7 @@ test('reconnect: a transient head re-read failure is retried, then pending edits
   session.dispose()
 })
 
-test('history source: previews carry the speaker notes of the version and of the current entry', async () => {
+void test('history source: previews carry the speaker notes of the version and of the current entry', async () => {
   const { session } = await sessionWithHistory()
   const asked: { id: string; createdAt: number }[] = []
   const source = createV2HistorySource({
@@ -347,7 +350,7 @@ test('history source: previews carry the speaker notes of the version and of the
   session.dispose()
 })
 
-test('v1 local drafts: only unsynced shared drafts and owned scenes with unacknowledged scene changes import', async () => {
+void test('v1 local drafts: only unsynced shared drafts and owned scenes with unacknowledged scene changes import', async () => {
   const png = 'data:image/png;base64,iVBORw0KGgo='
   const sources = (options: { shared?: any; outbox?: any[]; committed?: any }) => ({
     readSharedDraft: async () => options.shared,
@@ -390,7 +393,7 @@ test('v1 local drafts: only unsynced shared drafts and owned scenes with unackno
     }),
   )
   assert.deepEqual(
-    both?.elements.map((e) => `${e.id}:${e.version}`).sort(),
+    both?.elements.map((e) => `${e.id}:${e.version}`).sort(byCodeUnit),
     ['own:3', 'shared:1'],
     'drafts merge LWW',
   )
@@ -401,7 +404,7 @@ test('v1 local drafts: only unsynced shared drafts and owned scenes with unackno
   )
 })
 
-test('the empty starting version of a new board is "Board created", not an import', () => {
+void test('the empty starting version of a new board is "Board created", not an import', () => {
   const base = { id: '1', revision: 1, createdAt: 0, createdBy: 'u', label: null, reason: 'migrate' as const }
   const created = toHistoryEntry({ ...base, elementCount: 0 }, false)
   assert.equal(created.name, 'Board created')

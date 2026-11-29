@@ -24,6 +24,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createWriteStream, mkdirSync, openSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { taskkillExe } from '../helpers/platform.mjs'
 import { assertDevProject, base, cleanupDevTestData, createTestUser, devAdmin, devWebConfig, repoRoot } from './dev-env.mjs'
 
 const args = process.argv.slice(2)
@@ -120,7 +121,7 @@ async function ensureDevServer() {
 function stopDevServer() {
   if (!devServer) return
   // Synchronous: the runner exits right after, which would abandon an async taskkill.
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(devServer.pid), '/t', '/f'], { stdio: 'ignore' })
+  if (process.platform === 'win32') spawnSync(taskkillExe, ['/pid', String(devServer.pid), '/t', '/f'], { stdio: 'ignore' })
   else devServer.kill('SIGTERM')
 }
 

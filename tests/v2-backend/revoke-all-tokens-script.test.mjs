@@ -62,8 +62,14 @@ async function boardWithObjects(count) {
   return { ...board, owner, objects }
 }
 
-describe('scripts/v2/revoke-all-download-tokens.mjs', () => {
-  test('requires an explicit project and refuses production without the extra flag', async () => {
+/** The script output never contains a download token of the given objects. */
+function assertNoTokenPrinted(output, objects) {
+  for (const { tokens } of objects)
+    for (const token of tokens) assert.ok(!output.includes(token), 'no token is printed')
+}
+
+void describe('scripts/v2/revoke-all-download-tokens.mjs', () => {
+  void test('requires an explicit project and refuses production without the extra flag', async () => {
     assert.throws(() => parseArgs([]), /--project <id> is required/)
     assert.throws(() => parseArgs(['--project', PRODUCTION_PROJECT]), /refusing to run against production/)
     assert.throws(() => parseArgs(['--project', PRODUCTION_PROJECT, '--apply']), /refusing to run against production/)
@@ -82,7 +88,7 @@ describe('scripts/v2/revoke-all-download-tokens.mjs', () => {
     assert.match(refused.output, /refusing to run against production/)
   })
 
-  test('dry run writes nothing; --apply revokes every old token; a re-run is harmless', async () => {
+  void test('dry run writes nothing; --apply revokes every old token; a re-run is harmless', async () => {
     const first = await boardWithObjects(3)
     const second = await boardWithObjects(1)
     const boards = [first, second].sort((a, b) => (a.boardId < b.boardId ? -1 : 1))
@@ -102,8 +108,7 @@ describe('scripts/v2/revoke-all-download-tokens.mjs', () => {
     assert.match(dry.output, /"boards":2,/, dry.output)
     for (const { path, tokens } of allObjects)
       assert.equal(await fetchWithToken(path, tokens[0]), 200, 'dry run revoked nothing')
-    for (const { tokens } of allObjects)
-      for (const token of tokens) assert.ok(!dry.output.includes(token), 'no token is printed')
+    assertNoTokenPrinted(dry.output, allObjects)
 
     const applied = await runScript(['--project', PROJECT, '--apply', ...scope])
     assert.equal(applied.code, 0, applied.output)
@@ -111,8 +116,7 @@ describe('scripts/v2/revoke-all-download-tokens.mjs', () => {
       assert.match(applied.output, new RegExp(`revoked\\s+${board.boardId} objects=${board.objects.length} tokens=`))
     for (const { path, tokens } of allObjects)
       for (const token of tokens) assert.equal(await fetchWithToken(path, token), 403, `old token refused for ${path}`)
-    for (const { tokens } of allObjects)
-      for (const token of tokens) assert.ok(!applied.output.includes(token), 'no token is printed')
+    assertNoTokenPrinted(applied.output, allObjects)
 
     // People with access keep their rule-checked reads (getBytes) and only see fresh tokens.
     for (const board of boards)

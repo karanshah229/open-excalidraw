@@ -455,6 +455,8 @@ export async function rapidArea(ctx) {
 async function simulateSaveLoop(p, secs) {
   const { CloudSceneStore } = await import('/src/features/board-core/cloud-scene-store.ts')
   const delay = (ms) => new Promise((r) => setTimeout(r, ms))
+  /** A version nonce in [0, 1e9). */
+  const nonce = () => crypto.getRandomValues(new Uint32Array(1))[0] % 1e9
   let head = null
   const objects = new Map()
   const stats = { commits: [], uploads: 0, upBytes: 0, conflicts: 0 }
@@ -515,7 +517,7 @@ async function simulateSaveLoop(p, secs) {
       let v = 1
       while (Date.now() < strokeEnd) {
         points.push([points.length * 2, Math.sin(points.length / 4) * 10])
-        const el = { id, type: 'freedraw', x: 0, y: stroke * 20, width: points.length * 2, height: 20, version: v++, versionNonce: (Math.random() * 1e9) | 0, isDeleted: false, index: `c${String(stroke).padStart(4, '0')}`, points: points.map((q) => [...q]) }
+        const el = { id, type: 'freedraw', x: 0, y: stroke * 20, width: points.length * 2, height: 20, version: v++, versionNonce: nonce(), isDeleted: false, index: `c${String(stroke).padStart(4, '0')}`, points: points.map((q) => [...q]) }
         elements = [...elements.filter((e) => e.id !== id), el]
         void store.enqueue({ elements, appState: {}, files: {} })
         edits++
@@ -524,7 +526,7 @@ async function simulateSaveLoop(p, secs) {
       }
     } else {
       const i = edits % base.length
-      elements = elements.map((e) => (e.id === `b${i}` ? { ...e, x: e.x + 1, version: e.version + 1, versionNonce: (Math.random() * 1e9) | 0 } : e))
+      elements = elements.map((e) => (e.id === `b${i}` ? { ...e, x: e.x + 1, version: e.version + 1, versionNonce: nonce() } : e))
       void store.enqueue({ elements, appState: {}, files: {} })
       edits++
       lastEditAt = Date.now()
@@ -747,6 +749,10 @@ function diffStamps(a, b) {
 }
 
 async function editLoop(me, ms, movesOnly = false) {
+  /** Uniform in [0, 1), like Math.random. */
+  const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
+  /** A version nonce in [0, 2^31). */
+  const nonce = () => crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31
   // The shared dev server can hot-reload a page; wait until the canvas is back.
   for (let i = 0; i < 600 && !(window.__excalidrawAPI && window.__setUserInteracted); i++) await new Promise((r) => setTimeout(r, 100))
   const api = window.__excalidrawAPI
@@ -755,14 +761,14 @@ async function editLoop(me, ms, movesOnly = false) {
   const deleted = []
   let k = 0
   let ops = 0
-  const bump = (e, patch) => ({ ...e, ...patch, version: e.version + 1, versionNonce: (Math.random() * 2 ** 31) | 0, updated: Date.now() })
+  const bump = (e, patch) => ({ ...e, ...patch, version: e.version + 1, versionNonce: nonce(), updated: Date.now() })
   if (movesOnly) {
     // Pre-create 5 own elements one by one (staggered), then only move/re-text.
     for (let i = 0; i < 5; i++) {
       const id = `${me}-${k++}`
       created.push(id)
-      api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), { id, type: 'rectangle', x: Math.round(Math.random() * 3000), y: Math.round(Math.random() * 2000), width: 60, height: 40, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, index: null, roundness: null, seed: 1, version: 1, versionNonce: (Math.random() * 2 ** 31) | 0, isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false }], captureUpdate: 'IMMEDIATELY' })
-      await new Promise((res) => setTimeout(res, 1500 + Math.random() * 1500))
+      api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), { id, type: 'rectangle', x: Math.round(random() * 3000), y: Math.round(random() * 2000), width: 60, height: 40, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, index: null, roundness: null, seed: 1, version: 1, versionNonce: nonce(), isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false }], captureUpdate: 'IMMEDIATELY' })
+      await new Promise((res) => setTimeout(res, 1500 + random() * 1500))
     }
     await new Promise((res) => setTimeout(res, 8000))
   }
@@ -772,33 +778,33 @@ async function editLoop(me, ms, movesOnly = false) {
     const mine = els.filter((e) => e.id.startsWith(`${me}-`) && !e.isDeleted)
     const shapes = els.filter((e) => e.id.startsWith('shared-') && !e.isDeleted && e.type !== 'text')
     const texts = els.filter((e) => e.id.startsWith('shared-') && !e.isDeleted && e.type === 'text')
-    const r = Math.random()
+    const r = random()
     let next
     if (!movesOnly && (r < 0.35 || mine.length < 3)) {
       const id = `${me}-${k++}`
       created.push(id)
       next = [
         ...els,
-        { id, type: 'rectangle', x: Math.round(Math.random() * 3000), y: Math.round(Math.random() * 2000), width: 60, height: 40, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, index: null, roundness: null, seed: 1, version: 1, versionNonce: (Math.random() * 2 ** 31) | 0, isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false },
+        { id, type: 'rectangle', x: Math.round(random() * 3000), y: Math.round(random() * 2000), width: 60, height: 40, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, index: null, roundness: null, seed: 1, version: 1, versionNonce: nonce(), isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false },
       ]
     } else if (r < 0.55 || (movesOnly && r < 0.65)) {
-      const t = mine[(Math.random() * mine.length) | 0]
+      const t = mine[Math.floor(random() * mine.length)]
       next = els.map((e) => (e.id === t.id ? bump(e, { x: e.x + 7, y: e.y + 3 }) : e))
     } else if (r < 0.65) {
-      const t = mine[(Math.random() * mine.length) | 0]
+      const t = mine[Math.floor(random() * mine.length)]
       deleted.push(t.id)
       next = els.map((e) => (e.id === t.id ? bump(e, { isDeleted: true }) : e))
     } else if (r < 0.85 && shapes.length) {
-      const t = shapes[(Math.random() * shapes.length) | 0]
+      const t = shapes[Math.floor(random() * shapes.length)]
       next = els.map((e) => (e.id === t.id ? bump(e, { x: e.x + 5 }) : e))
     } else if (texts.length) {
-      const t = texts[(Math.random() * texts.length) | 0]
+      const t = texts[Math.floor(random() * texts.length)]
       const text = `${me} edit ${ops}`
       next = els.map((e) => (e.id === t.id ? bump(e, { text, originalText: text }) : e))
     } else continue
     api.updateScene({ elements: next, captureUpdate: 'IMMEDIATELY' })
     ops++
-    await new Promise((res) => setTimeout(res, 300 + Math.random() * 500))
+    await new Promise((res) => setTimeout(res, 300 + random() * 500))
   }
   const own = {}
   for (const e of api.getSceneElementsIncludingDeleted()) if (e.id.startsWith(`${me}-`)) own[e.id] = { x: e.x, y: e.y, d: Boolean(e.isDeleted) }

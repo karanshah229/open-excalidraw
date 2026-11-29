@@ -14,7 +14,7 @@ function setup() {
   return { session, count: () => notified }
 }
 
-test('scene session publishes on any id, version, versionNonce, isDeleted, theme, background or files change', () => {
+void test('scene session publishes on any id, version, versionNonce, isDeleted, theme, background or files change', () => {
   const { session, count } = setup()
   const appState = { viewBackgroundColor: '#fff', theme: 'light' as const }
   const a = element('a')
@@ -49,7 +49,7 @@ test('scene session publishes on any id, version, versionNonce, isDeleted, theme
   assert.equal(session.getSnapshot().background, '#000')
 })
 
-test('scene session: an element mutated in place (Excalidraw mutateElement) is still seen as a change', () => {
+void test('scene session: an element mutated in place (Excalidraw mutateElement) is still seen as a change', () => {
   const { session, count } = setup()
   const appState = { viewBackgroundColor: '#fff' }
   const stroke = element('s')

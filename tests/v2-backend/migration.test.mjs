@@ -21,8 +21,8 @@ const fails = (code) => (error) => {
 const download = async (path) => format.decodeSceneObject(new Uint8Array((await bucket.file(path).download())[0]))
 const listScenes = async (boardId) => (await bucket.getFiles({ prefix: format.sceneObjectPrefix(boardId) }))[0].map((file) => file.name)
 
-describe('migrateBoardToV2', () => {
-  test('chunked legacy board with history, a named version, an image and version notes', async () => {
+void describe('migrateBoardToV2', () => {
+  void test('chunked legacy board with history, a named version, an image and version notes', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const viewerEmail = `${unique('vw')}@example.com`.toLowerCase()
     const { boardId, ownerId, projectId } = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })
@@ -121,7 +121,7 @@ describe('migrateBoardToV2', () => {
     assert.equal(outcome.keptBecause, 'migrated')
   })
 
-  test('a corrupt legacy head revision fails the migration and writes nothing', async () => {
+  void test('a corrupt legacy head revision fails the migration and writes nothing', async () => {
     const { boardId, ownerId, projectId } = await seedBoard()
     await seedLegacyChunkedBoard({ ownerId, projectId, boardId, revisions: [{ scene: { elements: [element('A')], appState: {}, files: {} } }] })
     const head = (await db.doc(`boardScenes/${boardId}`).get()).data()
@@ -131,7 +131,7 @@ describe('migrateBoardToV2', () => {
     assert.deepEqual(await listScenes(boardId), [])
   })
 
-  test('embedded-only board: data URL image, normalized versions, concurrent calls', async () => {
+  void test('embedded-only board: data URL image, normalized versions, concurrent calls', async () => {
     const board = await seedBoard()
     const { boardId, ownerId, projectId } = board
     const fileId = unique('embedded')
@@ -159,7 +159,7 @@ describe('migrateBoardToV2', () => {
     assert.equal((await db.collection(format.sceneVersionsPath(boardId)).get()).size, 0)
   })
 
-  test('embedded scenes on the share and the private board merge by LWW', async () => {
+  void test('embedded scenes on the share and the private board merge by LWW', async () => {
     const { boardId, ownerId, projectId } = await seedBoard()
     await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
       scene: { elements: [element('A', { version: 2 }), element('P')], appState: { theme: 'dark' }, files: {} },
@@ -175,7 +175,7 @@ describe('migrateBoardToV2', () => {
     assert.deepEqual(scene.appState, { theme: 'dark', viewBackgroundColor: '#111111' })
   })
 
-  test('never copies an image from another board or an arbitrary path', async () => {
+  void test('never copies an image from another board or an arbitrary path', async () => {
     const victim = await seedBoard()
     const victimFile = unique('secret')
     const victimPath = `users/${victim.ownerId}/boards/${victim.boardId}/assets/${victimFile}`
@@ -193,7 +193,7 @@ describe('migrateBoardToV2', () => {
     assert.equal(await objectExists(format.fileObjectPath(board.boardId, victimFile)), false)
   })
 
-  test('rejects invalid ids and unauthenticated calls', async () => {
+  void test('rejects invalid ids and unauthenticated calls', async () => {
     await assert.rejects(call(migrateBoardToV2, 'u', { boardId: '../x' }), fails('invalid-argument'))
     await assert.rejects(migrateBoardToV2.run({ data: { boardId: 'abc' }, rawRequest: {} }), fails('unauthenticated'))
   })

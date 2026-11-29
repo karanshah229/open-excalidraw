@@ -492,16 +492,17 @@ async function seedChunked({ ownerId, projectId, boardId, revisions, headNotes }
       entries.push([`boardScenes/${boardId}/noteRevisions/${notesRevisionId}`, { pageCount: 1, createdAt: nowIso() }])
     }
     if (index === revisions.length - 1) continue
+    const notesRef = notesRevisionId ? { notesRevisionId } : {}
     entries.push([`boardScenes/${boardId}/versions/entry_${index}`, {
       sceneRevisionId: revisionId,
       sceneGeneration: 1,
       serverCreatedAt: Timestamp.fromDate(revision.createdAt),
       expiresAt: Timestamp.fromMillis(revision.createdAt.getTime() + 30 * DAY),
       actorUid: ownerId,
-      ...(notesRevisionId ? { notesRevisionId } : {}),
+      ...notesRef,
     }])
     if (revision.named)
-      entries.push([`boardScenes/${boardId}/versions/named_${index}`, { kind: 'named', revisionId, generation: 1, name: revision.named, createdAt: Timestamp.fromDate(revision.createdAt), createdBy: ownerId, ...(notesRevisionId ? { notesRevisionId } : {}) }])
+      entries.push([`boardScenes/${boardId}/versions/named_${index}`, { kind: 'named', revisionId, generation: 1, name: revision.named, createdAt: Timestamp.fromDate(revision.createdAt), createdBy: ownerId, ...notesRef }])
   }
   if (headNotes) {
     const snapshot = Object.fromEntries(Object.entries(headNotes).map(([slide, text]) => [slide, { text, revision: 1, updatedAt: '2026-11-01T00:00:00.000Z' }]))

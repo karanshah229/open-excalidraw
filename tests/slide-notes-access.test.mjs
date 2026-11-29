@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 const require = createRequire(new URL('../functions/package.json', import.meta.url))
 const { initializeApp } = require('firebase-admin/app'),
@@ -16,7 +17,7 @@ const ids = { owner: `notes-owner-${suffix}`, editor: `notes-editor-${suffix}`, 
 const tokens = {}
 for (const [role, uid] of Object.entries(ids)) {
   const email = `${uid}@example.com`,
-    password = 'EmulatorOnly123!'
+    password = randomBytes(18).toString('base64url') // per run; never stored
   await auth.createUser({ uid, email, emailVerified: true, password })
   const response = await fetch(
     `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=emulator-only`,

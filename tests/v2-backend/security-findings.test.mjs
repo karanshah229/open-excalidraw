@@ -47,8 +47,8 @@ async function readTokens(path, token) {
 const fetchWithToken = async (path, downloadToken) =>
   (await fetch(`${objectUrl(path)}?alt=media&token=${encodeURIComponent(downloadToken)}`)).status
 
-describe('#11 download tokens do not outlive read access', () => {
-  test('readAccessNarrowed: only changes that can remove a reader trigger revocation', () => {
+void describe('#11 download tokens do not outlive read access', () => {
+  void test('readAccessNarrowed: only changes that can remove a reader trigger revocation', () => {
     const base = {
       ownerId: 'o',
       projectId: 'p',
@@ -73,7 +73,7 @@ describe('#11 download tokens do not outlive read access', () => {
     assert.equal(narrowed({ ...base, ownerId: 'x' }), true, 'owner changed')
   })
 
-  test('a reader-minted token stops working once link access is revoked; owners keep rule-checked reads', async () => {
+  void test('a reader-minted token stops working once link access is revoked; owners keep rule-checked reads', async () => {
     const board = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'editor' })
     const bind = { ownerId: board.ownerId, projectId: board.projectId }
     const reader = idToken(unique('link_reader'))
@@ -116,7 +116,7 @@ describe('#11 download tokens do not outlive read access', () => {
     assert.deepEqual(await revoke.revokeBoardDownloadTokens(unique('empty_board')), { objects: 0, tokens: 0 })
   })
 
-  test('revoking a project link strips tokens of the boards that inherit it', async () => {
+  void test('revoking a project link strips tokens of the boards that inherit it', async () => {
     const ownerId = unique('owner')
     const projectId = unique('project')
     const boardId = unique('board')
@@ -159,10 +159,10 @@ describe('#11 download tokens do not outlive read access', () => {
   })
 })
 
-describe('#13 room session joinedAt is server time and canEdit needs write access', () => {
+void describe('#13 room session joinedAt is server time and canEdit needs write access', () => {
   const serverTime = { '.sv': 'timestamp' }
 
-  test('joinedAt: server time on create; never earlier on update', async () => {
+  void test('joinedAt: server time on create; never earlier on update', async () => {
     const board = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'viewer' })
     const viewerUid = unique('link_viewer')
     const viewer = idToken(viewerUid)
@@ -201,7 +201,7 @@ describe('#13 room session joinedAt is server time and canEdit needs write acces
     await rtdb.ref(sessions).remove()
   })
 
-  test('canEdit: true only for callers with write access; false or absent for anyone who may join', async () => {
+  void test('canEdit: true only for callers with write access; false or absent for anyone who may join', async () => {
     const editorEmail = `${unique('editor')}@example.com`.toLowerCase()
     const viewerEmail = `${unique('viewer')}@example.com`.toLowerCase()
     const board = await seedBoard({ members: { [editorEmail]: 'editor', [viewerEmail]: 'viewer' } })

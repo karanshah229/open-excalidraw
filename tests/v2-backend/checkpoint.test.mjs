@@ -6,7 +6,7 @@ import { db, element, headDoc, imageElement, MINUTE, objectExists, putSceneObjec
 const { decideKeepPrevious, processHeadWrite } = await v2('checkpoint-trigger')
 const format = await v2('format')
 
-test('decideKeepPrevious policy (ADR 008 §2.2)', () => {
+void test('decideKeepPrevious policy (ADR 008 §2.2)', () => {
   const T = 1_000_000_000
   const base = { beforeReason: 'edit', afterReason: 'edit', afterUpdatedAtMs: T, latestVersionCreatedAtMs: T - MINUTE }
   assert.equal(decideKeepPrevious(base), null, 'recent checkpoint -> delete')
@@ -19,8 +19,8 @@ test('decideKeepPrevious policy (ADR 008 §2.2)', () => {
   assert.equal(decideKeepPrevious({ ...base, afterReason: 'bogus' }), null, 'unknown reason counts as edit')
 })
 
-describe('processHeadWrite', () => {
-  test('a sequence of saves keeps checkpoints every 5 minutes and deletes the rest', async () => {
+void describe('processHeadWrite', () => {
+  void test('a sequence of saves keeps checkpoints every 5 minutes and deletes the rest', async () => {
     const board = await seedBoard()
     const T0 = Date.UTC(2026, 10, 1, 10, 0, 0)
     const heads = []
@@ -86,7 +86,7 @@ describe('processHeadWrite', () => {
     assert.equal((await processHeadWrite(board.boardId, heads[7], { ...heads[7], elementCount: 9 })).previous, 'unchanged')
   })
 
-  test('concurrent duplicate deliveries create one version and do not fail', async () => {
+  void test('concurrent duplicate deliveries create one version and do not fail', async () => {
     const board = await seedBoard()
     const T0 = Date.UTC(2026, 10, 2)
     const o1 = await putSceneObject(board.boardId, 1, { elements: [element('a')] })
@@ -99,7 +99,7 @@ describe('processHeadWrite', () => {
     assert.equal((await db.collection(format.sceneVersionsPath(board.boardId)).get()).size, 1)
   })
 
-  test('never deletes the object the current head points at (stale event)', async () => {
+  void test('never deletes the object the current head points at (stale event)', async () => {
     const board = await seedBoard()
     const T0 = Date.UTC(2026, 10, 3)
     const o1 = await putSceneObject(board.boardId, 1, { elements: [element('a')] })
@@ -115,7 +115,7 @@ describe('processHeadWrite', () => {
     assert.ok(await objectExists(o2.path))
   })
 
-  test('never deletes an object referenced by any version', async () => {
+  void test('never deletes an object referenced by any version', async () => {
     const board = await seedBoard()
     const T0 = Date.UTC(2026, 10, 4)
     const shared = await putSceneObject(board.boardId, 2, { elements: [element('a')] })
@@ -129,7 +129,7 @@ describe('processHeadWrite', () => {
     assert.ok(await objectExists(shared.path))
   })
 
-  test('ignores object paths of other boards and handles missing or corrupt objects', async () => {
+  void test('ignores object paths of other boards and handles missing or corrupt objects', async () => {
     const board = await seedBoard()
     const other = await seedBoard()
     const T0 = Date.UTC(2026, 10, 5)

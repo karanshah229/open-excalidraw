@@ -24,22 +24,27 @@ function referenceKind(
   return pending ? 'saved-locally' : 'synced'
 }
 
-test('cloudSyncStatus kind matches the previous logic for every combination', () => {
+/** Every combination of one value from each list (cartesian product), first list outermost. */
+function product(lists: readonly (readonly unknown[])[]): unknown[][] {
+  return lists.reduce<unknown[][]>((acc, list) => acc.flatMap((prefix) => list.map((value) => [...prefix, value])), [[]])
+}
+
+void test('cloudSyncStatus kind matches the previous logic for every combination', () => {
   const phases = ['idle', 'saving', 'error', 'offline', 'blocked', 'conflict'] as CloudState['phase'][]
   const readOnly: (ReadOnlyReason | null)[] = [null, 'blocked', 'invalid-scene', 'reconnecting', 'not-downloaded']
+  const both = [true, false]
+  // Same order as nested loops over phase, hasBase, creating, sessionReadOnly, online, pending.
+  const combinations = product([phases, both, both, readOnly, both, both]) as [
+    CloudState['phase'], boolean, boolean, ReadOnlyReason | null, boolean, boolean,
+  ][]
   let cases = 0
-  for (const phase of phases)
-    for (const hasBase of [true, false])
-      for (const creating of [true, false])
-        for (const sessionReadOnly of readOnly)
-          for (const online of [true, false])
-            for (const pending of [true, false]) {
-              const cloud = { phase, hasBase, creating, pending, revision: null, error: null } as unknown as CloudState
-              const input = { cloud, sessionReadOnly, readOnly: sessionReadOnly, online, localPending: false }
-              const label = JSON.stringify({ phase, hasBase, creating, sessionReadOnly, online, pending })
-              assert.equal(cloudSyncStatus(input).kind, referenceKind(cloud, sessionReadOnly, online, pending), label)
-              cases++
-            }
+  for (const [phase, hasBase, creating, sessionReadOnly, online, pending] of combinations) {
+    const cloud = { phase, hasBase, creating, pending, revision: null, error: null } as unknown as CloudState
+    const input = { cloud, sessionReadOnly, readOnly: sessionReadOnly, online, localPending: false }
+    const label = JSON.stringify({ phase, hasBase, creating, sessionReadOnly, online, pending })
+    assert.equal(cloudSyncStatus(input).kind, referenceKind(cloud, sessionReadOnly, online, pending), label)
+    cases++
+  }
   assert.equal(cases, 480)
 })
 
@@ -57,7 +62,7 @@ function referenceProfile(uid: string): { displayName: string; color: string } {
   }
 }
 
-test('getAnonymousProfile gives every uid the same name and colour as before', () => {
+void test('getAnonymousProfile gives every uid the same name and colour as before', () => {
   const uids = ['', 'a', 'zZ9', 'x'.repeat(200), '\u{1F600}é￿']
   let seed = 7
   const random = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32

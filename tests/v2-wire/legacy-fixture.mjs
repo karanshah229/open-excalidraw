@@ -18,6 +18,9 @@
 // (tests/v2-dev/e2e-dev-adapter.mjs; same document shapes, test-user boards only).
 import { createHash } from 'node:crypto'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
+
 const defaults = {
   host: `127.0.0.1:${process.env.V2_FIRESTORE_PORT ?? '9920'}`,
   project: process.env.V2_PROJECT ?? 'demo-image-persistence',
@@ -127,7 +130,7 @@ export function canonicalStringify(value) {
     if (!isObject(item)) return item
     return Object.fromEntries(
       Object.keys(item)
-        .sort()
+        .sort(byCodeUnit)
         .filter((key) => item[key] !== undefined)
         .map((key) => [key, normalise(item[key])]),
     )

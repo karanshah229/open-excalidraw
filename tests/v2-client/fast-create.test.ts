@@ -18,6 +18,9 @@ import { creatingBoard } from '../../apps/whiteboard/src/features/editor/persist
 import type { MigrationOutcome } from '../../apps/whiteboard/src/features/scenes/scene-reader-v2'
 import { MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from './fakes'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 }
 let n = 0
 const newBoard = () => `fast-${++n}`
@@ -30,7 +33,7 @@ async function serverCreatesHead(backend: MemoryCloudBackend, id: string): Promi
   if (existing) return { head: structuredClone(existing) } // "present": the client downloads it
   const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await writer.load()
-  writer.enqueue(scene([]), { force: true })
+  void writer.enqueue(scene([]), { force: true })
   await waitFor(() => backend.heads.get(id)?.revision === 1, 3000, 'server head')
   writer.dispose()
   return { head: structuredClone(backend.heads.get(id)!), object: EMPTY }
@@ -80,12 +83,12 @@ async function headIds(backend: MemoryCloudBackend, id: string) {
   const head = backend.heads.get(id)
   if (!head) return null
   const object = await decodeSceneObject(backend.objects.get(head.objectPath)!)
-  return object.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort()
+  return object.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort(byCodeUnit)
 }
 
-const ids = (elements: readonly El[]) => elements.map((e) => e.id).sort()
+const ids = (elements: readonly El[]) => elements.map((e) => e.id).sort(byCodeUnit)
 
-test('opens at once before the head exists; edits wait for it, then are saved through the CAS on the created head', async () => {
+void test('opens at once before the head exists; edits wait for it, then are saved through the CAS on the created head', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const { attempts, creation } = manualCreation()
@@ -112,7 +115,7 @@ test('opens at once before the head exists; edits wait for it, then are saved th
   session.dispose()
 })
 
-test('reload before the head exists: the device copy reopens with the edit, which reaches the head once it exists', async () => {
+void test('reload before the head exists: the device copy reopens with the edit, which reaches the head once it exists', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const local = new MemoryKeyValueBackend()
@@ -137,7 +140,7 @@ test('reload before the head exists: the device copy reopens with the edit, whic
   after.session.dispose()
 })
 
-test('offline: the board opens and edits are kept; the head is created once the network is back', async () => {
+void test('offline: the board opens and edits are kept; the head is created once the network is back', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const connectivity = new ManualConnectivity(false)
@@ -160,7 +163,7 @@ test('offline: the board opens and edits are kept; the head is created once the 
   session.dispose()
 })
 
-test('a failing creation is retried (backoff, and at once on focus); "error" meanwhile, never synced; nothing is lost', async () => {
+void test('a failing creation is retried (backoff, and at once on focus); "error" meanwhile, never synced; nothing is lost', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const { attempts, creation } = manualCreation()
@@ -187,7 +190,7 @@ test('a failing creation is retried (backoff, and at once on focus); "error" mea
   session.dispose()
 })
 
-test('a second client opening the board while it is being created converges (CAS conflict merged)', async () => {
+void test('a second client opening the board while it is being created converges (CAS conflict merged)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const a = manualCreation()
@@ -217,7 +220,7 @@ test('a second client opening the board while it is being created converges (CAS
   second.session.dispose()
 })
 
-test('a refused creation shows "blocked", keeps the edits on the device and commits nothing; a reconcile tries again', async () => {
+void test('a refused creation shows "blocked", keeps the edits on the device and commits nothing; a reconcile tries again', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const local = new MemoryKeyValueBackend()
@@ -248,14 +251,14 @@ test('a refused creation shows "blocked", keeps the edits on the device and comm
   session.dispose()
 })
 
-test('a head created with content elsewhere is downloaded and merged LWW with the edits made here', async () => {
+void test('a head created with content elsewhere is downloaded and merged LWW with the edits made here', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   // Another tab created the head and saved "x" before this tab's call answered.
   await serverCreatesHead(backend, id)
   const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await other.load()
-  other.enqueue(scene([el('x')]))
+  void other.enqueue(scene([el('x')]))
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   other.dispose()
   const { attempts, creation } = manualCreation()
@@ -271,12 +274,12 @@ test('a head created with content elsewhere is downloaded and merged LWW with th
   session.dispose()
 })
 
-test('the store never assumes an empty base while the head is being created (B10), even on flush and refresh', async () => {
+void test('the store never assumes an empty base while the head is being created (B10), even on flush and refresh', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   store.awaitHead()
-  store.enqueue(scene([el('a')]))
+  void store.enqueue(scene([el('a')]))
   await store.flush()
   await store.refreshFromServer() // a reconnect re-read finds no head
   assert.equal(store.state$.get().hasBase, false)
@@ -294,7 +297,7 @@ test('the store never assumes an empty base while the head is being created (B10
 const emptyHead = { revision: 1, objectPath: 'boards/x/scenes/1-a.json.gz' } as never
 const migrated = (empty = true): MigrationOutcome => ({ status: 'migrated', head: emptyHead, empty })
 
-test('board creation: the call started with the access reads answers the first attempt; a known empty head needs no download', async () => {
+void test('board creation: the call started with the access reads answers the first attempt; a known empty head needs no download', async () => {
   let creates = 0
   let migrates = 0
   const board = creatingBoard(Promise.resolve(migrated()), {
@@ -308,7 +311,7 @@ test('board creation: the call started with the access reads answers the first a
   await board.created
 })
 
-test('board creation: a failed or offline first call is made again; a skipped one falls back to the metadata sync', async () => {
+void test('board creation: a failed or offline first call is made again; a skipped one falls back to the metadata sync', async () => {
   const calls: string[] = []
   const offline = creatingBoard(Promise.resolve({ status: 'skipped', reason: 'offline' }), {
     create: async () => (calls.push('create'), migrated()),
@@ -327,7 +330,7 @@ test('board creation: a failed or offline first call is made again; a skipped on
   assert.ok(head && head !== 'denied' && !head.object, 'an existing head is downloaded')
 })
 
-test('board creation: a refused migration is a denial; a failure rejects (the session retries); not settled until a head', async () => {
+void test('board creation: a refused migration is a denial; a failure rejects (the session retries); not settled until a head', async () => {
   const denied = creatingBoard(Promise.resolve(null), {
     create: async () => ({ status: 'skipped', reason: 'permission-denied' }),
     migrate: async () => ({ status: 'skipped', reason: 'permission-denied' }),

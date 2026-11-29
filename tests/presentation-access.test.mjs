@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 const require = createRequire(new URL('../functions/package.json', import.meta.url))
 const { initializeApp, deleteApp } = require('firebase-admin/app')
@@ -18,7 +19,7 @@ const tokens = {},
 for (const role of ['owner', 'viewer', 'presenter']) {
   const uid = `${role}-${suffix}`,
     email = `${uid}@example.test`,
-    password = 'EmulatorOnly123!'
+    password = randomBytes(18).toString('base64url') // per run; never stored
   uids[role] = uid
   await auth.createUser({ uid, email, password, emailVerified: true })
   const response = await fetch(

@@ -55,8 +55,8 @@ async function clientPatch(path, token, data, serverTime = []) {
   return { status: response.status, body: await response.text() }
 }
 
-describe('rules without the v1 core', () => {
-  test('board metadata never carries a scene; renames still work', async () => {
+void describe('rules without the v1 core', () => {
+  void test('board metadata never carries a scene; renames still work', async () => {
     const { boardId, ownerId, projectId } = await seedBoard()
     const token = idToken(ownerId)
     const boardPath = `users/${ownerId}/projects/${projectId}/boards/${boardId}`
@@ -71,7 +71,7 @@ describe('rules without the v1 core', () => {
     ok(await clientWrite(created, token, { name: 'New', projectId, active: true }, { exists: false, serverTime: [] }), 'create metadata')
   })
 
-  test('boardShares is written by functions only (editors rename through renameBoardV2)', async () => {
+  void test('boardShares is written by functions only (editors rename through renameBoardV2)', async () => {
     const editorEmail = `${unique('ed')}@example.com`.toLowerCase()
     const { boardId, ownerId } = await seedBoard({ members: { [editorEmail]: 'editor' } })
     const editor = idToken(unique('editor'), { email: editorEmail })
@@ -84,7 +84,7 @@ describe('rules without the v1 core', () => {
     }
   })
 
-  test('legacy Storage and RTDB paths are closed to clients', async () => {
+  void test('legacy Storage and RTDB paths are closed to clients', async () => {
     const { boardId, ownerId } = await seedBoard({ generalAccess: 'anyone_with_link', generalRole: 'editor' })
     const token = idToken(ownerId)
     denied(await clientUpload(`boards/${boardId}/snapshots/${unique('snap')}`, token, Buffer.from('{}'), 'application/json'), 'snapshot upload')
@@ -98,7 +98,7 @@ describe('rules without the v1 core', () => {
   })
 })
 
-describe('v2 rules changes from the integration', () => {
+void describe('v2 rules changes from the integration', () => {
   const storageBase = () => `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${BUCKET}/o`
   const getMetadata = async (path, token) => {
     const response = await fetch(`${storageBase()}/${encodeURIComponent(path)}`, {
@@ -107,7 +107,7 @@ describe('v2 rules changes from the integration', () => {
     return { status: response.status, body: await response.text() }
   }
 
-  test('getMetadata of a missing file: readers get not-found, others are denied', async () => {
+  void test('getMetadata of a missing file: readers get not-found, others are denied', async () => {
     const viewerEmail = `${unique('viewer')}@example.com`.toLowerCase()
     const board = await seedBoard({ members: { [viewerEmail]: 'viewer' } })
     const { boardId, ownerId, projectId } = board
@@ -147,7 +147,7 @@ describe('v2 rules changes from the integration', () => {
     denied(await getMetadata(present, stranger), 'stranger cannot read an existing file')
   })
 
-  test('RTDB: arming onDisconnect remove for a record the caller is about to own', async () => {
+  void test('RTDB: arming onDisconnect remove for a record the caller is about to own', async () => {
     const viewerEmail = `${unique('viewer')}@example.com`.toLowerCase()
     const board = await seedBoard({ members: { [viewerEmail]: 'viewer' } })
     const { boardId } = board

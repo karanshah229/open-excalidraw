@@ -8,6 +8,7 @@
 // Only synthetic data in the hard-coded local demo project. No application fixes.
 // Run through tests/run-security-probes.mjs (emulators of security-e2e.firebase.json + Vite 15174).
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
@@ -54,7 +55,8 @@ function client(name) {
 const noAuth = client('no-auth'), attacker = client('attacker'), owner = client('owner'), editor = client('editor')
 const verifiedEditor = client('verified-editor')
 console.log('Security harness: repository RTDB rules verified; creating isolated identities')
-const password = 'Synthetic-fixture-123!'
+/** Fixture users' password, generated per run (emulator only). */
+const password = randomBytes(18).toString('base64url')
 await au.signInAnonymously(attacker.auth)
 await au.createUserWithEmailAndPassword(owner.auth, `${prefix}-owner@example.test`, password)
 await au.createUserWithEmailAndPassword(editor.auth, `${prefix}-editor@example.test`, password)

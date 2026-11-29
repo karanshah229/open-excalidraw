@@ -9,7 +9,7 @@
 import { gunzipSync } from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import puppeteer from 'puppeteer-core'
-import { chromePath } from '../helpers/platform.mjs'
+import { chromePath, taskkillExe } from '../helpers/platform.mjs'
 import { base, devAdmin, assertDevProject, TEST_PREFIX } from './dev-env.mjs'
 
 export { base }
@@ -444,7 +444,7 @@ export function firestoreDocSize(path, data) {
 export function killBrowser(browser) {
   const pid = browser.process()?.pid
   if (!pid) return false
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
+  if (process.platform === 'win32') spawnSync(taskkillExe, ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
   else process.kill(pid, 'SIGKILL')
   return true
 }

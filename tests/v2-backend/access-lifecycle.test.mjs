@@ -109,8 +109,8 @@ const READ = { read: true, edit: false }
 const EDIT = { read: true, edit: true }
 const storageDoc = async (boardId) => (await db.doc(`storageAccess/${boardId}`).get()).data()
 
-describe('(a) project squatting', () => {
-  test('an attacker who claims a victim project id gets no access, cannot block the victim, and cannot share the id', async () => {
+void describe('(a) project squatting', () => {
+  void test('an attacker who claims a victim project id gets no access, cannot block the victim, and cannot share the id', async () => {
     const victim = await ownerBoard()
     const { boardId, projectId, ownerId } = victim
     const headPath = format.sceneHeadPath(boardId)
@@ -284,7 +284,7 @@ describe('(a) project squatting', () => {
   })
 })
 
-describe('(b) storageAccess lifecycle through the sharing callables', () => {
+void describe('(b) storageAccess lifecycle through the sharing callables', () => {
   const shareBoard = (board, policy, extra = {}) =>
     call(access.manageBoardAccess, board.ownerId, {
       boardId: board.boardId,
@@ -294,7 +294,7 @@ describe('(b) storageAccess lifecycle through the sharing callables', () => {
       ...extra,
     })
 
-  test('link sharing on/off and invited editors/viewers take effect when the callable returns', async () => {
+  void test('link sharing on/off and invited editors/viewers take effect when the callable returns', async () => {
     const board = await ownerBoard()
     const linkUser = user('link_user')
     const editor = user('editor', email('editor'))
@@ -325,7 +325,7 @@ describe('(b) storageAccess lifecycle through the sharing callables', () => {
     await expectStorage(board, board.owner, EDIT, 'owner throughout')
   })
 
-  test('project sharing is inherited, can be switched off per board, and project delete closes every board', async () => {
+  void test('project sharing is inherited, can be switched off per board, and project delete closes every board', async () => {
     const board = await ownerBoard()
     const sibling = await ownerBoard(board.ownerId, board.projectId)
     const projectEditor = user('project_editor', email('project_editor'))
@@ -370,7 +370,7 @@ describe('(b) storageAccess lifecycle through the sharing callables', () => {
     assert.equal((await storageDoc(board.boardId)).live, false)
   })
 
-  test('board delete closes Storage to the owner and every reader', async () => {
+  void test('board delete closes Storage to the owner and every reader', async () => {
     const board = await ownerBoard()
     const viewer = user('viewer', email('viewer'))
     const linkUser = user('link_user')
@@ -397,8 +397,8 @@ describe('(b) storageAccess lifecycle through the sharing callables', () => {
   })
 })
 
-describe('(c) storageAccess is server-only', () => {
-  test('no client can read, list or write it, not even the owner or an invited editor', async () => {
+void describe('(c) storageAccess is server-only', () => {
+  void test('no client can read, list or write it, not even the owner or an invited editor', async () => {
     const board = await ownerBoard()
     const editor = user('editor', email('editor'))
     await call(access.manageBoardAccess, board.ownerId, {

@@ -6,6 +6,7 @@
 //   pnpm exec firebase emulators:exec --only auth,firestore,database --project demo-security-fixes \
 //     --config security-fixes.firebase.json "node --test tests/security-fixes/backend.test.mjs"
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -56,7 +57,8 @@ const db = af.getFirestore(admin),
 const access = await import('../../functions/lib/project-access.js')
 
 const run = `run${Date.now().toString(36)}`
-const password = 'Synthetic-fixture-123!'
+/** Fixture users' password, generated per run (emulator only). */
+const password = randomBytes(18).toString('base64url')
 const apps = []
 const users = {}
 

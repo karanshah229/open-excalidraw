@@ -19,8 +19,8 @@ function runScript(args) {
   })
 }
 
-describe('scripts/v2/migrate-all.mjs', () => {
-  test('requires an explicit project and refuses production without the extra flag', () => {
+void describe('scripts/v2/migrate-all.mjs', () => {
+  void test('requires an explicit project and refuses production without the extra flag', () => {
     assert.throws(() => parseArgs([]), /--project <id> is required/)
     assert.throws(() => parseArgs(['--project', PRODUCTION_PROJECT]), /refusing to run against production/)
     assert.equal(parseArgs(['--project', PRODUCTION_PROJECT, '--i-understand-production']).apply, false, 'still a dry run')
@@ -30,7 +30,7 @@ describe('scripts/v2/migrate-all.mjs', () => {
     assert.throws(() => parseArgs(['--project', 'demo-x', '--bogus']), /unknown argument/)
   })
 
-  test('dry run reports without writing; --apply migrates; a re-run skips migrated boards', async () => {
+  void test('dry run reports without writing; --apply migrates; a re-run skips migrated boards', async () => {
     const board = await seedBoard()
     const { boardId, ownerId, projectId } = board
     await seedLegacyChunkedBoard({ ownerId, projectId, boardId, revisions: [{ scene: { elements: [element('A')], appState: {}, files: {} } }] })

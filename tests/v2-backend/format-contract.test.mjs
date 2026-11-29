@@ -63,7 +63,7 @@ const sampleScene = (format) =>
     files: { file_1: { id: 'file_1', mimeType: 'image/png', created: 1, dataURL: 'data:...', storagePath: 'x' } },
   })
 
-test('server format: paths, constants and round trip are self-consistent', async () => {
+void test('server format: paths, constants and round trip are self-consistent', async () => {
   assert.equal(server.FORMAT_VERSION, 2)
   assert.equal(server.CHECKPOINT_INTERVAL_MS, 5 * 60 * 1000)
   assert.equal(server.VERSION_TTL_DAYS, 30)
@@ -100,12 +100,8 @@ test('server format: paths, constants and round trip are self-consistent', async
   assert.equal(server.versionExpiresAtMs(1000, false), 1000 + 30 * 86_400_000)
 })
 
-test('client format mirrors the server contract', async (t) => {
-  if (!existsSync(clientPath)) {
-    t.skip(`client mirror not written yet: ${clientPath}`)
-    return
-  }
-  const client = await load(clientPath)
+/** The client mirror exports the server constants and path builders, with the same values. */
+function assertSameConstantsAndPaths(client) {
   for (const name of REQUIRED_CONSTANTS) {
     assert.ok(name in client, `client format.ts must export ${name}`)
     assert.deepEqual(client[name], server[name], `${name} differs`)
@@ -116,21 +112,10 @@ test('client format mirrors the server contract', async (t) => {
     if (typeof client[name] !== 'function') continue
     for (const args of cases) assert.equal(client[name](...args), server[name](...args), `${name}(${args}) differs`)
   }
+}
 
-  // Cross round trip: either side decodes what the other encoded (encode/decode may be async on the client).
-  const encode = client.encodeSceneObject
-  const decode = client.decodeSceneObject
-  assert.equal(typeof encode, 'function', 'client format.ts must export encodeSceneObject')
-  assert.equal(typeof decode, 'function', 'client format.ts must export decodeSceneObject')
-  const scene = sampleScene(server)
-  const encoded = await encode(scene)
-  const fromClient = encoded instanceof Uint8Array ? encoded : encoded.bytes
-  assert.deepEqual(server.decodeSceneObject(new Uint8Array(fromClient)), scene, 'server decodes client bytes')
-  if (!(encoded instanceof Uint8Array) && 'sha256' in encoded) {
-    assert.equal(encoded.sha256, server.sha256Hex(fromClient), 'client digest = server digest of the same bytes')
-    assert.equal(encoded.sizeBytes, fromClient.byteLength)
-  }
-  assert.deepEqual(await decode(server.encodeSceneObject(scene)), scene, 'client decodes server bytes')
+/** Helpers the client mirror may export agree with the server ones. */
+async function assertOptionalHelpers(client, scene) {
   if (typeof client.pickPersistedAppState === 'function') {
     const appState = { theme: 'dark', viewBackgroundColor: '#fff', zoom: { value: 2 }, scrollX: 4, gridModeEnabled: true }
     assert.deepEqual(client.pickPersistedAppState(appState), server.pickPersistedAppState(appState), 'pickPersistedAppState differs')
@@ -150,4 +135,29 @@ test('client format mirrors the server contract', async (t) => {
     const bytes = server.encodeSceneObject(scene)
     assert.equal(await client.sha256Hex(bytes), server.sha256Hex(bytes), 'sha256Hex differs')
   }
+}
+
+void test('client format mirrors the server contract', async (t) => {
+  if (!existsSync(clientPath)) {
+    t.skip(`client mirror not written yet: ${clientPath}`)
+    return
+  }
+  const client = await load(clientPath)
+  assertSameConstantsAndPaths(client)
+
+  // Cross round trip: either side decodes what the other encoded (encode/decode may be async on the client).
+  const encode = client.encodeSceneObject
+  const decode = client.decodeSceneObject
+  assert.equal(typeof encode, 'function', 'client format.ts must export encodeSceneObject')
+  assert.equal(typeof decode, 'function', 'client format.ts must export decodeSceneObject')
+  const scene = sampleScene(server)
+  const encoded = await encode(scene)
+  const fromClient = encoded instanceof Uint8Array ? encoded : encoded.bytes
+  assert.deepEqual(server.decodeSceneObject(new Uint8Array(fromClient)), scene, 'server decodes client bytes')
+  if (!(encoded instanceof Uint8Array) && 'sha256' in encoded) {
+    assert.equal(encoded.sha256, server.sha256Hex(fromClient), 'client digest = server digest of the same bytes')
+    assert.equal(encoded.sizeBytes, fromClient.byteLength)
+  }
+  assert.deepEqual(await decode(server.encodeSceneObject(scene)), scene, 'client decodes server bytes')
+  await assertOptionalHelpers(client, scene)
 })

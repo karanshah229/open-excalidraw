@@ -28,6 +28,9 @@ import {
   type El,
 } from './fakes'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 }
 let n = 0
 const newBoard = () => `sboard-${++n}`
@@ -64,7 +67,7 @@ async function headElements(backend: MemoryCloudBackend, boardId: string) {
   return (await decodeSceneObject(backend.objects.get(backend.heads.get(boardId)!.objectPath)!)).elements as El[]
 }
 
-test('status machine: loading → synced → saved-locally/saving → synced; open writes nothing (B02, B13)', async () => {
+void test('status machine: loading → synced → saved-locally/saving → synced; open writes nothing (B02, B13)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const { session, statuses } = make({ boardId, cloud })
@@ -83,7 +86,7 @@ test('status machine: loading → synced → saved-locally/saving → synced; op
   session.dispose()
 })
 
-test('echoed remote applies and metadata-only changes never save (B34, B35); undo to committed clears pending (B66)', async () => {
+void test('echoed remote applies and metadata-only changes never save (B34, B35); undo to committed clears pending (B66)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const writer = make({ boardId, cloud })
@@ -111,7 +114,7 @@ test('echoed remote applies and metadata-only changes never save (B34, B35); und
   reader.session.dispose()
 })
 
-test('offline edit survives reload and syncs on reconnect; not-downloaded boards are read-only (B10, B68)', async () => {
+void test('offline edit survives reload and syncs on reconnect; not-downloaded boards are read-only (B10, B68)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const local = new MemoryKeyValueBackend()
@@ -139,7 +142,7 @@ test('offline edit survives reload and syncs on reconnect; not-downloaded boards
   const online = make({ boardId, cloud, local })
   await online.session.load()
   await waitFor(() => cloud.heads.get(boardId)!.revision === 2 && idle(online.session), 3000, 'pending synced')
-  assert.deepEqual((await headElements(cloud, boardId)).map((e) => e.id).sort(), ['a', 'b'])
+  assert.deepEqual((await headElements(cloud, boardId)).map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   online.session.dispose()
 
   // A device that never downloaded the scene cannot edit offline.
@@ -156,7 +159,7 @@ test('offline edit survives reload and syncs on reconnect; not-downloaded boards
   fresh.session.dispose()
 })
 
-test('reconnect re-reads the head before accepting edits and clears undo (B18, B60, B62)', async () => {
+void test('reconnect re-reads the head before accepting edits and clears undo (B18, B60, B62)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const connectivity = new ManualConnectivity(true)
@@ -173,7 +176,7 @@ test('reconnect re-reads the head before accepting edits and clears undo (B18, B
   session.dispose()
 })
 
-test('viewers never write or persist; restore/checkpoint refused (B28, B59)', async () => {
+void test('viewers never write or persist; restore/checkpoint refused (B28, B59)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const owner = make({ boardId, cloud })
@@ -193,7 +196,7 @@ test('viewers never write or persist; restore/checkpoint refused (B28, B59)', as
   viewer.session.dispose()
 })
 
-test('history: list/preview never write; restore is an LWW edit with reason restore and clearUndo (B26, ADR §2.2)', async () => {
+void test('history: list/preview never write; restore is an LWW edit with reason restore and clearUndo (B26, ADR §2.2)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const a = make({ boardId, cloud })
@@ -236,7 +239,7 @@ test('history: list/preview never write; restore is an LWW edit with reason rest
   b.session.dispose()
 })
 
-test('local-only boards: no cloud, local checkpoints, restore', async () => {
+void test('local-only boards: no cloud, local checkpoints, restore', async () => {
   const boardId = newBoard()
   const local = new MemoryKeyValueBackend()
   const { session } = make({ boardId, mode: 'local-only', local, cloud: undefined })
@@ -262,7 +265,7 @@ test('local-only boards: no cloud, local checkpoints, restore', async () => {
   reopened.session.dispose()
 })
 
-test('lazy room: solo listens to sessions only; collab streams elements, presence and bumps deletions (B36, B41, B48, B56)', async () => {
+void test('lazy room: solo listens to sessions only; collab streams elements, presence and bumps deletions (B36, B41, B48, B56)', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -325,7 +328,7 @@ test('lazy room: solo listens to sessions only; collab streams elements, presenc
   a.session.dispose()
 })
 
-test('peer fallback persists live edits when the author vanished; viewers never persist (B21, B59)', async () => {
+void test('peer fallback persists live edits when the author vanished; viewers never persist (B21, B59)', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -374,7 +377,7 @@ test('peer fallback persists live edits when the author vanished; viewers never 
   opener.session.dispose()
 })
 
-test('presence: throttled cursor, cleared on blur and after idle (B47)', async () => {
+void test('presence: throttled cursor, cleared on blur and after idle (B47)', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -397,7 +400,7 @@ test('presence: throttled cursor, cleared on blur and after idle (B47)', async (
   b.session.dispose()
 })
 
-test('in-place element mutation (Excalidraw mutateElement mid-gesture) is still saved and broadcast', async () => {
+void test('in-place element mutation (Excalidraw mutateElement mid-gesture) is still saved and broadcast', async () => {
   // Regression: the session stored the editor's own element objects as its persisted base.
   // Excalidraw then mutated the drawn element in place on pointer-up (v3 → v4), so the base
   // silently became v4 too: nothing looked dirty, the final frame was never saved or broadcast,
@@ -450,7 +453,7 @@ test('in-place element mutation (Excalidraw mutateElement mid-gesture) is still 
   b.session.dispose()
 })
 
-test('room session canEdit follows the role and is re-published on a live role change (#13, B72)', async () => {
+void test('room session canEdit follows the role and is re-published on a live role change (#13, B72)', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -484,7 +487,7 @@ async function boardOnDevice(cloud: MemoryCloudBackend, local: MemoryKeyValueBac
   return boardId
 }
 
-test('online, a failed scene download leaves the board not loaded: not synced, not editable, no room, no seeding', async () => {
+void test('online, a failed scene download leaves the board not loaded: not synced, not editable, no room, no seeding', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const local = new MemoryKeyValueBackend()
@@ -508,7 +511,7 @@ test('online, a failed scene download leaves the board not loaded: not synced, n
   b.session.dispose()
 })
 
-test('opened offline, then online with the download still failing: never synced; the room waits for the head', async () => {
+void test('opened offline, then online with the download still failing: never synced; the room waits for the head', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const local = new MemoryKeyValueBackend()
@@ -544,7 +547,7 @@ test('opened offline, then online with the download still failing: never synced;
   s.session.dispose()
 })
 
-test('entering collaboration seeds only unsaved elements, and at most MAX_SEED_ELEMENTS of them', async () => {
+void test('entering collaboration seeds only unsaved elements, and at most MAX_SEED_ELEMENTS of them', async () => {
   async function seedsFor(unsaved: number) {
     const cloud = new MemoryCloudBackend()
     const server = new FakeRoomServer()
@@ -570,7 +573,7 @@ test('entering collaboration seeds only unsaved elements, and at most MAX_SEED_E
     return { seeded, persisted }
   }
   const few = await seedsFor(3)
-  assert.deepEqual(few.seeded.sort(), ['n0', 'n1', 'n2'], 'unsaved elements seeded; saved ones not (B43, B57)')
+  assert.deepEqual(few.seeded.sort(byCodeUnit), ['n0', 'n1', 'n2'], 'unsaved elements seeded; saved ones not (B43, B57)')
   const many = await seedsFor(MAX_SEED_ELEMENTS + 1)
   assert.equal(many.seeded.length, 0, 'over the cap nothing is seeded')
   assert.equal(many.persisted, MAX_SEED_ELEMENTS + 2, 'the flush delivers them through the head')
@@ -578,7 +581,7 @@ test('entering collaboration seeds only unsaved elements, and at most MAX_SEED_E
 
 // ---- Local writes (finding 4) ----
 
-test('local writes are coalesced while editing; the latest edit is on the device and survives a reload (B09)', async () => {
+void test('local writes are coalesced while editing; the latest edit is on the device and survives a reload (B09)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const local = new MemoryKeyValueBackend()
@@ -619,7 +622,7 @@ test('local writes are coalesced while editing; the latest edit is on the device
   reopened.session.dispose()
 })
 
-test('a peer live edit not yet in the head makes the receiver pending at once, not when the device write lands (B67)', async () => {
+void test('a peer live edit not yet in the head makes the receiver pending at once, not when the device write lands (B67)', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()

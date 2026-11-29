@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const isWindows = process.platform === 'win32'
 export const isMac = process.platform === 'darwin'
+/** Windows' taskkill by absolute path (not looked up on PATH). */
+export const taskkillExe = join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'taskkill.exe')
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 const chromeCandidates = {
@@ -141,7 +143,7 @@ export function spawnTool(command, args = [], options = {}) {
 export function killTree(child, signal = 'SIGTERM') {
   if (!child?.pid) return
   if (isWindows) {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+    spawnSync(taskkillExe, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
     return
   }
   try {

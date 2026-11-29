@@ -46,8 +46,8 @@ function fresh() {
   return { ownerId, projectId, boardId, project, board }
 }
 
-describe('migrateBoardToV2 create (first open of a board created on a device)', () => {
-  test('missing project and board: metadata, empty head, policy and storage access in one call', async () => {
+void describe('migrateBoardToV2 create (first open of a board created on a device)', () => {
+  void test('missing project and board: metadata, empty head, policy and storage access in one call', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     const reply = await call(ownerId, { boardId, projectId, create: { project, board } })
     assert.equal(reply.metadata, 'created')
@@ -74,7 +74,7 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
     assert.equal(access.live, true)
   })
 
-  test('existing project: only the board is created; a second call changes nothing', async () => {
+  void test('existing project: only the board is created; a second call changes nothing', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     await db.doc(`users/${ownerId}/projects/${projectId}`).set({ ...project, name: 'Cloud name' })
     const first = await call(ownerId, { boardId, projectId, create: { project, board } })
@@ -88,7 +88,7 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
     assert.equal((await listScenes(boardId)).length, 1)
   })
 
-  test('concurrent first-open calls: one head, one object', async () => {
+  void test('concurrent first-open calls: one head, one object', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     const replies = await Promise.all([
       call(ownerId, { boardId, projectId, create: { project, board } }),
@@ -99,7 +99,7 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
     assert.deepEqual(await listScenes(boardId), [replies[0].head.objectPath])
   })
 
-  test('the rules\' checks: own path only, owner-bound project, live parent, no scene, unused board id', async () => {
+  void test('the rules\' checks: own path only, owner-bound project, live parent, no scene, unused board id', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     // Someone else's project metadata cannot be written (the project must name the caller).
     await assert.rejects(call(unique('intruder'), { boardId, projectId, create: { project, board } }), fails('invalid-argument'))
@@ -149,7 +149,7 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
     assert.equal((await db.doc(`sceneHeads/${used.boardId}`).get()).exists, false)
   })
 
-  test('without create, a new board whose metadata is in the cloud gets its empty head and policy', async () => {
+  void test('without create, a new board whose metadata is in the cloud gets its empty head and policy', async () => {
     const { ownerId, projectId, boardId } = await seedBoard({ shared: false })
     const reply = await call(ownerId, { boardId, projectId })
     assert.equal(reply.metadata, undefined)
@@ -169,7 +169,7 @@ describe('migrateBoardToV2 create (first open of a board created on a device)', 
  * publish afterwards, racing the publishProjectBoard trigger fired by the board write: both ran the
  * policy transaction, one aborted and retried with backoff (2-4 s on the first save).
  */
-describe('migrateBoardToV2 create: the new board is published in the creating transaction', () => {
+void describe('migrateBoardToV2 create: the new board is published in the creating transaction', () => {
   /** Each transaction's attempts, by the function that ran it (this process shares the Admin app). */
   function countTransactions(onCommitted = () => {}) {
     const original = db.runTransaction
@@ -196,7 +196,7 @@ describe('migrateBoardToV2 create: the new board is published in the creating tr
       ),
     )
 
-  test('the triggers racing the call (fired the moment the board is written) abort nothing and write nothing', async () => {
+  void test('the triggers racing the call (fired the moment the board is written) abort nothing and write nothing', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     const triggers = []
     // What the board, policy and head writes fire, started as soon as the creating transaction
@@ -244,7 +244,7 @@ describe('migrateBoardToV2 create: the new board is published in the creating tr
     assert.equal(mirror.blocked, false)
   })
 
-  test('idempotent: a second call, the triggers and a refresh change nothing', async () => {
+  void test('idempotent: a second call, the triggers and a refresh change nothing', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     const first = await call(ownerId, { boardId, projectId, create: { project, board } })
     assert.equal(first.metadata, 'created')
@@ -263,7 +263,7 @@ describe('migrateBoardToV2 create: the new board is published in the creating tr
     assert.equal((await db.doc(`boardShares/${boardId}`).get()).data().accessRevision, 1)
   })
 
-  test('a deleted project gets no policy, view or storage access', async () => {
+  void test('a deleted project gets no policy, view or storage access', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     await db.doc(`users/${ownerId}/projects/${projectId}`).set({ ...project, deletedAt: new Date().toISOString() })
     await assert.rejects(
@@ -285,7 +285,7 @@ describe('migrateBoardToV2 create: the new board is published in the creating tr
     for (const id of [boardId, other.boardId]) assert.deepEqual(await updateTimes(id), [null, null, null])
   })
 
-  test('a project deleted while the call runs: nothing is written, or the board closes like any board of the project', async () => {
+  void test('a project deleted while the call runs: nothing is written, or the board closes like any board of the project', async () => {
     const outcomes = new Set()
     for (let i = 0; i < 6; i++) {
       const { ownerId, projectId, boardId, project, board } = fresh()
@@ -320,7 +320,7 @@ describe('migrateBoardToV2 create: the new board is published in the creating tr
     console.log(`deleted-project race outcomes: ${[...outcomes].join(', ')}`)
   })
 
-  test('a project policy someone else claimed neither names the owner nor grants access', async () => {
+  void test('a project policy someone else claimed neither names the owner nor grants access', async () => {
     const { ownerId, projectId, boardId, project, board } = fresh()
     await db.doc(`projectShares/${projectId}`).set({
       ownerId: unique('claimer'),

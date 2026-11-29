@@ -92,8 +92,8 @@ async function squatProjectDoc(attacker, projectId) {
 }
 const linkEditor = { generalAccess: 'anyone_with_link', generalRole: 'editor', collaborators: {} }
 
-describe('(a) first owner wins', () => {
-  test('the create trigger claims the id; a later project of the same id by someone else does not take it', async () => {
+void describe('(a) first owner wins', () => {
+  void test('the create trigger claims the id; a later project of the same id by someone else does not take it', async () => {
     const { ownerId, projectId } = await ownerProject()
     const claim = await claimOf(projectId)
     assert.deepEqual([claim.ownerId, claim.projectId, claim.source], [ownerId, projectId, 'trigger'])
@@ -116,7 +116,7 @@ describe('(a) first owner wins', () => {
     assert.equal(results[0].ownerId, results[1].ownerId, 'both see the same owner')
   })
 
-  test('a stranger who learns an unshared, unsaved project id cannot share or delete it; the owner still can', async () => {
+  void test('a stranger who learns an unshared, unsaved project id cannot share or delete it; the owner still can', async () => {
     const victim = await ownerProject()
     const { projectId } = victim
     const attacker = user('attacker')
@@ -167,8 +167,8 @@ describe('(a) first owner wins', () => {
   })
 })
 
-describe('(b) lazy claims', () => {
-  test('without a claim the first manage call claims an unambiguous id, never one other owners use', async () => {
+void describe('(b) lazy claims', () => {
+  void test('without a claim the first manage call claims an unambiguous id, never one other owners use', async () => {
     // Trigger lag: the owner shares before the create trigger ran.
     const fresh = await ownerProject(undefined, undefined, { trigger: false })
     await call(access.manageProject, fresh.ownerId, { projectId: fresh.projectId, action: 'share', policy: linkEditor })
@@ -200,8 +200,8 @@ function runScript(args) {
   })
 }
 
-describe('(c) backfill', () => {
-  test('script arguments: explicit project, production guard, dry run by default', () => {
+void describe('(c) backfill', () => {
+  void test('script arguments: explicit project, production guard, dry run by default', () => {
     assert.throws(() => parseArgs([]), /--project <id> is required/)
     assert.throws(() => parseArgs(['--project', PRODUCTION_PROJECT]), /refusing to run against production/)
     assert.equal(parseArgs(['--project', PRODUCTION_PROJECT, '--i-understand-production']).apply, false, 'still a dry run')
@@ -212,7 +212,7 @@ describe('(c) backfill', () => {
     assert.throws(() => parseArgs(['--project', 'demo-x', '--bogus']), /unknown argument/)
   })
 
-  test('dry run writes nothing; apply gives a contested id to the first owner; re-runs are idempotent; the owner then replaces the squatter policy', async () => {
+  void test('dry run writes nothing; apply gives a contested id to the first owner; re-runs are idempotent; the owner then replaces the squatter policy', async () => {
     // A pre-claims squatter state: the victim's project (first), then the attacker's project with
     // the same id and a project policy it published before claims existed.
     const victim = await ownerProject(undefined, undefined, { trigger: false })
@@ -297,8 +297,8 @@ describe('(c) backfill', () => {
   })
 })
 
-describe('(d) rules', () => {
-  test('no client can read, list or write projectClaims', async () => {
+void describe('(d) rules', () => {
+  void test('no client can read, list or write projectClaims', async () => {
     const { ownerId, projectId } = await ownerProject()
     const owner = { uid: ownerId, token: idToken(ownerId) }
     const stranger = user('stranger')
@@ -318,7 +318,7 @@ describe('(d) rules', () => {
     assert.equal((await claimOf(projectId)).ownerId, ownerId, 'unchanged')
   })
 
-  test('F5 (accepted): a missing projectShares document stays readable; an existing one is owner-only', async () => {
+  void test('F5 (accepted): a missing projectShares document stays readable; an existing one is owner-only', async () => {
     // The stricter rule froze every listener of non-owner pages on real Firebase (see firestore.rules).
     const { ownerId, projectId } = await ownerProject()
     const owner = idToken(ownerId)
@@ -336,7 +336,7 @@ describe('(d) rules', () => {
     denied(await clientGet(`projectShareViews/${projectId}`, stranger), 'restricted policy view')
   })
 
-  test('F4: image uploads accept Excalidraw image types (SVG included) and nothing else', async () => {
+  void test('F4: image uploads accept Excalidraw image types (SVG included) and nothing else', async () => {
     const editorMail = email('editor')
     const board = await seedBoard({ members: { [editorMail]: 'editor' } })
     const editor = idToken(unique('editor'), { email: editorMail })
@@ -349,8 +349,8 @@ describe('(d) rules', () => {
   })
 })
 
-describe('(e) listSharedProjects directBoards', () => {
-  test('lists boards shared directly with the invitee, without the parent project name', async () => {
+void describe('(e) listSharedProjects directBoards', () => {
+  void test('lists boards shared directly with the invitee, without the parent project name', async () => {
     const owner = await ownerProject()
     const ownerUid = owner.ownerId
     const invitee = user('invitee')

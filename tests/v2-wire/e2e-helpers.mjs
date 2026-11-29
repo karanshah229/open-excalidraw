@@ -4,6 +4,7 @@
 // through the Vite dev server on localhost:5173: users, sign-in and admin reads then come from
 // tests/v2-dev/e2e-dev-adapter.mjs (Admin SDK), and real Firebase traffic is allowed.
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { chromePath } from '../helpers/platform.mjs'
@@ -20,7 +21,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export async function signUpUser(prefix) {
   if (dev) return dev.signUpUser(prefix)
-  const email = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.test`
+  const email = `${prefix}-${Date.now()}-${randomBytes(2).toString('hex')}@example.test`
   const password = 'v2-wire-pass-123'
   const response = await fetch(
     `http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=emulator-only`,
@@ -251,7 +252,7 @@ export async function addElements(page, specs) {
     const current = api.getSceneElementsIncludingDeleted()
     const prepared = prepareInitialElements(
       specs.map((spec) => ({
-        id: spec.id ?? `el-${Math.random().toString(36).slice(2, 10)}`,
+        id: spec.id ?? `el-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(7, '0')}`,
         type: spec.type ?? 'rectangle',
         x: spec.x ?? 0,
         y: spec.y ?? 0,
@@ -264,7 +265,7 @@ export async function addElements(page, specs) {
         ...(spec.fileId ? { fileId: spec.fileId, status: 'saved', scale: [1, 1] } : {}),
         ...(spec.frameId ? { frameId: spec.frameId } : {}),
         version: 1,
-        versionNonce: Math.floor(Math.random() * 2 ** 31),
+        versionNonce: crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31,
       })),
     )
     window.__setUserInteracted()

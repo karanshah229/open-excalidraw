@@ -46,7 +46,7 @@ const record = (element, uid) => ({
   updatedAt: Date.now(),
 })
 
-test('lazy collaboration: a solo board opens no element or presence listeners (B56)', async () => {
+void test('lazy collaboration: a solo board opens no element or presence listeners (B56)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
@@ -101,7 +101,7 @@ test('lazy collaboration: a solo board opens no element or presence listeners (B
   assert.deepEqual(a.transport.activeListeners(), { sessions: 1, connected: 1, elements: 0, presence: 0 })
 })
 
-test('room LWW: out-of-order and concurrent writes leave the winner; cold null is not an abort (B22, B42)', async () => {
+void test('room LWW: out-of-order and concurrent writes leave the winner; cold null is not an abort (B22, B42)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
@@ -153,7 +153,7 @@ test('room LWW: out-of-order and concurrent writes leave the winner; cold null i
   assert.equal(await adminGetRtdb(`rooms/${boardId}/elements/e`), null)
 })
 
-test('a peer persists live edits when the author vanished; deletions are bumped and persisted (B21, B36, B37)', async () => {
+void test('a peer persists live edits when the author vanished; deletions are bumped and persisted (B21, B36, B37)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })

@@ -33,7 +33,7 @@ function randomElements(random: () => number, count: number, ids: number): El[] 
 
 const stamps = (elements: readonly El[]) => elements.map((e) => `${e.id}@${e.version}/${e.versionNonce}/${e.x}`)
 
-test('ViewIndex.applyLocal / applyRemote equal mergeElements, including duplicates and view-only ids', () => {
+void test('ViewIndex.applyLocal / applyRemote equal mergeElements, including duplicates and view-only ids', () => {
   const random = prng(42)
   for (let round = 0; round < 400; round++) {
     const view = mergeElements(randomElements(random, Math.floor(random() * 12), 10), [])
@@ -63,7 +63,7 @@ test('ViewIndex.applyLocal / applyRemote equal mergeElements, including duplicat
   }
 })
 
-test('surelySameContent: true only when content signatures are certainly equal', () => {
+void test('surelySameContent: true only when content signatures are certainly equal', () => {
   const base = el('a', 1, 1, { points: [[0, 0], [1, 2]], boundElements: [{ id: 'b', type: 'text' }], link: null })
   assert.equal(surelySameContent(base, { ...base }), true, 'shallow copy')
   assert.equal(surelySameContent(base, structuredClone(base)), true, 'deep copy')
@@ -83,7 +83,7 @@ test('surelySameContent: true only when content signatures are certainly equal',
   }
 })
 
-test('VersionGuard: the first edit after load builds no content signatures for copies of the head', () => {
+void test('VersionGuard: the first edit after load builds no content signatures for copies of the head', () => {
   let reads = 0
   const nested = { get value() { return (reads++, 1) } }
   const head = Array.from({ length: 500 }, (_, i) => el(`e${i}`, 1, 1, { meta: nested }))
@@ -122,7 +122,7 @@ function countBigCollections(min: number, run: () => void): number {
   return count
 }
 
-test('saveLocal on a big board builds no whole-scene maps per frame; the view, dirty state and saves stay exact', async () => {
+void test('saveLocal on a big board builds no whole-scene maps per frame; the view, dirty state and saves stay exact', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = 'big-board-1'
   const options = {
@@ -188,7 +188,7 @@ function countingLocal() {
   return { local, counts }
 }
 
-test('a commit is recorded with the next coalesced device write, not by rewriting the whole record (B07 kept)', async () => {
+void test('a commit is recorded with the next coalesced device write, not by rewriting the whole record (B07 kept)', async () => {
   const cloud = new MemoryCloudBackend()
   const { local, counts } = countingLocal()
   const session = createV2BoardSession<El>({
@@ -219,7 +219,7 @@ test('a commit is recorded with the next coalesced device write, not by rewritin
   session.dispose()
 })
 
-test('local-only boards: drawing does not re-read the checkpoint list on every edit', async () => {
+void test('local-only boards: drawing does not re-read the checkpoint list on every edit', async () => {
   const { local, counts } = countingLocal()
   const session = createV2BoardSession<El>({
     boardId: 'big-board-3',
@@ -245,7 +245,7 @@ test('local-only boards: drawing does not re-read the checkpoint list on every e
   session.dispose()
 })
 
-test('open: the downloaded scene is stored on the device after the load, coalesced, and still before a reload (B11)', async () => {
+void test('open: the downloaded scene is stored on the device after the load, coalesced, and still before a reload (B11)', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = 'big-board-4'
   const base = {

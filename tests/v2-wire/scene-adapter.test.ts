@@ -84,7 +84,7 @@ async function headElements(cloud: MemoryCloudBackend, boardId: string) {
   return (await decodeSceneObject(cloud.objects.get(head.objectPath)!)).elements as any[]
 }
 
-test('load normalization and pre-interaction changes are never saved (B02, B65)', async () => {
+void test('load normalization and pre-interaction changes are never saved (B02, B65)', async () => {
   const ctx = await setup()
   ctx.excalidraw.setElements([el('a')])
   change(ctx)
@@ -96,7 +96,7 @@ test('load normalization and pre-interaction changes are never saved (B02, B65)'
   ctx.session.dispose()
 })
 
-test('a real edit is saved through saveLocal and published to the MCP bridge', async () => {
+void test('a real edit is saved through saveLocal and published to the MCP bridge', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a')])
@@ -112,7 +112,7 @@ test('a real edit is saved through saveLocal and published to the MCP bridge', a
   ctx.session.dispose()
 })
 
-test('elements that vanish after interaction become versioned tombstones (B01)', async () => {
+void test('elements that vanish after interaction become versioned tombstones (B01)', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a', 3), el('b')])
@@ -127,7 +127,7 @@ test('elements that vanish after interaction become versioned tombstones (B01)',
   ctx.session.dispose()
 })
 
-test('remote updates apply with captureUpdate NEVER and the echo never saves (B22, B26, B34)', async () => {
+void test('remote updates apply with captureUpdate NEVER and the echo never saves (B22, B26, B34)', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a')])
@@ -160,7 +160,7 @@ test('remote updates apply with captureUpdate NEVER and the echo never saves (B2
   ctx.session.dispose()
 })
 
-test('an edit made inside the remote-apply guard window is saved when the guard ends', async () => {
+void test('an edit made inside the remote-apply guard window is saved when the guard ends', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
@@ -174,7 +174,7 @@ test('an edit made inside the remote-apply guard window is saved when the guard 
   ctx.session.dispose()
 })
 
-test('a hidden tab (no animation frames) still ends the guard and saves the absorbed edit', async () => {
+void test('a hidden tab (no animation frames) still ends the guard and saves the absorbed edit', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
@@ -191,7 +191,7 @@ test('a hidden tab (no animation frames) still ends the guard and saves the abso
   ctx.session.dispose()
 })
 
-test('remote updates that arrive before Excalidraw mounts are applied on the first onChange', async () => {
+void test('remote updates that arrive before Excalidraw mounts are applied on the first onChange', async () => {
   const ctx = await setup()
   const api = ctx.refs.apiRef.current
   ctx.refs.apiRef.current = null
@@ -203,7 +203,7 @@ test('remote updates that arrive before Excalidraw mounts are applied on the fir
   ctx.session.dispose()
 })
 
-test('remote LWW never rolls back a newer local element (B11)', async () => {
+void test('remote LWW never rolls back a newer local element (B11)', async () => {
   const ctx = await setup({ initial: [el('a', 5, 1, { x: 50 })] })
   ctx.adapter.applyRemote({ source: 'room', elements: [el('a', 4, 1, { x: 1 })], seq: 1 })
   const a = ctx.excalidraw.api.getSceneElementsIncludingDeleted().find((e: any) => e.id === 'a')
@@ -212,7 +212,7 @@ test('remote LWW never rolls back a newer local element (B11)', async () => {
   ctx.session.dispose()
 })
 
-test('restore results and undo resets clear the undo stack; viewers never save (B38, B62)', async () => {
+void test('restore results and undo resets clear the undo stack; viewers never save (B38, B62)', async () => {
   const ctx = await setup({ role: 'viewer' })
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a')])
@@ -225,7 +225,7 @@ test('restore results and undo resets clear the undo stack; viewers never save (
   ctx.session.dispose()
 })
 
-test('a deletion that keeps its version is bumped and re-applied locally (B36)', async () => {
+void test('a deletion that keeps its version is bumped and re-applied locally (B36)', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('a', 2)])
@@ -243,7 +243,7 @@ test('a deletion that keeps its version is bumped and re-applied locally (B36)',
   ctx.session.dispose()
 })
 
-test('remote updates wait while the user is mid-gesture, then merge (no dropped in-progress drawing)', async () => {
+void test('remote updates wait while the user is mid-gesture, then merge (no dropped in-progress drawing)', async () => {
   const ctx = await setup()
   ctx.excalidraw.setAppState({ newElement: { id: 'drawing' }, cursorButton: 'down' })
   ctx.adapter.applyRemote({ source: 'room', elements: [el('peer', 2)], seq: 1 })
@@ -257,7 +257,7 @@ test('remote updates wait while the user is mid-gesture, then merge (no dropped 
   ctx.session.dispose()
 })
 
-test('a stale rendered copy never resurrects a newer remote deletion', async () => {
+void test('a stale rendered copy never resurrects a newer remote deletion', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   ctx.excalidraw.setElements([el('x', 1)])
@@ -291,7 +291,7 @@ const record = (element: any, uid: string) => ({
 const byId = (ctx: Awaited<ReturnType<typeof setup>>) =>
   new Map<string, any>(ctx.excalidraw.api.getSceneElementsIncludingDeleted().map((e: any) => [e.id, e]))
 
-test('index normalisation of a remote merge is not an edit: never saved or broadcast, never beats a deletion', async () => {
+void test('index normalisation of a remote merge is not an edit: never saved or broadcast, never beats a deletion', async () => {
   const server = new FakeRoomServer()
   const mine = new FakeRoomTransport(server, 'user-a')
   // Excalidraw re-indexes with a random nonce; the lowest one wins every version tie, as in the 1-in-101 run.
@@ -350,7 +350,7 @@ test('index normalisation of a remote merge is not an edit: never saved or broad
   ctx.session.dispose()
 })
 
-test('load normalisation of colliding keys is not saved with the first edit', async () => {
+void test('load normalisation of colliding keys is not saved with the first edit', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = board()
   // Two clients appended concurrently earlier; the head holds both with the same key.
@@ -418,7 +418,7 @@ function countBigCollections(min: number, run: () => void): number {
   return count
 }
 
-test('drawing on a big board: onChange builds no map over the whole scene per frame; vanished elements still become tombstones (B01)', async () => {
+void test('drawing on a big board: onChange builds no map over the whole scene per frame; vanished elements still become tombstones (B01)', async () => {
   const ctx = await setup()
   ctx.refs.userHasInteractedRef.current = true
   const board = Array.from({ length: 3000 }, (_, i) => el(`e${i}`, 1, 1, { x: i, index: `a${String(i).padStart(5, '0')}` }))

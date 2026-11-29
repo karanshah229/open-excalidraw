@@ -32,7 +32,7 @@ const sceneBytes = () =>
   format.encodeSceneObject(format.createSceneObject({ elements: [{ id: 'a', type: 'rectangle', version: 1, versionNonce: 1 }] }))
 const objectName = (revision) => `${revision}-${randomUUID()}.json.gz`
 
-describe('v2 rules', () => {
+void describe('v2 rules', () => {
   let board, owner, editor, viewer, stranger
   const editorEmail = `${unique('editor')}@example.com`.toLowerCase()
   const viewerEmail = `${unique('viewer')}@example.com`.toLowerCase()
@@ -63,7 +63,7 @@ describe('v2 rules', () => {
     stranger = { uid: s, token: idToken(s, { email: `${s}@example.com` }) }
   })
 
-  test('Storage scene objects before the head exists: storageAccess decides, uploader metadata cannot', async () => {
+  void test('Storage scene objects before the head exists: storageAccess decides, uploader metadata cannot', async () => {
     const meta = (uid) => ({ uploaderUid: uid, ownerId: board.ownerId, projectId: board.projectId })
     const path = `boards/${board.boardId}/scenes/${objectName(1)}`
     denied(await clientUpload(path, viewer.token, sceneBytes(), 'application/gzip', meta(viewer.uid)), 'viewer upload')
@@ -90,7 +90,7 @@ describe('v2 rules', () => {
     )
   })
 
-  test('Storage: a board without storageAccess is closed to everyone, even its owner', async () => {
+  void test('Storage: a board without storageAccess is closed to everyone, even its owner', async () => {
     // Sources seeded but the server has not derived the access document yet.
     const ownerId = unique('owner')
     const projectId = unique('project')
@@ -105,7 +105,7 @@ describe('v2 rules', () => {
     ok(await clientUpload(`boards/${boardId}/scenes/${objectName(1)}`, ownerToken, sceneBytes(), 'application/gzip', meta), 'owner upload once derived')
   })
 
-  test('Firestore head: create at revision 1 by an editor, bound to the real owner/project', async () => {
+  void test('Firestore head: create at revision 1 by an editor, bound to the real owner/project', async () => {
     const headPath = format.sceneHeadPath(board.boardId)
     const objectPath = `boards/${board.boardId}/scenes/${objectName(1)}`
     assert.equal((await clientGet(headPath, viewer.token)).status, 404, 'missing head is readable (not found, not denied)')
@@ -133,7 +133,7 @@ describe('v2 rules', () => {
     denied(await clientGet(headPath, stranger.token), 'stranger reads head')
   })
 
-  test('Firestore head: compare-and-swap on revision', async () => {
+  void test('Firestore head: compare-and-swap on revision', async () => {
     const headPath = format.sceneHeadPath(board.boardId)
     const p2 = `boards/${board.boardId}/scenes/${objectName(2)}`
     ok(await clientWrite(headPath, editor.token, headFor(2, p2), { exists: true }), 'revision 1 -> 2')
@@ -165,7 +165,7 @@ describe('v2 rules', () => {
     assert.equal(stored.ownerId, board.ownerId)
   })
 
-  test('versions are readable by board readers and never writable by clients', async () => {
+  void test('versions are readable by board readers and never writable by clients', async () => {
     await db.doc(format.sceneVersionPath(board.boardId, 1)).set({ revision: 1, objectPath: 'x', expiresAt: Timestamp.now() })
     ok(await clientGet(format.sceneVersionPath(board.boardId, 1), viewer.token), 'viewer get version')
     ok(await clientList(format.sceneVersionsPath(board.boardId), viewer.token), 'viewer list versions')
@@ -173,7 +173,7 @@ describe('v2 rules', () => {
     denied(await clientWrite(format.sceneVersionPath(board.boardId, 9), owner.token, { revision: 9 }, { serverTime: [] }), 'owner write version')
   })
 
-  test('Storage scene objects after the head exists: read/delete rules', async () => {
+  void test('Storage scene objects after the head exists: read/delete rules', async () => {
     const head = (await db.doc(format.sceneHeadPath(board.boardId)).get()).data()
     // The head's object exists for this test.
     await bucket.file(head.objectPath).save(Buffer.from(sceneBytes()), { contentType: 'application/gzip', metadata: { metadata: { uploaderUid: owner.uid } } })
@@ -191,7 +191,7 @@ describe('v2 rules', () => {
     assert.equal((await clientDelete(failed, editor.token)).status, 204, 'uploader deletes own failed upload')
   })
 
-  test('Storage files: editors create image/* once, readers read', async () => {
+  void test('Storage files: editors create image/* once, readers read', async () => {
     const path = `boards/${board.boardId}/files/${unique('file')}`
     denied(await clientUpload(path, viewer.token, [1, 2, 3], 'image/png'), 'viewer upload file')
     denied(await clientUpload(path, editor.token, [1, 2, 3], 'text/html'), 'non-image file')
@@ -203,7 +203,7 @@ describe('v2 rules', () => {
     denied(await clientDelete(path, owner.token), 'files are never client-deleted')
   })
 
-  test('private board (no boardShares): only the owner (storageAccess from the metadata binding, then the head)', async () => {
+  void test('private board (no boardShares): only the owner (storageAccess from the metadata binding, then the head)', async () => {
     const privateBoard = await seedBoard({ shared: false })
     const ownerToken = idToken(privateBoard.ownerId)
     const path = `boards/${privateBoard.boardId}/scenes/${objectName(1)}`
@@ -217,7 +217,7 @@ describe('v2 rules', () => {
     denied(await clientGet(headPath, stranger.token), 'stranger read')
   })
 
-  test('legacy boards cannot get a fresh client head (must migrate)', async () => {
+  void test('legacy boards cannot get a fresh client head (must migrate)', async () => {
     const legacyBoard = await seedBoard({ members: { [editorEmail]: 'editor' } })
     await db.doc(`boardScenes/${legacyBoard.boardId}`).set({ ownerId: legacyBoard.ownerId, projectId: legacyBoard.projectId, headRevisionId: 'r1', generation: 1 })
     const path = `boards/${legacyBoard.boardId}/scenes/${objectName(1)}`
@@ -235,7 +235,7 @@ describe('v2 rules', () => {
     ok(await clientWrite(format.sceneHeadPath(empty.boardId), editor.token, emptyHead, { exists: false }), 'empty embedded scene is not legacy content')
   })
 
-  test('RTDB rooms: sessions and presence are the caller own, readers may join', async () => {
+  void test('RTDB rooms: sessions and presence are the caller own, readers may join', async () => {
     const room = format.roomPath(board.boardId)
     const editorSession = unique('s_editor')
     const viewerSession = unique('s_viewer')
@@ -265,7 +265,7 @@ describe('v2 rules', () => {
     ok(await rtdbDelete(`${room}/presence/${viewerSession}`, viewer.token), 'viewer removes own presence')
   })
 
-  test('RTDB rooms: element records are editor-only, typed, and LWW (higher version / lower nonce)', async () => {
+  void test('RTDB rooms: element records are editor-only, typed, and LWW (higher version / lower nonce)', async () => {
     const elements = format.roomElementsPath(board.boardId)
     const record = (version, versionNonce, extra = {}) => ({
       version,

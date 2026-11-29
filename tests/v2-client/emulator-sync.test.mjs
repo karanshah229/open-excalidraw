@@ -18,6 +18,9 @@ import {
   waitFor,
 } from './emulator-helpers.mjs'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
+
 let owner
 let guest
 const opened = []
@@ -45,7 +48,7 @@ async function headScene(c, boardId) {
   return { head, object: await decodeSceneObject(await c.cloud.getObject(head.objectPath)) }
 }
 
-test('concurrent saves from two clients converge (CAS conflict → merge → retry; B16)', async () => {
+void test('concurrent saves from two clients converge (CAS conflict → merge → retry; B16)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
@@ -58,7 +61,7 @@ test('concurrent saves from two clients converge (CAS conflict → merge → ret
   b.session.saveLocal(scene([el('from-b', 1, 1), el('shared', 2, 100)]))
   await waitFor(() => settled(a.session) && settled(b.session), 15000, 'both synced')
   const { head, object } = await headScene(owner, boardId)
-  assert.deepEqual(object.elements.map((e) => e.id).sort(), ['from-a', 'from-b', 'shared'])
+  assert.deepEqual(object.elements.map((e) => e.id).sort(byCodeUnit), ['from-a', 'from-b', 'shared'])
   assert.equal(object.elements.find((e) => e.id === 'shared').versionNonce, 100)
   assert.ok(head.revision >= 2)
   assert.equal(head.ownerId, owner.uid, 'head bound to the real owner (B20)')
@@ -70,7 +73,7 @@ test('concurrent saves from two clients converge (CAS conflict → merge → ret
   )
 })
 
-test('a stranger cannot claim or overwrite a board head (rules sanity, B20)', async () => {
+void test('a stranger cannot claim or overwrite a board head (rules sanity, B20)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId }) // private board
@@ -100,7 +103,7 @@ test('a stranger cannot claim or overwrite a board head (rules sanity, B20)', as
   }
 })
 
-test('restore merges with a concurrent edit and is saved with reason restore (ADR §2.2)', async () => {
+void test('restore merges with a concurrent edit and is saved with reason restore (ADR §2.2)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
@@ -151,7 +154,7 @@ test('restore merges with a concurrent edit and is saved with reason restore (AD
   assert.ok(byId.get('by-b') && !byId.get('by-b').isDeleted, 'concurrent edit merged by LWW, not discarded')
 })
 
-test('offline edit survives a reload and syncs on reconnect; images upload once and hydrate (B10, B82, B83)', async () => {
+void test('offline edit survives a reload and syncs on reconnect; images upload once and hydrate (B10, B82, B83)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'editor' })
@@ -190,7 +193,7 @@ test('offline edit survives a reload and syncs on reconnect; images upload once 
     'offline edit synced',
   )
   const { object } = await headScene(owner, boardId)
-  assert.deepEqual(object.elements.map((e) => e.id).sort(), ['image', 'offline-edit'])
+  assert.deepEqual(object.elements.map((e) => e.id).sort(byCodeUnit), ['image', 'offline-edit'])
   assert.deepEqual(object.fileIds, ['img1'])
 
   // Another device hydrates image bytes from boards/{id}/files/{fileId}.
@@ -220,7 +223,7 @@ test('offline edit survives a reload and syncs on reconnect; images upload once 
   }
 })
 
-test('viewers can read but never write (B28, B59)', async () => {
+void test('viewers can read but never write (B28, B59)', async () => {
   const boardId = newBoardId()
   const projectId = newProjectId()
   await seedBoard({ ownerId: owner.uid, boardId, projectId, share: 'viewer' })

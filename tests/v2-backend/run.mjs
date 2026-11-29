@@ -22,6 +22,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { copyRepositoryRules, emulatorTmpDir } from './rules-files.mjs'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a, b) => Number(a > b) - Number(a < b)
+
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const here = fileURLToPath(new URL('.', import.meta.url))
 const isWindows = process.platform === 'win32'
@@ -106,7 +109,7 @@ const firebase = (only, script) =>
 const onlyFiles = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length)
 const testFiles = (await readdir(here))
   .filter((name) => name.endsWith('.test.mjs') && (!onlyFiles || name.includes(onlyFiles)))
-  .sort()
+  .sort(byCodeUnit)
 const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
 let failed = false
 console.log('[v2] phase A: rules, checkpoint, cleanup, migration, notes, format')

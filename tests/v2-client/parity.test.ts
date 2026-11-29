@@ -13,6 +13,9 @@ import {
 } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
 import { FakeRoomServer, FakeRoomTransport, MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from './fakes'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 60 }
 let n = 0
 const newBoard = () => `parity-${++n}`
@@ -39,7 +42,7 @@ async function headElements(backend: MemoryCloudBackend, boardId: string) {
 const idle = (session: ReturnType<typeof make>) =>
   session.status$.get().kind === 'synced' && !session.status$.get().pending
 
-test('spectator rank: join order (server time), ties by session id; unlisted sessions are not spectators', () => {
+void test('spectator rank: join order (server time), ties by session id; unlisted sessions are not spectators', () => {
   const sessions = {
     s1: { uid: 'a', joinedAt: 100, canEdit: true },
     s2: { uid: 'b', joinedAt: 200, canEdit: true },
@@ -54,7 +57,7 @@ test('spectator rank: join order (server time), ties by session id; unlisted ses
   assert.equal(isSpectatorSession(sessions, 's3', 10), false, 'v1 cap of 10')
 })
 
-test('spectator rank counts editing sessions only: early viewer sessions never make an editor a spectator (#13)', () => {
+void test('spectator rank counts editing sessions only: early viewer sessions never make an editor a spectator (#13)', () => {
   const sessions: Record<string, { uid: string; joinedAt: number; canEdit?: boolean }> = {}
   // Ten viewer sessions that joined first, half with canEdit: false and half without the field.
   for (let i = 0; i < 10; i++)
@@ -67,7 +70,7 @@ test('spectator rank counts editing sessions only: early viewer sessions never m
   assert.equal(isSpectatorSession(sessions, 'editor', 1), true, 'editing sessions still respect the cap')
 })
 
-test('live editor cap: the session over the cap watches only (no edits, writes or presence) until a slot frees', async () => {
+void test('live editor cap: the session over the cap watches only (no edits, writes or presence) until a slot frees', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -113,7 +116,7 @@ test('live editor cap: the session over the cap watches only (no edits, writes o
   c.dispose()
 })
 
-test('v1 draft import: unsynced v1 edits merge LWW on the first v2 open, are saved, and import only once', async () => {
+void test('v1 draft import: unsynced v1 edits merge LWW on the first v2 open, are saved, and import only once', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = newBoard()
   const seed = make({ boardId, cloud })
@@ -132,11 +135,11 @@ test('v1 draft import: unsynced v1 edits merge LWW on the first v2 open, are sav
   const first = make({ boardId, cloud, local, legacyLocalScene })
   const loaded = await first.load()
   assert.equal(calls, 1)
-  const ids = loaded.scene.elements.map((element) => `${element.id}:${element.version}`).sort()
+  const ids = loaded.scene.elements.map((element) => `${element.id}:${element.version}`).sort(byCodeUnit)
   assert.deepEqual(ids, ['a:3', 'b:2', 'c:1'])
   assert.equal(loaded.pending, true, 'imported edits are pending until saved')
   await waitFor(() => idle(first), 3000, 'imported edits saved')
-  const persisted = (await headElements(cloud, boardId)).map((element) => `${element.id}:${element.version}`).sort()
+  const persisted = (await headElements(cloud, boardId)).map((element) => `${element.id}:${element.version}`).sort(byCodeUnit)
   assert.deepEqual(persisted, ['a:3', 'b:2', 'c:1'])
   first.dispose()
 

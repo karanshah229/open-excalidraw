@@ -58,7 +58,7 @@ async function collabRoom() {
   return { server, transport, clock, room }
 }
 
-test('live writes of one element are throttled to ~15 Hz and the final frame always reaches the room', async () => {
+void test('live writes of one element are throttled to ~15 Hz and the final frame always reaches the room', async () => {
   const { server, transport, clock, room } = await collabRoom()
   // A 240-point freedraw stroke: 60 frames, 16 ms apart, 4 points per frame.
   let stroke: any = el('stroke', 1, 1, { type: 'freedraw', points: [[0, 0]] })
@@ -90,7 +90,7 @@ test('live writes of one element are throttled to ~15 Hz and the final frame alw
   await room.stop()
 })
 
-test('the live record limit is the RTDB rule; larger elements are not sent live, warned once, never retried', async () => {
+void test('the live record limit is the RTDB rule; larger elements are not sent live, warned once, never retried', async () => {
   const rules = JSON.parse(readFileSync(new URL('../../database.rules.json', import.meta.url), 'utf8'))
   const dataRule: string = rules.rules.rooms.$boardId.elements.$elementId.data['.validate']
   const ruleLimit = Number(/length <= (\d+)/.exec(dataRule)?.[1])

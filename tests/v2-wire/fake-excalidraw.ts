@@ -1,6 +1,7 @@
 // Minimal stand-in for the Excalidraw imperative API used by the v2 scene adapter tests.
 // Excalidraw's own key generator (a dependency of @excalidraw/excalidraw 0.18, not of the app).
 import { generateNKeysBetween } from '../../node_modules/.pnpm/fractional-indexing@3.2.0/node_modules/fractional-indexing/src/index.js'
+import { randomInt } from 'node:crypto'
 
 export interface SceneUpdateCall {
   elements?: any[]
@@ -79,7 +80,7 @@ export interface FakeExcalidrawOptions {
 }
 
 export function fakeExcalidraw(initial: any[] = [], options: FakeExcalidrawOptions = {}) {
-  const nonce = options.nonce ?? (() => Math.floor(Math.random() * 2 ** 31))
+  const nonce = options.nonce ?? (() => randomInt(2 ** 31))
   let reindexed = 0
   /** Excalidraw's `mutateElement(element, { index })`: in place, with a version bump. */
   const mutateIndex = (element: any, index: string) => {

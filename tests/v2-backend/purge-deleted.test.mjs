@@ -145,8 +145,8 @@ const deleteBoard = (board) =>
   call(access.manageBoardAccess, board.ownerId, { boardId: board.boardId, projectId: board.projectId, action: 'delete' })
 const only = (...ids) => (kind, id) => ids.includes(id)
 
-describe('purge of deleted boards', () => {
-  test('nothing is purged before the grace period; everything after it; a rerun is a no-op', async () => {
+void describe('purge of deleted boards', () => {
+  void test('nothing is purged before the grace period; everything after it; a rerun is a no-op', async () => {
     const board = await contentBoard()
     await deleteBoard(board)
     assertIntact(await contentOf(board), 'right after deletion')
@@ -176,7 +176,7 @@ describe('purge of deleted boards', () => {
     assertPurged(await contentOf(board), board, 'after a rerun')
   })
 
-  test('a purged board stays closed: no access for the owner, the id cannot be re-bound by anyone', async () => {
+  void test('a purged board stays closed: no access for the owner, the id cannot be re-bound by anyone', async () => {
     const board = await contentBoard()
     await deleteBoard(board)
     assert.equal((await purge.purgeBoard(board.boardId, { nowMs: AFTER_GRACE() })).status, 'purged')
@@ -227,7 +227,7 @@ describe('purge of deleted boards', () => {
     assert.equal((await db.doc(`boardShares/${board.boardId}`).get()).data().ownerId, board.ownerId, 'the tombstone keeps its owner')
   })
 
-  test('live and restored boards are never purged', async () => {
+  void test('live and restored boards are never purged', async () => {
     const live = await contentBoard()
     const restored = await contentBoard()
     const halfRestored = await contentBoard()
@@ -259,7 +259,7 @@ describe('purge of deleted boards', () => {
     assertIntact(await contentOf(halfRestored), 'partially restored board after the walk')
   })
 
-  test('a large board is purged over several runs (bounded Storage work per run)', async () => {
+  void test('a large board is purged over several runs (bounded Storage work per run)', async () => {
     const board = await contentBoard()
     await deleteBoard(board)
     const limits = { maxObjectDeletionsPerBoard: 2 }
@@ -276,8 +276,8 @@ describe('purge of deleted boards', () => {
   })
 })
 
-describe('scheduled purge switch (V2_PURGE_ENABLED)', () => {
-  test('only the exact value "true" enables the scheduled purge', () => {
+void describe('scheduled purge switch (V2_PURGE_ENABLED)', () => {
+  void test('only the exact value "true" enables the scheduled purge', () => {
     assert.equal(scheduled.PURGE_ENABLED_ENV, 'V2_PURGE_ENABLED')
     assert.equal(scheduled.purgeEnabled({}), false, 'unset: off (production until the owner enables it)')
     for (const value of ['', 'false', '0', '1', 'yes', 'TRUE', 'True', 'tru'])
@@ -286,7 +286,7 @@ describe('scheduled purge switch (V2_PURGE_ENABLED)', () => {
     assert.equal(scheduled.purgeEnabled({ V2_PURGE_ENABLED: ' true\n' }), true, 'surrounding whitespace is ignored')
   })
 
-  test('disabled: the scheduled run purges and records nothing; enabled: it purges and records its summary', async () => {
+  void test('disabled: the scheduled run purges and records nothing; enabled: it purges and records its summary', async () => {
     const board = await contentBoard()
     await deleteBoard(board)
     const status = db.doc(purge.PURGE_STATUS_DOC)
@@ -307,8 +307,8 @@ describe('scheduled purge switch (V2_PURGE_ENABLED)', () => {
   })
 })
 
-describe('purge of deleted projects', () => {
-  test('a deleted project is purged with all its boards after the grace period; its tombstone stays blocked', async () => {
+void describe('purge of deleted projects', () => {
+  void test('a deleted project is purged with all its boards after the grace period; its tombstone stays blocked', async () => {
     const first = await contentBoard()
     const second = await contentBoard(first.ownerId, first.projectId)
     const viewer = `${unique('projviewer')}@example.com`.toLowerCase()
@@ -350,7 +350,7 @@ describe('purge of deleted projects', () => {
     assert.equal((await purge.purgeProject(first.projectId, { nowMs: AFTER_GRACE() })).status, 'already-purged')
   })
 
-  test('a restored project (B73: deletedAt cleared on the private project) keeps its content', async () => {
+  void test('a restored project (B73: deletedAt cleared on the private project) keeps its content', async () => {
     const board = await contentBoard()
     await call(access.manageProject, board.ownerId, { projectId: board.projectId, action: 'delete' })
     await db.doc(`users/${board.ownerId}/projects/${board.projectId}`).update({ deletedAt: null })
@@ -362,7 +362,7 @@ describe('purge of deleted projects', () => {
   })
 })
 
-describe('scripts/v2/purge-deleted.mjs', () => {
+void describe('scripts/v2/purge-deleted.mjs', () => {
   const script = join(repoRoot, 'scripts', 'v2', 'purge-deleted.mjs')
   const runScript = (args) =>
     new Promise((resolve) => {
@@ -373,7 +373,7 @@ describe('scripts/v2/purge-deleted.mjs', () => {
       child.on('exit', (code) => resolve({ code, output }))
     })
 
-  test('argument safety', async () => {
+  void test('argument safety', async () => {
     const { parseArgs, PRODUCTION_PROJECT } = await import(pathToFileURL(script).href)
     assert.throws(() => parseArgs([]), /--project <id> is required/)
     assert.throws(() => parseArgs(['--project', PRODUCTION_PROJECT]), /refusing to run against production/)
@@ -386,7 +386,7 @@ describe('scripts/v2/purge-deleted.mjs', () => {
     assert.throws(() => parseArgs(['--project', 'demo-x', '--bogus']), /unknown argument/)
   })
 
-  test('dry run writes nothing; --apply --older-than-days 0 purges a board deleted just now', async () => {
+  void test('dry run writes nothing; --apply --older-than-days 0 purges a board deleted just now', async () => {
     const board = await contentBoard()
     await deleteBoard(board)
     const tooEarly = await runScript(['--project', PROJECT, '--apply', '--board', board.boardId])
@@ -406,7 +406,7 @@ describe('scripts/v2/purge-deleted.mjs', () => {
 })
 
 // Clients never read a purged board's head: a missing head is "not found", the share view denied.
-test('client view of a purged board', async () => {
+void test('client view of a purged board', async () => {
   const board = await contentBoard()
   await deleteBoard(board)
   await purge.purgeBoard(board.boardId, { nowMs: AFTER_GRACE() })

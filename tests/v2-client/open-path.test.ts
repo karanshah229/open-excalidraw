@@ -18,6 +18,9 @@ import { MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from 
 import type { BoardDocument, Project } from '@agentic-whiteboard/storage'
 import { firstOpenCreate } from '../../apps/whiteboard/src/features/editor/persistence/v2/first-open'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
 let n = 0
 const newBoard = () => `open-${++n}`
@@ -36,7 +39,7 @@ async function seeded(ids: string[]) {
   const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await writer.load()
   // An empty scene equals the empty base, so it is written only when forced (like a migration head).
-  writer.enqueue({ elements: ids.map((x) => el(x)), appState: {}, files: {} }, { force: ids.length === 0 })
+  void writer.enqueue({ elements: ids.map((x) => el(x)), appState: {}, files: {} }, { force: ids.length === 0 })
   await waitFor(() => backend.heads.get(id)?.revision === 1)
   writer.dispose()
   backend.calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0 }
@@ -45,17 +48,17 @@ async function seeded(ids: string[]) {
 
 async function headIds(backend: MemoryCloudBackend, id: string) {
   const object = await decodeSceneObject(backend.objects.get(backend.heads.get(id)!.objectPath)!)
-  return object.elements.map((e) => e.id).sort()
+  return object.elements.map((e) => e.id).sort(byCodeUnit)
 }
 
-test('a head handed to load is not read again; its object is still downloaded; open writes nothing (B02, B10)', async () => {
+void test('a head handed to load is not read again; its object is still downloaded; open writes nothing (B02, B10)', async () => {
   const { backend, id } = await seeded(['a', 'b'])
   const head = structuredClone(backend.heads.get(id)!)
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   const snapshot = await store.load({ head })
   assert.equal(backend.calls.readHead, 0)
   assert.equal(backend.calls.get, 1)
-  assert.deepEqual(snapshot.scene.elements.map((e) => e.id).sort(), ['a', 'b'])
+  assert.deepEqual(snapshot.scene.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   assert.equal(snapshot.head?.revision, 1)
   assert.equal(store.state$.get().hasBase, true)
   await sleep(60)
@@ -63,53 +66,53 @@ test('a head handed to load is not read again; its object is still downloaded; o
   store.dispose()
 })
 
-test('a known empty object (new board) needs no read and no download; the first save is a CAS on it', async () => {
+void test('a known empty object (new board) needs no read and no download; the first save is a CAS on it', async () => {
   const { backend, id } = await seeded([])
   const head = structuredClone(backend.heads.get(id)!)
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load({ head, object: EMPTY })
   assert.equal(backend.calls.readHead + backend.calls.get, 0)
-  store.enqueue({ elements: [el('x')], appState: {}, files: {} })
+  void store.enqueue({ elements: [el('x')], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 2 && !store.hasPending)
   assert.deepEqual(await headIds(backend, id), ['x'])
   store.dispose()
 })
 
-test('a handed head that went stale before the load still converges: the CAS merges the newer head (B16)', async () => {
+void test('a handed head that went stale before the load still converges: the CAS merges the newer head (B16)', async () => {
   const { backend, id } = await seeded(['a'])
   const stale = structuredClone(backend.heads.get(id)!)
   // Someone else saves revision 2 between the opener's head read and this load.
   const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await other.load()
-  other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
+  void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   other.dispose()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load({ head: stale })
   assert.equal(store.currentHead?.revision, 1)
-  store.enqueue({ elements: [el('a'), el('c', 1, 3)], appState: {}, files: {} })
+  void store.enqueue({ elements: [el('a'), el('c', 1, 3)], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 3 && !store.hasPending)
   assert.deepEqual(await headIds(backend, id), ['a', 'b', 'c'])
   store.dispose()
 })
 
-test('a handed head whose object the checkpoint trigger deleted moves on to the current head', async () => {
+void test('a handed head whose object the checkpoint trigger deleted moves on to the current head', async () => {
   const { backend, id } = await seeded(['a'])
   const stale = structuredClone(backend.heads.get(id)!)
   const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await other.load()
-  other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
+  void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   other.dispose()
   backend.objects.delete(stale.objectPath)
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   const snapshot = await store.load({ head: stale })
   assert.equal(snapshot.head?.revision, 2)
-  assert.deepEqual(snapshot.scene.elements.map((e) => e.id).sort(), ['a', 'b'])
+  assert.deepEqual(snapshot.scene.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   store.dispose()
 })
 
-test('the session uses the handed head once: its first load reads no head, a later session reads from the server', async () => {
+void test('the session uses the handed head once: its first load reads no head, a later session reads from the server', async () => {
   const { backend, id } = await seeded(['a'])
   const head = structuredClone(backend.heads.get(id)!)
   let handed: { head: typeof head } | null = { head }
@@ -142,7 +145,7 @@ test('the session uses the handed head once: its first load reads no head, a lat
   // The head listener still delivers a newer head after the load.
   const other = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await other.load()
-  other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
+  void other.enqueue({ elements: [el('a'), el('b', 1, 2)], appState: {}, files: {} })
   await waitFor(() => first.status$.get().revision === 2)
   other.dispose()
   first.dispose()
@@ -153,7 +156,7 @@ test('the session uses the handed head once: its first load reads no head, a lat
   second.dispose()
 })
 
-test('migratedHeadFromReply: only a head this call wrote is rebuilt; empty only without legacy content', () => {
+void test('migratedHeadFromReply: only a head this call wrote is rebuilt; empty only without legacy content', () => {
   const reply = {
     migrated: true,
     source: 'none' as const,
@@ -197,7 +200,7 @@ test('migratedHeadFromReply: only a head this call wrote is rebuilt; empty only 
   assert.equal(migratedHeadFromReply(null, 'user-a'), null)
 })
 
-test('Make a copy commits onto the head the migration just wrote: a CAS update, no head read or download', async () => {
+void test('Make a copy commits onto the head the migration just wrote: a CAS update, no head read or download', async () => {
   // The migration (server) wrote revision 1, an empty scene, together with the board's storage access.
   const { backend, id } = await seeded([])
   const head = structuredClone(backend.heads.get(id)!)
@@ -217,7 +220,7 @@ test('Make a copy commits onto the head the migration just wrote: a CAS update, 
   assert.equal(initialFromMigration<El>(null, true), null)
 })
 
-test('firstOpenCreate: only a never-synced board of the user, in the user\'s own live unshared project', () => {
+void test('firstOpenCreate: only a never-synced board of the user, in the user\'s own live unshared project', () => {
   const encode = (value: unknown) => JSON.parse(JSON.stringify(value))
   const project = { id: 'p1', name: 'General', ownerId: 'user-a', members: [], createdAt: 't', updatedAt: 't' }
   const document = {

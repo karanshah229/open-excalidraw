@@ -93,7 +93,7 @@ export class MemoryCloudBackend implements CloudBackend {
   }
   async commitHead(boardId: string, baseRevision: number | null, write: HeadWrite): Promise<CommitOutcome> {
     this.calls.commit++
-    if (this.commitGate) await this.commitGate
+    if (this.commitGate !== null) await this.commitGate
     this.check()
     if (this.failCommits > 0) {
       this.failCommits--

@@ -26,18 +26,18 @@ const share = (patch = {}) => ({
 })
 const base = { binding, share: undefined, projectMeta, boardMeta, projectShare: undefined }
 
-test('no binding: no document', () => {
+void test('no binding: no document', () => {
   assert.equal(computeStorageAccess({ ...base, binding: null }), null)
 })
 
-test('private board: owner only', () => {
+void test('private board: owner only', () => {
   const a = computeStorageAccess(base)
   assert.equal(a.live, true)
   assert.equal(a.shared, false)
   assert.deepEqual([a.publicRead, a.publicWrite, a.readerEmails, a.editorEmails], [false, false, [], []])
 })
 
-test('board or project metadata gone, deleted or foreign: not live', () => {
+void test('board or project metadata gone, deleted or foreign: not live', () => {
   assert.equal(computeStorageAccess({ ...base, boardMeta: undefined }).live, false)
   assert.equal(computeStorageAccess({ ...base, boardMeta: { active: false } }).live, false)
   assert.equal(computeStorageAccess({ ...base, projectMeta: { ownerId: owner, deletedAt: 1 } }).live, false)
@@ -45,7 +45,7 @@ test('board or project metadata gone, deleted or foreign: not live', () => {
   assert.equal(computeStorageAccess({ ...base, projectMeta: undefined }).live, false)
 })
 
-test('null project without a share policy has no access (as v2Access)', () => {
+void test('null project without a share policy has no access (as v2Access)', () => {
   assert.equal(computeStorageAccess({ ...base, binding: { ownerId: owner, projectId: null } }).live, false)
   assert.equal(
     computeStorageAccess({ ...base, binding: { ownerId: owner, projectId: null }, share: share({ projectId: null }) }).live,
@@ -53,7 +53,7 @@ test('null project without a share policy has no access (as v2Access)', () => {
   )
 })
 
-test('invited readers and editors; link sharing', () => {
+void test('invited readers and editors; link sharing', () => {
   const a = computeStorageAccess({
     ...base,
     share: share({
@@ -70,23 +70,23 @@ test('invited readers and editors; link sharing', () => {
   assert.deepEqual([viewLink.publicRead, viewLink.publicWrite], [true, false])
 })
 
-test('an emailed collaborator not in invitedEmails gets nothing (as rules)', () => {
+void test('an emailed collaborator not in invitedEmails gets nothing (as rules)', () => {
   const a = computeStorageAccess({ ...base, share: share({ collaborators: { 'e@x.test': { role: 'editor' } } }) })
   assert.deepEqual([a.readerEmails, a.editorEmails], [[], []])
 })
 
-test('pending board policy: owner keeps access, others do not', () => {
+void test('pending board policy: owner keeps access, others do not', () => {
   const a = computeStorageAccess({ ...base, share: share({ pending: true, generalAccess: 'anyone_with_link' }) })
   assert.deepEqual([a.live, a.shared, a.publicRead], [true, false, false])
 })
 
-test('deleted board policy or binding mismatch: nobody', () => {
+void test('deleted board policy or binding mismatch: nobody', () => {
   assert.equal(computeStorageAccess({ ...base, share: share({ deletedAt: 1 }) }).live, false)
   assert.equal(computeStorageAccess({ ...base, share: share({ ownerId: 'other' }) }).live, false)
   assert.equal(computeStorageAccess({ ...base, share: share({ projectId: 'p2' }) }).live, false)
 })
 
-test('project policy inherited only when on, committed and owned by the board owner', () => {
+void test('project policy inherited only when on, committed and owned by the board owner', () => {
   const parent = { ownerId: owner, generalAccess: 'anyone_with_link', generalRole: 'editor', invitedEmails: ['pe@x.test'], collaborators: { 'pe@x.test': { role: 'editor' } } }
   const a = computeStorageAccess({ ...base, share: share(), projectShare: parent })
   assert.deepEqual([a.publicRead, a.publicWrite, a.readerEmails, a.editorEmails], [true, true, ['pe@x.test'], ['pe@x.test']])
@@ -98,7 +98,7 @@ test('project policy inherited only when on, committed and owned by the board ow
   assert.equal(deletedProject.live, false)
 })
 
-test('a squatter project policy (other owner) neither grants nor blocks', () => {
+void test('a squatter project policy (other owner) neither grants nor blocks', () => {
   const squat = { ownerId: 'attacker', generalAccess: 'anyone_with_link', generalRole: 'editor', invitedEmails: [], collaborators: {} }
   const a = computeStorageAccess({ ...base, share: share(), projectShare: squat })
   assert.deepEqual([a.live, a.shared, a.publicRead, a.publicWrite], [true, true, false, false])
@@ -106,7 +106,7 @@ test('a squatter project policy (other owner) neither grants nor blocks', () => 
   assert.deepEqual([tomb.live, tomb.shared], [true, true])
 })
 
-test('storage.rules: every allow reads at most two distinct Firestore documents', () => {
+void test('storage.rules: every allow reads at most two distinct Firestore documents', () => {
   const rules = readFileSync(`${root}/storage.rules`, 'utf8')
   const functions = new Map()
   for (const match of rules.matchAll(/function (\w+)\(([^)]*)\)\s*\{([\s\S]*?)\}\s*(?=\n\s*(function|\/\/|match|$))/g))

@@ -27,7 +27,7 @@ async function privateBoard(name = 'First name') {
   return { ownerId, projectId, boardId, boardRef, publish, policy }
 }
 
-test('a new policy names the owner from their account when the project has no policy', async () => {
+void test('a new policy names the owner from their account when the project has no policy', async () => {
   const board = await privateBoard()
   await board.publish()
   const policy = await board.policy()
@@ -35,7 +35,7 @@ test('a new policy names the owner from their account when the project has no po
   assert.equal(policy.ownerName, 'Olivia Owner')
 })
 
-test('an owner rename reaches the existing policy without changing access', async () => {
+void test('an owner rename reaches the existing policy without changing access', async () => {
   const board = await privateBoard()
   await board.publish()
   const before = await board.policy()
@@ -48,7 +48,7 @@ test('an owner rename reaches the existing policy without changing access', asyn
   assert.equal((await board.policy()).boardName, 'Renamed board', 'idempotent')
 })
 
-test('a deleted policy keeps its name', async () => {
+void test('a deleted policy keeps its name', async () => {
   const board = await privateBoard()
   await board.publish()
   await db.doc(`boardShares/${board.boardId}`).update({ deletedAt: '2026-11-27T00:00:00.000Z' })

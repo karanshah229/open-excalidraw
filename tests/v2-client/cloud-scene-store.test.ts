@@ -7,6 +7,9 @@ import { ManualConnectivity, systemClock } from '../../apps/whiteboard/src/featu
 import type { BoardScene } from '../../apps/whiteboard/src/features/board-core/board-session'
 import { MemoryCloudBackend, el, sleep, waitFor, type El } from './fakes'
 
+/** The default sort order (UTF-16 code units), written out. */
+const byCodeUnit = (a: string, b: string): number => Number(a > b) - Number(a < b)
+
 const fast = { debounceMs: 20, conflictBaseMs: 1, retryBaseMs: 20, retryMaxMs: 50 }
 const scene = (elements: El[], extra: Partial<BoardScene<El>> = {}): BoardScene<El> => ({
   elements,
@@ -22,7 +25,7 @@ async function headScene(backend: MemoryCloudBackend, boardId: string) {
   return decodeSceneObject(backend.objects.get(head.objectPath)!)
 }
 
-test('opening a board writes nothing (B02)', async () => {
+void test('opening a board writes nothing (B02)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -34,12 +37,12 @@ test('opening a board writes nothing (B02)', async () => {
   store.dispose()
 })
 
-test('debounced and single-flight: many edits → one commit; first write binds owner (B06, B20)', async () => {
+void test('debounced and single-flight: many edits → one commit; first write binds owner (B06, B20)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load()
-  for (let v = 1; v <= 5; v++) store.enqueue(scene([el('a', v, v)]))
+  for (let v = 1; v <= 5; v++) void store.enqueue(scene([el('a', v, v)]))
   await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle' && backend.heads.has(id))
   assert.equal(backend.calls.commit, 1)
   assert.equal(backend.heads.get(id)!.revision, 1)
@@ -48,7 +51,7 @@ test('debounced and single-flight: many edits → one commit; first write binds 
   store.dispose()
 })
 
-test('an older acknowledgement never clears a newer pending edit (B07)', async () => {
+void test('an older acknowledgement never clears a newer pending edit (B07)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -57,7 +60,7 @@ test('an older acknowledgement never clears a newer pending edit (B07)', async (
   backend.commitGate = new Promise((resolve) => (release = resolve))
   const first = store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await waitFor(() => backend.calls.commit === 1)
-  store.enqueue(scene([el('a', 2, 1)])) // edit while the first save is in flight
+  void store.enqueue(scene([el('a', 2, 1)])) // edit while the first save is in flight
   backend.commitGate = null
   release()
   await first
@@ -68,7 +71,7 @@ test('an older acknowledgement never clears a newer pending edit (B07)', async (
   store.dispose()
 })
 
-test('concurrent writers converge via CAS conflict → merge → retry; failed uploads deleted (B16)', async () => {
+void test('concurrent writers converge via CAS conflict → merge → retry; failed uploads deleted (B16)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -79,7 +82,7 @@ test('concurrent writers converge via CAS conflict → merge → retry; failed u
     b.enqueue(scene([el('from-b', 1, 1), el('shared', 2, 10)]), { immediate: true }),
   ])
   const final = await headScene(backend, id)
-  assert.deepEqual(final.elements.map((e) => e.id).sort(), ['from-a', 'from-b', 'shared'])
+  assert.deepEqual(final.elements.map((e) => e.id).sort(byCodeUnit), ['from-a', 'from-b', 'shared'])
   assert.equal(final.elements.find((e) => e.id === 'shared')!.versionNonce, 10, 'tie → lower nonce')
   assert.equal(backend.heads.get(id)!.revision, 2)
   assert.ok(backend.calls.delete >= 1, 'conflicting upload deleted')
@@ -88,7 +91,7 @@ test('concurrent writers converge via CAS conflict → merge → retry; failed u
   b.dispose()
 })
 
-test('a CAS race the rules report as permission-denied is a conflict, not a block', async () => {
+void test('a CAS race the rules report as permission-denied is a conflict, not a block', async () => {
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
@@ -99,7 +102,7 @@ test('a CAS race the rules report as permission-denied is a conflict, not a bloc
     a.enqueue(scene([el('from-a', 1, 1)]), { immediate: true }),
     b.enqueue(scene([el('from-b', 1, 1)]), { immediate: true }),
   ])
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['from-a', 'from-b'])
   assert.equal(backend.heads.get(id)!.revision, 2)
   assert.notEqual(a.state$.get().phase, 'blocked')
   assert.notEqual(b.state$.get().phase, 'blocked')
@@ -107,7 +110,7 @@ test('a CAS race the rules report as permission-denied is a conflict, not a bloc
   b.dispose()
 })
 
-test('a lost CAS race stays a conflict even when server reads lag (no permanent block)', async () => {
+void test('a lost CAS race stays a conflict even when server reads lag (no permanent block)', async () => {
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
@@ -122,20 +125,20 @@ test('a lost CAS race stays a conflict even when server reads lag (no permanent 
     b.enqueue(scene([el('from-b', 1, 1)]), { immediate: true }),
   ])
   await waitFor(() => !a.hasPending && !b.hasPending, 5000, 'both saved')
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['from-a', 'from-b'])
   assert.notEqual(a.state$.get().phase, 'blocked')
   assert.notEqual(b.state$.get().phase, 'blocked')
   a.dispose()
   b.dispose()
 })
 
-test('a lost commit reply neither loses nor duplicates content (B17)', async () => {
+void test('a lost commit reply neither loses nor duplicates content (B17)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load()
   backend.loseReplies = 1
-  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'converged')
   assert.equal(backend.heads.get(id)!.revision, 1, 'no duplicate revision')
   assert.equal(backend.objects.has(backend.heads.get(id)!.objectPath), true, 'committed object kept')
@@ -143,14 +146,14 @@ test('a lost commit reply neither loses nor duplicates content (B17)', async () 
   store.dispose()
 })
 
-test('offline: status offline with retry, edits kept, saved once online (B12)', async () => {
+void test('offline: status offline with retry, edits kept, saved once online (B12)', async () => {
   const backend = new MemoryCloudBackend()
   const connectivity = new ManualConnectivity(true)
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, connectivity, ...fast })
   await store.load()
   backend.offline = true
-  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await waitFor(() => store.state$.get().phase === 'offline')
   assert.ok(store.state$.get().retryAt! > Date.now() - 10)
   assert.equal(store.state$.get().pending, true)
@@ -159,13 +162,13 @@ test('offline: status offline with retry, edits kept, saved once online (B12)', 
   store.dispose()
 })
 
-test('permission denied is terminal until resume (B79)', async () => {
+void test('permission denied is terminal until resume (B79)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load()
   backend.deny = true
-  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await waitFor(() => store.state$.get().phase === 'blocked')
   const commits = backend.calls.commit
   await sleep(120)
@@ -176,7 +179,7 @@ test('permission denied is terminal until resume (B79)', async () => {
   store.dispose()
 })
 
-test('never saves without a downloaded base; a placeholder never overwrites the cloud (B10)', async () => {
+void test('never saves without a downloaded base; a placeholder never overwrites the cloud (B10)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const seed = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -188,17 +191,17 @@ test('never saves without a downloaded base; a placeholder never overwrites the 
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await assert.rejects(store.load())
   assert.equal(store.state$.get().hasBase, false)
-  store.enqueue(scene([el('offline-new', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('offline-new', 1, 1)]), { immediate: true })
   await waitFor(() => store.state$.get().phase === 'offline')
   assert.equal(backend.heads.get(id)!.revision, 1)
   backend.offline = false
   await waitFor(() => backend.heads.get(id)!.revision === 2 && !store.hasPending)
-  const ids = (await headScene(backend, id)).elements.map((e) => e.id).sort()
+  const ids = (await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit)
   assert.deepEqual(ids, ['offline-new', 'real-1', 'real-2'], 'cloud elements preserved')
   store.dispose()
 })
 
-test('adopting a newer head keeps pending local edits and merges them (B09, B19)', async () => {
+void test('adopting a newer head keeps pending local edits and merges them (B09, B19)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const remotes: string[][] = []
@@ -213,18 +216,18 @@ test('adopting a newer head keeps pending local edits and merges them (B09, B19)
     onRemoteHead: ({ scene: s }) => remotes.push(s.elements.map((e) => e.id)),
   })
   await aWithRemote.load()
-  aWithRemote.enqueue(scene([el('local', 1, 1)])) // pending (debounced 200 ms)
+  void aWithRemote.enqueue(scene([el('local', 1, 1)])) // pending (debounced 200 ms)
   await b.enqueue(scene([el('remote', 1, 1)]), { immediate: true })
   aWithRemote.notifyHead(backend.heads.get(id)!)
   await waitFor(() => remotes.length === 1)
   assert.deepEqual(remotes[0], ['remote'])
   assert.equal(aWithRemote.hasPending, true, 'pending edit kept')
   await waitFor(() => !aWithRemote.hasPending && backend.heads.get(id)!.revision === 2)
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['local', 'remote'])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['local', 'remote'])
   for (const s of [a, b, aWithRemote]) s.dispose()
 })
 
-test('tombstones older than the horizon are dropped at save time; no endless save loop (B17, B25)', async () => {
+void test('tombstones older than the horizon are dropped at save time; no endless save loop (B17, B25)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -241,7 +244,7 @@ test('tombstones older than the horizon are dropped at save time; no endless sav
   store.dispose()
 })
 
-test('image files upload once, metadata only in the object, bytes hydrated on load (B82, B83, B85)', async () => {
+void test('image files upload once, metadata only in the object, bytes hydrated on load (B82, B83, B85)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const dataURL = 'data:image/png;base64,AAECAwQ='
@@ -274,7 +277,7 @@ test('image files upload once, metadata only in the object, bytes hydrated on lo
   knownReader.dispose()
 })
 
-test('an image swept during a long offline stretch is re-uploaded before the head commit (orphan grace)', async () => {
+void test('an image swept during a long offline stretch is re-uploaded before the head commit (orphan grace)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   let offset = 0
@@ -283,7 +286,7 @@ test('an image swept during a long offline stretch is re-uploaded before the hea
   await store.load()
   const file = { id: 'f9', mimeType: 'image/png', dataURL: 'data:image/png;base64,AAEC', created: 1 }
   backend.failCommits = 1
-  store.enqueue(scene([el('img', 1, 1, { fileId: 'f9' })], { files: { f9: file } }), { immediate: true })
+  void store.enqueue(scene([el('img', 1, 1, { fileId: 'f9' })], { files: { f9: file } }), { immediate: true })
   await waitFor(() => store.state$.get().phase === 'offline', 3000, 'first commit failed')
   assert.ok(backend.objects.has(fileObjectPath(id, 'f9')), 'image uploaded before the failed commit')
   backend.objects.delete(fileObjectPath(id, 'f9')) // swept as an orphan
@@ -294,34 +297,34 @@ test('an image swept during a long offline stretch is re-uploaded before the hea
   store.dispose()
 })
 
-test('a save captured for one user is never written under another (B08)', async () => {
+void test('a save captured for one user is never written under another (B08)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load()
   backend.currentUid = 'user-b'
-  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await sleep(80)
   assert.equal(backend.heads.has(id), false)
   store.dispose()
 })
 
-test('a head whose object the checkpoint trigger already deleted moves on to the current head', async () => {
+void test('a head whose object the checkpoint trigger already deleted moves on to the current head', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const writer = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await writer.load()
-  writer.enqueue(scene([el("a")]))
+  void writer.enqueue(scene([el("a")]))
   await waitFor(() => backend.heads.get(id)?.revision === 1)
   const stale = backend.heads.get(id)!
-  writer.enqueue(scene([el("a"), el("b", 1, 2)]))
+  void writer.enqueue(scene([el("a"), el("b", 1, 2)]))
   await waitFor(() => backend.heads.get(id)?.revision === 2)
   // The trigger deleted revision 1's object (not kept as a version) before this reader fetched it.
   backend.objects.delete(stale.objectPath)
   const { readCurrentObject } = await import('../../apps/whiteboard/src/features/board-core/cloud-scene-store')
   const loaded = await readCurrentObject<El>(backend, id, stale)
   assert.equal(loaded.head.revision, 2)
-  assert.deepEqual(loaded.object.elements.map((e) => e.id).sort(), ['a', 'b'])
+  assert.deepEqual(loaded.object.elements.map((e) => e.id).sort(byCodeUnit), ['a', 'b'])
   // A head listener delivering the stale head adopts the current one instead of failing.
   const reader = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   reader.notifyHead(stale)
@@ -335,14 +338,14 @@ test('a head whose object the checkpoint trigger already deleted moves on to the
 
 // ---- Save cadence (dev stress 2026-11-27, finding 5) ----
 
-test('a continuous edit stream with no debounce pause still commits within the maximum wait', async () => {
+void test('a continuous edit stream with no debounce pause still commits within the maximum wait', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 60, maxWaitMs: 150, minIntervalMs: 100 })
   await store.load()
   // An edit every 15 ms for 750 ms: never a 60 ms pause, like drawing (onChange about every frame).
   for (let i = 1; i <= 50; i++) {
-    store.enqueue(scene([el('stroke', i, i)]))
+    void store.enqueue(scene([el('stroke', i, i)]))
     await sleep(15)
   }
   const duringStream = backend.calls.commit
@@ -353,7 +356,7 @@ test('a continuous edit stream with no debounce pause still commits within the m
   store.dispose()
 })
 
-test('edits made during a save do not chain the next save back-to-back: it waits the minimum interval', async () => {
+void test('edits made during a save do not chain the next save back-to-back: it waits the minimum interval', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const puts: number[] = []
@@ -366,9 +369,9 @@ test('edits made during a save do not chain the next save back-to-back: it waits
   await store.load()
   let release!: () => void
   backend.commitGate = new Promise((resolve) => (release = resolve))
-  store.enqueue(scene([el('a', 1, 1)]))
+  void store.enqueue(scene([el('a', 1, 1)]))
   await waitFor(() => puts.length === 1, 2000, 'first save uploading')
-  store.enqueue(scene([el('a', 2, 2)])) // arrives while the first save is in flight
+  void store.enqueue(scene([el('a', 2, 2)])) // arrives while the first save is in flight
   await sleep(100)
   backend.commitGate = null
   release()
@@ -378,13 +381,13 @@ test('edits made during a save do not chain the next save back-to-back: it waits
   store.dispose()
 })
 
-test('flush saves pending edits at once, ignoring the interval (pagehide, close warning B67)', async () => {
+void test('flush saves pending edits at once, ignoring the interval (pagehide, close warning B67)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast, debounceMs: 10, maxWaitMs: 50, minIntervalMs: 5000 })
   await store.load()
   await store.enqueue(scene([el('a', 1, 1)]))
-  store.enqueue(scene([el('a', 2, 2)]))
+  void store.enqueue(scene([el('a', 2, 2)]))
   assert.equal(store.state$.get().pending, true, 'pending while waiting for the interval')
   const started = Date.now()
   await store.flush()
@@ -395,9 +398,9 @@ test('flush saves pending edits at once, ignoring the interval (pagehide, close 
   // A flush during an in-flight save also saves the newer edits before it resolves.
   let release!: () => void
   backend.commitGate = new Promise((resolve) => (release = resolve))
-  store.enqueue(scene([el('a', 3, 3)]), { immediate: true })
+  void store.enqueue(scene([el('a', 3, 3)]), { immediate: true })
   await waitFor(() => backend.calls.commit === 3, 2000, 'third save committing')
-  store.enqueue(scene([el('a', 4, 4)]))
+  void store.enqueue(scene([el('a', 4, 4)]))
   const flushed = store.flush()
   backend.commitGate = null
   release()
@@ -409,7 +412,7 @@ test('flush saves pending edits at once, ignoring the interval (pagehide, close 
 
 // ---- CAS as one write (finding 8): a lost race surfaces as a rules denial ----
 
-test('a CAS denial whose re-read still shows the old head (stale server read) is re-checked, not a block', async () => {
+void test('a CAS denial whose re-read still shows the old head (stale server read) is re-checked, not a block', async () => {
   const backend = new MemoryCloudBackend()
   backend.denyStaleCommits = true
   const id = newBoard()
@@ -438,7 +441,7 @@ test('a CAS denial whose re-read still shows the old head (stale server read) is
   assert.notEqual(store.state$.get().phase, 'blocked', 'a lost race is never a block')
   assert.equal(store.state$.get().pending, false)
   const head = await headScene(backend, id)
-  assert.deepEqual(head.elements.map((e) => `${e.id}@${e.version}`).sort(), ['mine@2', 'theirs@1'])
+  assert.deepEqual(head.elements.map((e) => `${e.id}@${e.version}`).sort(byCodeUnit), ['mine@2', 'theirs@1'])
   assert.equal(backend.heads.get(id)!.revision, 3)
   store.dispose()
   other.dispose()
@@ -461,7 +464,7 @@ function gatePuts(backend: MemoryCloudBackend) {
 const watch = (backend: MemoryCloudBackend, id: string, store: CloudSceneStore<El>) =>
   backend.watchHead(id, (head) => store.notifyHead(head))
 
-test('a newer head announced during the upload: no commit attempt for it, the upload is deleted, edits merge onto the new head', async () => {
+void test('a newer head announced during the upload: no commit attempt for it, the upload is deleted, edits merge onto the new head', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -480,14 +483,14 @@ test('a newer head announced during the upload: no commit attempt for it, the up
   await waitFor(() => !backend.objects.has(abandoned), 2000, 'abandoned upload deleted')
   assert.equal(backend.calls.commit - commitsBefore, 1, 'one commit: never a CAS for the stale upload')
   assert.equal(backend.heads.get(id)!.revision, 2)
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['from-a', 'from-b'])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['from-a', 'from-b'])
   assert.equal(backend.sceneObjectCount(id), 2, 'only committed objects remain (revision 1 kept as a version by the fake)')
   unwatch()
   a.dispose()
   b.dispose()
 })
 
-test('edits already in the newer head (a peer committed what it saw live) are not uploaded again', async () => {
+void test('edits already in the newer head (a peer committed what it saw live) are not uploaded again', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const a = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -511,7 +514,7 @@ test('edits already in the newer head (a peer committed what it saw live) are no
   b.dispose()
 })
 
-test('a commit that failed before applying leaves no orphan once its revision is taken by our retry (B17 kept)', async () => {
+void test('a commit that failed before applying leaves no orphan once its revision is taken by our retry (B17 kept)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
@@ -530,17 +533,17 @@ test('a commit that failed before applying leaves no orphan once its revision is
 })
 
 async function waitForSave(store: CloudSceneStore<El>, value: BoardScene<El>) {
-  store.enqueue(value, { immediate: true })
+  void store.enqueue(value, { immediate: true })
   await waitFor(() => !store.hasPending && store.state$.get().phase === 'idle', 3000, 'saved')
 }
 
-test('an upload finished after the session was disposed is deleted, never committed (B08)', async () => {
+void test('an upload finished after the session was disposed is deleted, never committed (B08)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const store = new CloudSceneStore<El>({ boardId: id, backend, ...fast })
   await store.load()
   const gate = gatePuts(backend)
-  store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
+  void store.enqueue(scene([el('a', 1, 1)]), { immediate: true })
   await waitFor(() => gate.held.length === 1, 2000, 'uploading')
   store.dispose()
   gate.held.splice(0).forEach((release) => release())
@@ -549,7 +552,7 @@ test('an upload finished after the session was disposed is deleted, never commit
   assert.equal(backend.sceneObjectCount(id), 0)
 })
 
-test('writers that lost a CAS race retry with full jitter, and still converge', async () => {
+void test('writers that lost a CAS race retry with full jitter, and still converge', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
   const delays: number[] = []
@@ -559,7 +562,7 @@ test('writers that lost a CAS race retry with full jitter, and still converge', 
   )
   await Promise.all(stores.map((s) => s.load()))
   await Promise.all(stores.map((s, i) => s.enqueue(scene([el(`w${i}`, 1, 1)]), { immediate: true })))
-  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(), ['w0', 'w1', 'w2', 'w3'])
+  assert.deepEqual((await headScene(backend, id)).elements.map((e) => e.id).sort(byCodeUnit), ['w0', 'w1', 'w2', 'w3'])
   const jitters = delays.filter((ms) => ms <= 40 * 8 && ms !== 0)
   assert.ok(new Set(jitters).size > 1 || jitters.length <= 1, `jittered retries ${jitters}`)
   stores.forEach((s) => s.dispose())

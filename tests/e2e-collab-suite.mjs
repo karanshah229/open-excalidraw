@@ -608,7 +608,7 @@ async function runLiveE2ECollaborationSuite() {
           ...target,
           isDeleted: true,
           version: Number(target.version ?? 1) + 1,
-          versionNonce: Math.floor(Math.random() * 1_000_000),
+          versionNonce: crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000,
         }
         api.updateScene({ elements: all.map((e) => (e.id === id ? tombstone : e)), captureUpdate: 'IMMEDIATELY' })
       }, tombstoneId)
