@@ -43,6 +43,43 @@ export function mergeElements<E extends SceneElement>(local: readonly E[] = [], 
   return Array.from(merged.values())
 }
 
+// ---- Fractional index order ----
+
+type Indexed = { id: string; index?: unknown }
+
+/** Fractional index order, then id (code-unit order). */
+function compareByIndex(a: Indexed, b: Indexed): number {
+  const ai = a.index as string
+  const bi = b.index as string
+  if (ai !== bi) return ai < bi ? -1 : 1
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
+
+/** Every element has a string `index` and the array follows it (one linear pass). */
+export function inFractionalIndexOrder(elements: readonly Indexed[]): boolean {
+  for (let i = 0; i < elements.length; i++) {
+    if (typeof elements[i].index !== 'string') return false
+    if (i && compareByIndex(elements[i - 1], elements[i]) > 0) return false
+  }
+  return true
+}
+
+/**
+ * Excalidraw orders elements by their fractional `index`, and both `restoreElements` (load) and
+ * `updateScene` re-index every element that is out of index order with the array, through
+ * `mutateElement`, which bumps `version` and `versionNonce`: an out-of-order scene reaches the
+ * editor as a version bump of nearly every element. So merged and folded scenes keep index order.
+ * A scene where any element lacks a string key is returned in its own order (copied).
+ * The server's compaction fold uses the same rule (functions/src/v2/merge.ts).
+ */
+export function orderByFractionalIndex<E extends Indexed>(elements: readonly E[]): E[] {
+  if (!elements.every((element) => typeof element.index === 'string')) return [...elements]
+  // Usually already in order (the canvas plus a few appended elements): one linear check instead
+  // of an O(n log n) sort of the whole scene (big boards, item 11).
+  return inFractionalIndexOrder(elements) ? [...elements] : [...elements].sort(compareByIndex)
+}
+
 // ---- Canonical JSON and content signatures ----
 
 /** JSON with sorted object keys; used for canonical record comparison (B22). */

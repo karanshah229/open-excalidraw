@@ -132,10 +132,23 @@ export function fakeExcalidraw(initial: any[] = [], options: FakeExcalidrawOptio
     get reindexed() {
       return reindexed
     },
-    /** `restoreElements` on load: copies, then index normalisation with its version bump. */
+    /**
+     * `restoreElements` on load: copies with the defaults `restoreElementWithProperties` fills in
+     * (Excalidraw creates elements with `boundElements: null`; restore makes it []) and the
+     * `lastCommittedPoint` it resets on linear and freedraw elements, then index normalisation with
+     * its version bump.
+     */
     restore(list: any[]) {
       return syncInvalidIndices(
-        list.map((element) => ({ ...element })),
+        list.map((element) => ({
+          ...element,
+          groupIds: element.groupIds ?? [],
+          frameId: element.frameId ?? null,
+          boundElements: element.boundElements ?? [],
+          link: element.link || null,
+          locked: element.locked ?? false,
+          ...(['freedraw', 'line', 'arrow'].includes(element.type) ? { lastCommittedPoint: null } : {}),
+        })),
         mutateIndex,
       )
     },

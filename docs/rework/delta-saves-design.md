@@ -56,6 +56,7 @@ flowchart LR
 | `versions/*`, files, RTDB room | Unchanged | Unchanged |
 
 - **The scene** = LWW merge of the base object and every delta in the collection. A delta already folded into the base changes nothing when applied again.
+- **Element order.** Every fold (readers, compaction, `compactDeltas`) returns elements in fractional `index` order (`orderByFractionalIndex`; a scene with an unkeyed element keeps its merge order). Excalidraw's `restoreElements` re-indexes every element that is out of index order with the array, and each re-index bumps `version` and `versionNonce`: a fold that put delta elements first made a cold open re-version every element of the board (dev stress 2026-11-30). Readers also re-order a base an older compactor wrote out of order.
 - **`deltaId`** is client-chosen (`{sessionId}-{seq}`), so a retry is recognisable (section 4.6).
 - **Size cap.** A delta whose gzip body exceeds 256 KiB (a big paste, a long offline session) is written as a full base instead, through today's upload-and-CAS path. Firestore documents stop at 1 MiB.
 - **appState** (four keys, `PERSISTED_APP_STATE_KEYS` in `format.ts`) has no element stamps. A delta carries it only when changed; the newest by server `createdAt` wins.

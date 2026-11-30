@@ -133,6 +133,26 @@ void test('folding many deltas in any order equals the client merging every save
   }
 })
 
+void test('orderByFractionalIndex matches the client; a fold of keyed elements is in index order', () => {
+  for (let seed = 1; seed <= ITERATIONS; seed++) {
+    const random = rng(30_000 + seed)
+    // Keys from a small pool (ties broken by id); sometimes one element has none (order kept).
+    const keyed = (elements) =>
+      client.mergeElements(elements).map((element) => ({ ...element, index: `a${int(random, 5)}` }))
+    const elements = keyed(randomElements(random, 12))
+    if (elements.length && random() < 0.2) delete elements[int(random, elements.length)].index
+    assert.deepEqual(server.orderByFractionalIndex(elements), client.orderByFractionalIndex(elements), `seed ${seed}`)
+    const base = serverFormat.createSceneObject({ elements: keyed(randomElements(random, 10, { stampContent: true })) })
+    const delta = { id: 'd1', createdAtMs: NOW, body: { elements: keyed(randomElements(random, 6, { stampContent: true })), files: {}, fileIds: [] } }
+    const folded = server.foldDeltas(base, [delta], NOW).elements
+    assert.ok(client.inFractionalIndexOrder(folded), `fold in index order, seed ${seed}`)
+  }
+  const out = [{ id: 'b', index: 'a2' }, { id: 'a', index: 'a2' }, { id: 'c', index: 'a1' }]
+  assert.deepEqual(server.orderByFractionalIndex(out).map((element) => element.id), ['c', 'a', 'b'])
+  const unkeyed = [{ id: 'b', index: 'a2' }, { id: 'a' }]
+  assert.deepEqual(server.orderByFractionalIndex(unkeyed), unkeyed, 'an unkeyed element: merge order kept')
+})
+
 void test('fold details: newest appState wins, file metadata only for referenced files, old tombstones pruned', () => {
   const base = serverFormat.createSceneObject({
     elements: [

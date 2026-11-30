@@ -7,7 +7,9 @@
  * writes, so a reader shows what the next compacted base will hold: elements by LWW, a newer delta
  * winning identical stamps (and any delta winning them over the base); appState keys from the
  * newest delta that carries them; file metadata from the newest delta that names the file. Unlike
- * compaction it prunes no tombstones: that stays a save-time step (composeSceneObject).
+ * compaction it prunes no tombstones: that stays a save-time step (composeSceneObject). Both keep
+ * elements in fractional index order: an out-of-order scene is re-indexed, and so re-versioned, by
+ * Excalidraw on open (dev stress 2026-11-30: every element of a base + deltas board bumped).
  *
  * `compactDeltas` builds the object a compaction head points at from the deltas it folded, element
  * order included, so a tab that holds exactly those deltas adopts the head without a download
@@ -29,7 +31,7 @@ import {
   type SceneFileMetadata,
   type SceneObject,
 } from './format'
-import { compareCodeUnits, mergeElements, referencedFileIds, winsOver } from './merge'
+import { compareCodeUnits, inFractionalIndexOrder, orderByFractionalIndex, referencedFileIds, winsOver } from './merge'
 
 export interface SceneDelta<E extends SceneElement = SceneElement> {
   id: string
@@ -65,29 +67,39 @@ export async function decodeDeltas<E extends SceneElement>(
 const byCreatedThenId = (a: SceneDelta, b: SceneDelta): number =>
   a.createdAt === b.createdAt ? compareCodeUnits(a.id, b.id) : a.createdAt - b.createdAt
 
-/** The base with `deltas` folded in; the base itself when there are none. */
+/**
+ * The base with `deltas` folded in, in fractional index order (`orderByFractionalIndex`): elements
+ * keep the base's position, new ones are appended, and the result follows `index`, so the editor's
+ * `restoreElements` re-indexes (and re-versions) nothing on open. Without deltas: the base itself,
+ * re-ordered only when it is out of index order (a base an older compactor wrote).
+ */
 export function foldDeltas<E extends SceneElement>(
   base: SceneObject<E>,
   deltas: Iterable<SceneDelta<E>>,
 ): SceneObject<E> {
   const ordered = [...deltas].sort(byCreatedThenId)
-  if (!ordered.length) return base
-  const winners = new Map<string, E>()
+  if (!ordered.length)
+    return inFractionalIndexOrder(base.elements) ? base : { ...base, elements: orderByFractionalIndex(base.elements) }
+  const merged = new Map<string, E>()
+  for (const element of base.elements)
+    if (element?.id && winsOver(element, merged.get(element.id))) merged.set(element.id, element)
   for (const { body } of ordered) {
-    // A later delta wins identical stamps: the server folds each delta in front of the running result.
+    // A later delta wins identical stamps (and any delta wins them over the base), as in the server fold.
     for (const element of body.elements) {
-      const current = winners.get(element.id)
-      if (!current || !winsOver(current, element)) winners.set(element.id, element)
+      if (!element?.id) continue
+      const current = merged.get(element.id)
+      if (!current || !winsOver(current, element)) merged.set(element.id, element)
     }
   }
-  // Delta winners first: on identical stamps a delta beats the base, as in the server fold.
-  return withMetadata(base, ordered, mergeElements([...winners.values()], base.elements), base.formatVersion)
+  return withMetadata(base, ordered, orderByFractionalIndex([...merged.values()]), base.formatVersion)
 }
 
 /**
  * The object compaction writes for `base` and exactly the deltas it folded (the server's
  * `foldDeltas`), element order included: there each delta goes in front of the running result, so
- * the newest delta's elements come first, then older deltas', then the base's. Prunes no
+ * the newest delta's elements come first, then older deltas', then the base's; then the result is
+ * put in fractional index order (`orderByFractionalIndex`, which leaves a scene with an unkeyed
+ * element in that merge order). Prunes no
  * tombstone: adopt it only when the server pruned none (`prunableTombstone`).
  */
 export function compactDeltas<E extends SceneElement>(
@@ -114,7 +126,7 @@ export function compactDeltas<E extends SceneElement>(
   return withMetadata(
     base,
     ordered,
-    Array.from(order, (id) => winners.get(id)!),
+    orderByFractionalIndex(Array.from(order, (id) => winners.get(id)!)),
     SCENE_FORMAT_VERSION,
   )
 }

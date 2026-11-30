@@ -41,6 +41,28 @@ export function mergeElements(local = [], remote = []) {
     }
     return Array.from(merged.values());
 }
+/** Fractional index order, then id (code-unit order). */
+function compareByIndex(a, b) {
+    const ai = a.index;
+    const bi = b.index;
+    if (ai !== bi)
+        return ai < bi ? -1 : 1;
+    return compareCodeUnits(a.id, b.id);
+}
+/**
+ * The client's `orderByFractionalIndex`: elements in fractional `index` order (then id), or in their
+ * own order when any element lacks a string key. Excalidraw re-indexes, and so re-versions, every
+ * element that is out of index order with the array when a scene is opened, so a compacted base
+ * keeps index order.
+ */
+export function orderByFractionalIndex(elements) {
+    if (!elements.every((element) => typeof element.index === 'string'))
+        return [...elements];
+    let sorted = true;
+    for (let i = 1; i < elements.length && sorted; i++)
+        sorted = compareByIndex(elements[i - 1], elements[i]) <= 0;
+    return sorted ? [...elements] : [...elements].sort(compareByIndex);
+}
 /** Drops tombstones whose `updated` is older than the horizon; an undated tombstone is kept. */
 export function pruneTombstones(elements, now, horizonMs = TOMBSTONE_HORIZON_MS) {
     const cutoff = now - horizonMs;
@@ -59,7 +81,8 @@ const byCreatedThenId = (a, b) => a.createdAtMs === b.createdAtMs ? compareCodeU
 /**
  * The base with `deltas` folded in: elements by LWW, the newest delta's appState keys win, file
  * metadata from the newest delta that carries it (else the base), tombstones past the horizon
- * pruned, and only referenced files kept (as composeSceneObject does for a full write).
+ * pruned, and only referenced files kept (as composeSceneObject does for a full write); elements
+ * in fractional index order (`orderByFractionalIndex`).
  */
 export function foldDeltas(base, deltas, nowMs) {
     let elements = base.elements;
@@ -74,7 +97,7 @@ export function foldDeltas(base, deltas, nowMs) {
         for (const [id, meta] of Object.entries(delta.body.files))
             known[id] = toFileMetadata(id, meta);
     }
-    elements = pruneTombstones(elements, nowMs);
+    elements = orderByFractionalIndex(pruneTombstones(elements, nowMs));
     // isFileId: an id the object format cannot hold would make every later compaction fail.
     const fileIds = referencedFileIds(elements).filter((id) => known[id] && isFileId(id));
     const files = Object.fromEntries(fileIds.map((id) => [id, known[id]]));

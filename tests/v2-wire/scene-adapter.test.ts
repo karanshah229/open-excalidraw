@@ -352,6 +352,110 @@ void test('index normalisation of a remote merge is not an edit: never saved or 
   ctx.session.dispose()
 })
 
+/** Fractional keys in code-unit order, as the dev stress generator makes them ('d' + 4 base-62 digits). */
+function fractionalKey(i: number): string {
+  const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+  let key = ''
+  for (let k = 0; k < 4; k++) {
+    key = digits[i % 62] + key
+    i = Math.floor(i / 62)
+  }
+  return `d${key}`
+}
+
+/**
+ * A board whose persisted scene is a full-write base plus two small deltas (an edit of the first
+ * element and a new stroke on top), as in the dev stress `size` area. `boundElements: null` as
+ * Excalidraw creates elements: its `restoreElements` turns that into [] on load.
+ */
+async function baseWithDeltas(count: number) {
+  const cloud = new MemoryCloudBackend()
+  const boardId = board()
+  const elements = Array.from({ length: count }, (_, i) =>
+    el(`s-${i}`, 1, 1000 + i, { index: fractionalKey(i), boundElements: null }),
+  )
+  await commitWholeScene(cloud, boardId, { elements, appState: {}, files: {} }, { ownerId: 'user-a', projectId: 'project-1' })
+  await cloud.putDelta(boardId, 'edit', { elements: [{ ...elements[0], x: 30, version: 2, versionNonce: 7 }] }, { createdAt: 1 })
+  await cloud.putDelta(
+    boardId,
+    'stroke',
+    { elements: [el('stroke', 1, 9, { type: 'freedraw', index: fractionalKey(count), boundElements: null, lastCommittedPoint: [4, 2] })] },
+    { createdAt: 2 },
+  )
+  return { cloud, boardId }
+}
+
+/** Opens the board like a cold open: the loaded scene through Excalidraw's `restoreElements`. */
+async function coldOpen(cloud: MemoryCloudBackend, boardId: string) {
+  const ctx = await setup({ cloud, boardId, excalidraw: { normalizeIndices: true } })
+  ctx.excalidraw.setElements(ctx.excalidraw.restore(ctx.loaded.scene.elements))
+  change(ctx) // first onChange, before any interaction
+  return ctx
+}
+
+const stampsOf = (elements: readonly any[]) => elements.map((e) => `${e.id}:${e.index}:${e.version}:${e.versionNonce}`)
+
+void test('a board saved as base + deltas opens exactly as persisted: no re-index, no version bump', async () => {
+  const { cloud, boardId } = await baseWithDeltas(300)
+  const persisted = await headElements(cloud, boardId)
+  assert.equal(persisted.length, 301)
+  assert.deepEqual(
+    persisted.map((e) => e.id),
+    [...persisted].sort((a, b) => (a.index < b.index ? -1 : 1)).map((e) => e.id),
+    'readers (thumbnails, export) get the fold in z-order: the stroke on top',
+  )
+  const ctx = await coldOpen(cloud, boardId)
+  assert.equal(ctx.excalidraw.reindexed, 0, 'restoreElements re-indexed nothing')
+  assert.deepEqual(stampsOf(ctx.excalidraw.api.getSceneElementsIncludingDeleted()), stampsOf(persisted))
+  ctx.session.dispose()
+})
+
+void test('a compacted base (server fold) opens without a re-index, alone or with a newer delta', async () => {
+  const { cloud, boardId } = await baseWithDeltas(300)
+  await cloud.compact(boardId)
+  const compacted = await headElements(cloud, boardId)
+  const ctx = await coldOpen(cloud, boardId)
+  assert.equal(ctx.excalidraw.reindexed, 0, 'compacted base: nothing re-indexed')
+  assert.deepEqual(stampsOf(ctx.excalidraw.api.getSceneElementsIncludingDeleted()), stampsOf(compacted))
+  ctx.session.dispose()
+  // A z-order change after the compaction (s-5 brought to front) plus an edit lower down.
+  const front = compacted.find((e) => e.id === 's-5')
+  await cloud.putDelta(boardId, 'front', { elements: [{ ...front, index: fractionalKey(400), version: 2, versionNonce: 3 }] }, { createdAt: 3 })
+  const reopened = await coldOpen(cloud, boardId)
+  assert.equal(reopened.excalidraw.reindexed, 0, 'compacted base + delta: nothing re-indexed')
+  const rendered = reopened.excalidraw.api.getSceneElementsIncludingDeleted()
+  assert.equal(rendered.at(-1).id, 's-5', 'brought to front')
+  assert.deepEqual(stampsOf(rendered), stampsOf(await headElements(cloud, boardId)))
+  reopened.session.dispose()
+})
+
+void test('the first edit after a reopen saves the edited element only (restore defaults are not edits)', async () => {
+  const { cloud, boardId } = await baseWithDeltas(300)
+  const persisted = await headElements(cloud, boardId)
+  const ctx = await coldOpen(cloud, boardId)
+  const stroke = byId(ctx).get('stroke')
+  assert.equal(stroke.boundElements, null, 'the persisted value, not restore’s []')
+  assert.deepEqual(stroke.lastCommittedPoint, [4, 2])
+  ctx.refs.userHasInteractedRef.current = true
+  ctx.excalidraw.setElements(
+    ctx.excalidraw.api
+      .getSceneElementsIncludingDeleted()
+      .map((e: any) => (e.id === 's-7' ? { ...e, y: 50, version: e.version + 1, versionNonce: 5 } : e)),
+  )
+  const deltas = ctx.cloud.calls.createDelta
+  const commits = ctx.cloud.calls.commit
+  change(ctx)
+  await waitFor(() => saves(cloud) > deltas + commits && !ctx.session.status$.get().pending, 2000, 'edit saved')
+  assert.equal(ctx.cloud.calls.commit, commits, 'a delta, not a full write')
+  const after = new Map((await headElements(cloud, boardId)).map((e) => [e.id, e]))
+  const reversioned = persisted.filter((e) => {
+    const now = after.get(e.id)
+    return now.version !== e.version || now.versionNonce !== e.versionNonce
+  })
+  assert.deepEqual(reversioned.map((e) => e.id), ['s-7'], 'only the edited element has a new version')
+  ctx.session.dispose()
+})
+
 void test('load normalisation of colliding keys is not saved with the first edit', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = board()

@@ -422,6 +422,9 @@ void test('compactDeltas equals the server fold exactly, element order included 
   const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
   const int = (max: number) => Math.floor(random() * max)
   const files = ['f1', 'f2', 'f3']
+  // Fractional keys from a small pool (repeated keys: the id breaks the tie); every third round
+  // some elements have none, so the result keeps the merge order.
+  let keyed = (): boolean => true
   const element = () => {
     const image = random() < 0.3
     return el(`e${int(10)}`, 1 + int(3), int(3), {
@@ -429,9 +432,11 @@ void test('compactDeltas equals the server fold exactly, element order included 
       isDeleted: random() < 0.2,
       updated: 1,
       ...(image ? { type: 'image', fileId: files[int(3)] } : {}),
+      ...(keyed() ? { index: `a${int(6)}` } : {}),
     })
   }
   for (let round = 0; round < 300; round++) {
+    keyed = round % 3 === 0 ? () => random() < 0.7 : () => true
     // Repeated ids within the base and within a delta on purpose: the order rules must still match.
     const base: SceneObject<El> = {
       formatVersion: 2,

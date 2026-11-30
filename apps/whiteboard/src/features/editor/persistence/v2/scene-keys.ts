@@ -26,39 +26,57 @@ export function isGestureActive(appState: Record<string, any> | null | undefined
   )
 }
 
-/** Fractional index order, then id (code-unit order). */
-function compareByIndex(a: { id: string; index?: unknown }, b: { id: string; index?: unknown }): number {
-  const ai = a.index as string
-  const bi = b.index as string
-  if (ai !== bi) return ai < bi ? -1 : 1
-  if (a.id === b.id) return 0
-  return a.id < b.id ? -1 : 1
-}
-
 /**
  * Excalidraw orders elements by their fractional `index`. A merged array that is out of index
  * order makes Excalidraw re-index (and re-version) elements on `updateScene`, which each client
  * does differently: the versions then churn and peers diverge. Keep the merge in index order.
+ * (Shared with the board core, whose folds keep the same order: board-core/merge.ts.)
  */
-export function orderByFractionalIndex<E extends { id: string; index?: unknown }>(elements: E[]): E[] {
-  if (!elements.every((element) => typeof element.index === 'string')) return elements
-  // Usually already in order (the canvas plus a few appended remote elements): one linear check
-  // instead of an O(n log n) sort of the whole scene per remote update (big boards, item 11).
-  let sorted = true
-  for (let i = 1; i < elements.length && sorted; i++) sorted = compareByIndex(elements[i - 1], elements[i]) <= 0
-  return sorted ? [...elements] : [...elements].sort(compareByIndex)
-}
+export { orderByFractionalIndex } from '../../../board-core/merge'
 
 const NOT_CONTENT = new Set(['index', 'version', 'versionNonce', 'updated'])
 
-/** True when `next` differs from `previous` only in its key and stamp (a re-index). */
+/**
+ * Defaults Excalidraw's `restoreElements` fills in on load (`restoreElementWithProperties`).
+ * Excalidraw itself creates elements with `boundElements: null`, which restore turns into [].
+ */
+const RESTORE_DEFAULTS: Record<string, unknown> = { boundElements: [], groupIds: [], frameId: null, link: null, locked: false }
+/** Transient drawing state `restoreElements` resets on load (linear and freedraw elements). */
+const RESTORE_RESETS = new Set(['lastCommittedPoint'])
+
+/** Equal once `restoreElements`' normalisation of `key` is applied to both values. */
+function sameRestored(key: string, a: unknown, b: unknown): boolean {
+  if (RESTORE_RESETS.has(key)) return true
+  if (!(key in RESTORE_DEFAULTS)) return sameValue(a, b)
+  const normal = (value: unknown) => (value == null || value === '' ? RESTORE_DEFAULTS[key] : value)
+  return sameValue(normal(a), normal(b))
+}
+
+/** True when `next` differs from `previous` only in its key and stamp (a re-index), or in what restore normalises. */
 function onlyKeyChanged(previous: Record<string, unknown>, next: Record<string, unknown>): boolean {
   for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
-    if (NOT_CONTENT.has(key) || sameValue(previous[key], next[key])) continue
+    if (NOT_CONTENT.has(key) || sameRestored(key, previous[key], next[key])) continue
     return false
   }
   return true
 }
+
+/**
+ * `element` is `persisted` as `restoreElements` returned it (same stamp): put back the values restore
+ * normalised, in place. Otherwise the session sees the persisted stamp with other content and bumps
+ * the element on the first edit (VersionGuard, B36): after a reopen, nearly every element
+ * (`boundElements: null` → []) was re-versioned and re-saved (dev probe 2026-11-30).
+ */
+function keepPersistedDefaults(element: any, persisted: any): void {
+  if (element.version !== persisted.version || element.versionNonce !== persisted.versionNonce) return
+  for (const key of RESTORE_KEYS) {
+    if (sameValue(element[key], persisted[key]) || !sameRestored(key, element[key], persisted[key])) continue
+    if (persisted[key] === undefined) delete element[key]
+    else element[key] = persisted[key]
+  }
+}
+
+const RESTORE_KEYS = [...Object.keys(RESTORE_DEFAULTS), ...RESTORE_RESETS]
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true
@@ -165,11 +183,16 @@ export class LocalKeys {
     return local.copy
   }
 
-  /** Load (`restoreElements`) re-indexes duplicate keys too; before any interaction, keep those local. */
+  /**
+   * Load (`restoreElements`) re-indexes duplicate keys too, and fills in defaults; before any
+   * interaction, keep those re-indexes local and the persisted values of those defaults.
+   */
   keepLoadReindex(elements: readonly any[], known: KnownScene): void {
     for (const element of elements) {
       const before = known.get(element.id)
+      if (!before || before === element) continue
       if (isLoadReindex(before, element)) this.keepLocal(element, before, before.index)
+      keepPersistedDefaults(element, before)
     }
   }
 }
