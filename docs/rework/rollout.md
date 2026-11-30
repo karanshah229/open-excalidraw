@@ -53,7 +53,7 @@ flowchart TD
 | 8 | storageAccess backfill | `storageAccess/*` (new) | yes (additive) | verified on dev, different order |
 | 9 | Firestore, RTDB, Storage rules and indexes | yes | yes, by redeploying old rules | verified on dev |
 | 10 | Migrate every board | `sceneHeads`, versions, `boards/{id}/scenes`, `boards/{id}/files` (new) | yes (additive; legacy data untouched) | verified on dev |
-| 11 | Hosting | yes | yes (hosting rollback) | not yet verified (dev hosting still serves the old app) |
+| 11 | Hosting | yes | yes (hosting rollback) | verified on dev (2026-11-30, `8c2c85c`, together with the format 3 rules) |
 | 12 | One-off download-token revocation | object metadata | no (but harmless) | not yet verified (emulator-tested) |
 | 13 | Purge job stays off (`V2_PURGE_ENABLED` unset) | no | — | switch emulator-tested |
 | 14 | Post-deploy checks | no | — | — |
@@ -271,7 +271,7 @@ For a large project, use batches: `--apply --limit 500`, then `--start-after <ne
 
 ## 11. Hosting
 
-Status: not yet verified. Dev hosting still serves the old app; the dev deploy below is prepared, not run.
+Status: verified on dev. Dev hosting serves `8c2c85c` (deployed 2026-11-30 with the format 3 rules); see the dev hosting deploy below.
 
 ```sh
 grep -qx "VITE_FIREBASE_PROJECT_ID=$P" apps/whiteboard/.env.production && echo "env ok"
@@ -348,9 +348,9 @@ Status: the switch is emulator-tested (`tests/v2-backend/purge-deleted.test.mjs`
 
 No user messages are needed (decision 1): the owner closes boards before step 3 and reloads open tabs after step 11.
 
-## Dev hosting deploy (prepared, not run)
+## Dev hosting deploy
 
-Dev hosting still serves the old app. The orchestrator deploys it at the end of the current batch.
+Deployed 2026-11-30 from a frozen worktree at `8c2c85c`, in one command with the Firestore rules (`firebase deploy --only hosting,firestore:rules`), because the format 3 rules deny the previous bundle's head writes. Checks: dev project id in the bundle, no production id, no test hooks, served `index-*.js` matches the build, the hosted app loads with no console errors.
 
 | Item | Value |
 |---|---|
