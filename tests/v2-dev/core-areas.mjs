@@ -693,7 +693,7 @@ async function concurrencyOne(ctx, n, secs) {
   const syncedAt = await Promise.all(pages.map((p) => L.waitForSynced(p, 240_000).then(() => Math.round((Date.now() - tStop) / 1000), () => null)))
   res.syncedAfterS = syncedAt
   res.statusAtSettle = await Promise.all(pages.map((p) => p.evaluate(() => window.__boardCoreV2?.status).catch((e) => String(e.message).slice(0, 80))))
-  res.commitErrors = [...new Set((await Promise.all(pages.map((p) => L.events(p)))).flat().filter((e) => e.k === 'commitError' || e.k === 'putFail').map((e) => e.msg))].slice(0, 5)
+  res.commitErrors = [...new Set((await Promise.all(pages.map((p) => L.events(p)))).flat().filter((e) => e.k === 'commitError' || e.k === 'putFail' || e.k === 'deltaError').map((e) => e.msg))].slice(0, 5)
   res.headRevisionAtSettle = (await L.adminHead(boardId)).revision
   const tSettle = Date.now()
   let converged = false
