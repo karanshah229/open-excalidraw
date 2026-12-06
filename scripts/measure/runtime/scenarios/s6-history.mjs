@@ -3,7 +3,14 @@
 import { drawRectangle, history } from '../adapters/editor.mjs'
 import { waitSettledSynced, verifyRoundTrip } from '../observe.mjs'
 import { sleep } from '../../lib/proc.mjs'
-import { ownerOnNewBoard, measureSave, compactNetwork, snapshot, repeat } from './helpers.mjs'
+import {
+  ownerOnNewBoard,
+  measureSave,
+  compactNetwork,
+  snapshot,
+  repeat,
+  ensureVersions,
+} from './helpers.mjs'
 
 export const id = 's6_history'
 export const title = 'Version history: open, preview, restore'
@@ -17,6 +24,9 @@ export async function run(ctx) {
       try {
         for (let i = 0; i < EXTRA_VERSIONS; i++)
           await measureSave(ctx, session, () => drawRectangle(session.page, 20 + i), { inventory: false })
+        // Delta saves: versions come from compactions; force one (not timed) so the list has a cloud
+        // version besides "Current version" to restore, as a full-save core lists after a few saves.
+        await ensureVersions(ctx, session, boardId, 1)
         const { page } = session
         const mark = session.net.mark()
         const t0 = Date.now()
