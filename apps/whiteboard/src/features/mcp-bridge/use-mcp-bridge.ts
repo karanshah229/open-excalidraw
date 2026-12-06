@@ -156,7 +156,7 @@ export function useMcpBridge(options: McpBridgeOptions) {
     let retryDelay = 5_000
     let failedAttempts = 0
 
-    const connect = async () => {
+    const connect = () => {
       if (disposed) return
 
       const socket = new WebSocket(resolveMcpBridgeUrl())
@@ -195,14 +195,14 @@ export function useMcpBridge(options: McpBridgeOptions) {
         if (retryId) window.clearTimeout(retryId)
         failedAttempts = 0
         retryDelay = 5_000
-        void connect()
+        connect()
       } else {
         sendScene()
       }
     }
 
     window.addEventListener('focus', onFocus)
-    void connect()
+    connect()
 
     return () => {
       disposed = true

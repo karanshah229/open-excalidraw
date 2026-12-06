@@ -183,6 +183,12 @@ button {
 }
 .breadcrumb-current--clickable {
   cursor: pointer;
+  /* A button that looks like the breadcrumb text it replaces. */
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .breadcrumb-current--clickable:hover {
   background: var(--bg-surface-hover);

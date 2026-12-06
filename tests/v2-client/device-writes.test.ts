@@ -38,8 +38,9 @@ void test('a steady stream of cloud scenes is written at most once per interval;
     devices.scheduleCloudScene(scene(revision), revision, 5)
     await sleep(20)
   }
-  // About 600 ms of deltas: one write per 150 ms at most, not one per delta.
-  assert.ok(written.length <= 6, `wrote ${written.length} times`)
+  // About 600 ms of deltas (more where timers are coarse): one write per 150 ms at most, not one per delta.
+  const allowed = Math.floor((Date.now() - start) / 140) + 1
+  assert.ok(written.length <= allowed, `wrote ${written.length} times in ${Date.now() - start} ms`)
   for (let index = 1; index < written.length; index++)
     assert.ok(written[index].at - written[index - 1].at >= 140, 'writes are an interval apart')
   await waitFor(() => written.at(-1)?.revision === 30, 2000, 'the newest scene')

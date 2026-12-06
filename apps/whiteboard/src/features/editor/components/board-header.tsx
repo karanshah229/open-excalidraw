@@ -119,13 +119,14 @@ function EditableName({
     )
   return (
     <div className="breadcrumb-current-group">
-      <span
+      <button
+        type="button"
         className="breadcrumb-item breadcrumb-current breadcrumb-current--clickable"
         title={boardMeta.boardName}
         onClick={rename.start}
       >
         {boardMeta.boardName}
-      </span>
+      </button>
       <button
         type="button"
         className="breadcrumb-edit-btn"

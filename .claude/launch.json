@@ -9,6 +9,13 @@
       "url": "http://localhost:5173"
     },
     {
+      "name": "whiteboard-node",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["apps/whiteboard/node_modules/vite/bin/vite.js", "apps/whiteboard", "--port", "5173", "--strictPort"],
+      "port": 5173,
+      "url": "http://localhost:5173"
+    },
+    {
       "name": "whiteboard-v2-emulators",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@agentic-whiteboard/whiteboard", "exec", "vite", "--mode", "v2", "--host", "127.0.0.1", "--port", "5190", "--strictPort"],

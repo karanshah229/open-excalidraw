@@ -140,13 +140,14 @@ export function dataUrlToBytes(dataURL: string): { bytes: Uint8Array; mimeType: 
   if (!match[2]) return { bytes: new TextEncoder().encode(decodeURIComponent(match[3])), mimeType }
   const binary = atob(match[3])
   const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  // atob yields one character per byte (all below 256), so a code point is the byte.
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.codePointAt(i) ?? 0
   return { bytes, mimeType }
 }
 
 export function bytesToDataUrl(bytes: Uint8Array, mimeType: string): string {
   let binary = ''
   const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCodePoint(...bytes.subarray(i, i + chunk))
   return `data:${mimeType};base64,${btoa(binary)}`
 }
