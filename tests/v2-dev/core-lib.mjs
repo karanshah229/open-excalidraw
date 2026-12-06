@@ -341,6 +341,40 @@ export const pageStamps = (page) =>
     return out
   })
 
+/**
+ * An element's content as the app compares it (merge.ts `contentSignature`): every field except the
+ * transport stamps, keys sorted. Two copies with equal content differ only in `version`,
+ * `versionNonce`, `updated` or `lastModifiedBy`; the app does not save such a copy again (B35).
+ */
+export function contentKey(element) {
+  const skip = new Set(['version', 'versionNonce', 'updated', 'lastModifiedBy'])
+  const canonical = (value, top) => {
+    if (Array.isArray(value)) return value.map((item) => canonical(item, false))
+    if (value && typeof value === 'object') {
+      const out = {}
+      for (const key of Object.keys(value).sort())
+        if (value[key] !== undefined && !(top && skip.has(key))) out[key] = canonical(value[key], false)
+      return out
+    }
+    return value
+  }
+  return JSON.stringify(canonical(element, true))
+}
+
+/** `contentKey` of the given elements in the page (the same algorithm, run in the page). */
+export const pageContents = (page, ids) =>
+  page.evaluate(
+    (wanted, source) => {
+      const contentKey = new Function(`return (${source})`)()
+      const out = {}
+      for (const e of window.__excalidrawAPI.getSceneElementsIncludingDeleted())
+        if (wanted.includes(e.id)) out[e.id] = contentKey(e)
+      return out
+    },
+    ids,
+    contentKey.toString(),
+  )
+
 /** Detailed element snapshot for identity checks. */
 export const pageElements = (page) =>
   page.evaluate(() =>

@@ -707,6 +707,24 @@ async function concurrencyOne(ctx, n, secs) {
       converged = true
       break
     }
+    // Stamps differ: compare content too. Two copies with the same content and version that differ
+    // only in versionNonce are one edit as far as anyone can see, and the app saves neither again
+    // (B35); only a content difference is a lost or unsaved edit.
+    const differingIds = [...new Set(diffs.flat().map((line) => line.slice(0, line.indexOf(':'))))]
+    const headById = new Map(hs.object.elements.map((e) => [e.id, e]))
+    const pageContent = await Promise.all(pages.map((p) => L.pageContents(p, differingIds)))
+    const contentDiffs = pageContent.map((byId) =>
+      differingIds.filter((id) => {
+        const head = headById.get(id)
+        const gone = (key, element) => key === undefined || element?.isDeleted
+        return byId[id] !== (head ? L.contentKey(head) : undefined) && !(gone(byId[id], null) && gone(undefined, head))
+      }),
+    )
+    if (contentDiffs.every((d) => !d.length)) {
+      converged = true
+      res.stampOnlyDifferences = diffs.map((d, i) => ({ who: `u${i}`, differing: d.length, examples: d.slice(0, 3) }))
+      break
+    }
     divergence = diffs.map((d, i) => ({ who: `u${i}`, differing: d.length, examples: d.slice(0, 3) }))
     await sleep(2000)
   }
