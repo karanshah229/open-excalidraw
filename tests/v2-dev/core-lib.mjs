@@ -67,7 +67,9 @@ const INSTRUMENT = () => {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) S.longtasks.push([Math.round(entry.startTime), Math.round(entry.duration)])
     }).observe({ type: 'longtask', buffered: true })
-  } catch {}
+  } catch {
+    // No long-task observer in this browser: long tasks stay empty.
+  }
   const t = () => performance.timeOrigin + performance.now()
   const wrap = (target, name, fn) => {
     const original = target[name]

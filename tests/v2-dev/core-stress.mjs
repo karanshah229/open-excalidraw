@@ -32,7 +32,6 @@ assertDevProject()
 devAdmin()
 
 const errors = []
-const results = {}
 const browser = await L.launch()
 const extraBrowsers = []
 
@@ -64,10 +63,6 @@ async function waitCommit(page, t0, predicate = () => true, timeout = 600_000) {
   }
 }
 
-/** Live (non-deleted) count in the page. */
-const liveCount = (page) =>
-  page.evaluate(() => window.__excalidrawAPI.getSceneElements().filter((e) => !e.isDeleted).length)
-
 async function coldOpen(user, boardId, expectedLive, label) {
   const page = await L.newSession(browser, label, { errors })
   try {
@@ -87,7 +82,9 @@ async function coldOpen(user, boardId, expectedLive, label) {
       .evaluate(() => ({ status: window.__boardCoreV2?.status, loading: window.__excalidrawAPI?.getAppState().isLoading, elements: window.__excalidrawAPI?.getSceneElementsIncludingDeleted().length, c: window.__coreStress.c, warnings: window.__coreStress.warnings.slice(-5) }))
       .catch((e) => String(e))
     await page.browserContext().close().catch(() => {})
-    throw new Error(`cold open failed: ${error.message}; page state ${JSON.stringify(state).slice(0, 1200)}`)
+    throw new Error(`cold open failed: ${error.message}; page state ${JSON.stringify(state).slice(0, 1200)}`, {
+      cause: error,
+    })
   }
 }
 

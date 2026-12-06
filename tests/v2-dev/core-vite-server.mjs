@@ -22,7 +22,7 @@ const gitRefPlugin = {
     if (!gitRef) return null
     const file = relative(repoRoot, id.split('?')[0]).split(sep).join('/')
     if (!gitFiles.has(file)) return null
-    let source = ''
+    let source
     try {
       source = execFileSync('git', ['show', `${gitRef}:${file}`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 << 20 })
     } catch {

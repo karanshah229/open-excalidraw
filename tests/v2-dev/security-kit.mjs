@@ -76,10 +76,14 @@ export async function closeAll() {
   for (const app of apps) {
     try {
       fbDb.goOffline(fbDb.getDatabase(app))
-    } catch {}
+    } catch {
+      // Already offline or never connected: nothing to end.
+    }
     try {
       await fbFs.terminate(fbFs.getFirestore(app))
-    } catch {}
+    } catch {
+      // Already terminated: nothing to end.
+    }
     await fbApp.deleteApp(app).catch(() => {})
   }
   if (anonymousUids.length) await devAdmin().auth.deleteUsers(anonymousUids).catch(() => {})

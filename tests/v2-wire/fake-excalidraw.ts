@@ -55,8 +55,8 @@ export function syncInvalidIndices(elements: any[], mutate: (element: any, index
         const [nextLower, nextLowerIndex] = getLowerBound(i)
         const [nextUpper, nextUpperIndex] = getUpperBound(i)
         if (isValid(elements[i].index, nextLower, nextUpper)) break
-        ;[lowerBound, lowerBoundIndex] = [nextLower, nextLowerIndex]
-        ;[upperBound, upperBoundIndex] = [nextUpper, nextUpperIndex]
+        lowerBoundIndex = nextLowerIndex
+        upperBoundIndex = nextUpperIndex
         group.push(i)
       }
       group.push(upperBoundIndex)

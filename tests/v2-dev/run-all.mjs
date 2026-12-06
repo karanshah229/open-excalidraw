@@ -93,6 +93,7 @@ async function preflight() {
     throw new Error(
       `${error.message}. Test users sign in with custom tokens: your gcloud account needs ` +
         'roles/iam.serviceAccountTokenCreator on firebase-adminsdk-fbsvc@open-excalidraw-dev-2.iam.gserviceaccount.com',
+      { cause: error },
     )
   } finally {
     await devAdmin().auth.deleteUser(user.uid).catch(() => {})
