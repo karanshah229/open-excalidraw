@@ -23,7 +23,8 @@
 //   node scripts/proof/browser-metrics.mjs --label old --ref aa5fa0b [--repeats 5] [--lh-repeats 5]
 //   node scripts/proof/browser-metrics.mjs --label new                 (working tree)
 //   node scripts/proof/browser-metrics.mjs --label new-dev --target dev --skip-lighthouse
-// Options: --skip-vitals, --skip-lighthouse, --skip-build, --board-elements <n>, --lh-presets desktop,mobile
+// Options: --skip-vitals, --skip-lighthouse, --skip-build, --board-elements <n>, --lh-presets desktop,mobile,
+//          --lh-throttling simulate|devtools
 // Output: docs/rework/metrics/proof-vitals-<label>-<date>.json (full Lighthouse reports go to
 // .system_generated/proof/lhr/<label>/, git-ignored).
 import fs from 'node:fs/promises'
@@ -53,6 +54,9 @@ const args = parseArgs(process.argv.slice(2), {
   repeats: 5,
   lhRepeats: 5,
   lhPresets: 'desktop,mobile',
+  // Lighthouse throttling: 'simulate' (Lighthouse's default, a model) or 'devtools' (applied to the
+  // real page). The model cannot see past a long-lived Firestore channel (traces run to the 45 s cap).
+  lhThrottling: 'simulate',
   skipVitals: false,
   skipLighthouse: false,
   skipBuild: false,
@@ -60,6 +64,7 @@ const args = parseArgs(process.argv.slice(2), {
 })
 if (!args.label) throw new Error('--label is required')
 if (!['emulators', 'dev'].includes(args.target)) throw new Error('--target must be emulators or dev')
+if (!['simulate', 'devtools'].includes(args.lhThrottling)) throw new Error('--lh-throttling must be simulate or devtools')
 const log = (...m) => console.log(...m)
 
 // ---------------------------------------------------------------------------------------------
@@ -449,7 +454,14 @@ async function lighthouseRun({ url, appUrl, user, preset, seedUser, label, index
     }
     const result = await lighthouse(
       url,
-      { port, output: 'json', logLevel: 'error', onlyCategories: ['performance'], disableStorageReset: true },
+      {
+        port,
+        output: 'json',
+        logLevel: 'error',
+        onlyCategories: ['performance'],
+        disableStorageReset: true,
+        throttlingMethod: args.lhThrottling,
+      },
       config,
     )
     const lhr = result.lhr
