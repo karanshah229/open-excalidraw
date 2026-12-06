@@ -1,0 +1,489 @@
+{
+  "kind": "proof-vitals",
+  "label": "new-gaps-devtools",
+  "date": "2026-12-06",
+  "target": "emulators",
+  "source": "git snapshot 6ba6d34",
+  "sha": "6ba6d34",
+  "dir": "D:\\projects\\Personal_projects\\open-excalidraw\\.system_generated\\measure\\snapshot-6ba6d34",
+  "options": {
+    "label": "new-gaps-devtools",
+    "ref": "6ba6d34",
+    "target": "emulators",
+    "repeats": 5,
+    "lhRepeats": 3,
+    "lhPresets": "desktop,mobile",
+    "lhThrottling": "devtools",
+    "skipVitals": true,
+    "skipLighthouse": false,
+    "skipBuild": false,
+    "boardElements": 300
+  },
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "cores": 16,
+    "memoryGb": 31,
+    "node": "v22.17.0",
+    "chrome": "Google Chrome 158.0.8127.91"
+  },
+  "tools": {
+    "lighthouse": "13.6.0",
+    "webVitals": "5.3.0"
+  },
+  "machineCpuBusyPctBeforeRun": 22,
+  "fixtureAttempts": [
+    {
+      "attempt": 1,
+      "ok": true
+    }
+  ],
+  "fixture": {
+    "boardElements": 301
+  },
+  "lighthouse": {
+    "workspace-desktop": {
+      "median": {
+        "runsOk": 3,
+        "runsFailed": 0,
+        "score": 100,
+        "audits": {
+          "first-contentful-paint": 267.569,
+          "largest-contentful-paint": 311.862,
+          "total-blocking-time": 0,
+          "cumulative-layout-shift": 0,
+          "speed-index": 327,
+          "interactive": 267.569,
+          "max-potential-fid": 46.62,
+          "server-response-time": 2,
+          "bootup-time": 294.40900000000113,
+          "mainthread-work-breakdown": 659.9209999999921,
+          "total-byte-weight": 1033969,
+          "unused-javascript": 1075177,
+          "network-requests": 50,
+          "long-tasks": 0
+        }
+      },
+      "runs": [
+        {
+          "score": 100,
+          "audits": {
+            "first-contentful-paint": 357.192,
+            "largest-contentful-paint": 357.192,
+            "total-blocking-time": 0,
+            "cumulative-layout-shift": 0,
+            "speed-index": 421,
+            "interactive": 357.192,
+            "max-potential-fid": 46.62,
+            "server-response-time": 3,
+            "bootup-time": 382.51100000000054,
+            "mainthread-work-breakdown": 676.9019999999947,
+            "total-byte-weight": 1033969,
+            "unused-javascript": 1075177,
+            "network-requests": 50,
+            "long-tasks": 0
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 7,
+            "cpuBusyPctMax": 31,
+            "freeMemGbMin": 9.3
+          }
+        },
+        {
+          "score": 100,
+          "audits": {
+            "first-contentful-paint": 267.569,
+            "largest-contentful-paint": 300.92,
+            "total-blocking-time": 0,
+            "cumulative-layout-shift": 0,
+            "speed-index": 327,
+            "interactive": 267.569,
+            "max-potential-fid": 35.311,
+            "server-response-time": 2,
+            "bootup-time": 232.34800000000115,
+            "mainthread-work-breakdown": 612.6859999999945,
+            "total-byte-weight": 1033969,
+            "unused-javascript": 1075177,
+            "network-requests": 50,
+            "long-tasks": 0
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 7,
+            "cpuBusyPctMax": 14,
+            "freeMemGbMin": 9.4
+          }
+        },
+        {
+          "score": 100,
+          "audits": {
+            "first-contentful-paint": 261.81,
+            "largest-contentful-paint": 311.862,
+            "total-blocking-time": 0,
+            "cumulative-layout-shift": 0,
+            "speed-index": 327,
+            "interactive": 261.81,
+            "max-potential-fid": 47.16,
+            "server-response-time": 2,
+            "bootup-time": 294.40900000000113,
+            "mainthread-work-breakdown": 659.9209999999921,
+            "total-byte-weight": 1033969,
+            "unused-javascript": 1075177,
+            "network-requests": 50,
+            "long-tasks": 0
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 27,
+            "freeMemGbMin": 9.4
+          }
+        }
+      ]
+    },
+    "board-desktop": {
+      "median": {
+        "runsOk": 3,
+        "runsFailed": 0,
+        "score": 94,
+        "audits": {
+          "first-contentful-paint": 290.918,
+          "largest-contentful-paint": 1111.643,
+          "total-blocking-time": 175.44600000000008,
+          "cumulative-layout-shift": 0.00042778536613839995,
+          "speed-index": 734,
+          "interactive": 1050.169,
+          "max-potential-fid": 213.344,
+          "server-response-time": 2,
+          "bootup-time": 948.4199999999935,
+          "mainthread-work-breakdown": 1796.1529999999161,
+          "total-byte-weight": 2433193,
+          "unused-javascript": 540203,
+          "network-requests": 60,
+          "long-tasks": 3
+        }
+      },
+      "runs": [
+        {
+          "score": 94,
+          "audits": {
+            "first-contentful-paint": 277.526,
+            "largest-contentful-paint": 1111.643,
+            "total-blocking-time": 175.44600000000008,
+            "cumulative-layout-shift": 0.00042778536613839995,
+            "speed-index": 722,
+            "interactive": 1050.169,
+            "max-potential-fid": 209.553,
+            "server-response-time": 2,
+            "bootup-time": 948.4199999999935,
+            "mainthread-work-breakdown": 1792.370999999905,
+            "total-byte-weight": 2433193,
+            "unused-javascript": 540203,
+            "network-requests": 60,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 19,
+            "freeMemGbMin": 9.7
+          }
+        },
+        {
+          "score": 94,
+          "audits": {
+            "first-contentful-paint": 290.918,
+            "largest-contentful-paint": 1074.966,
+            "total-blocking-time": 172.17200000000003,
+            "cumulative-layout-shift": 0.00042778536613839995,
+            "speed-index": 734,
+            "interactive": 1018.577,
+            "max-potential-fid": 213.344,
+            "server-response-time": 3,
+            "bootup-time": 933.5139999999935,
+            "mainthread-work-breakdown": 1796.1529999999161,
+            "total-byte-weight": 2433200,
+            "unused-javascript": 540203,
+            "network-requests": 60,
+            "long-tasks": 2
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 24,
+            "freeMemGbMin": 10.1
+          }
+        },
+        {
+          "score": 89,
+          "audits": {
+            "first-contentful-paint": 315.075,
+            "largest-contentful-paint": 1246.981,
+            "total-blocking-time": 234.01699999999983,
+            "cumulative-layout-shift": 0.00042778536613839995,
+            "speed-index": 758,
+            "interactive": 1177.283,
+            "max-potential-fid": 261.27,
+            "server-response-time": 2,
+            "bootup-time": 1030.3699999999935,
+            "mainthread-work-breakdown": 1962.367999999871,
+            "total-byte-weight": 2432468,
+            "unused-javascript": 540230,
+            "network-requests": 58,
+            "long-tasks": 3
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 6,
+            "cpuBusyPctMax": 26,
+            "freeMemGbMin": 9.5
+          }
+        }
+      ]
+    },
+    "workspace-mobile": {
+      "median": {
+        "runsOk": 3,
+        "runsFailed": 0,
+        "score": 76,
+        "audits": {
+          "first-contentful-paint": 2661.911,
+          "largest-contentful-paint": 2745.297,
+          "total-blocking-time": 435.8860000000004,
+          "cumulative-layout-shift": 0,
+          "speed-index": 5824,
+          "interactive": 11768.294,
+          "max-potential-fid": 176.604,
+          "server-response-time": 563,
+          "bootup-time": 1407.2839999999924,
+          "mainthread-work-breakdown": 2493.021999999947,
+          "total-byte-weight": 1032447,
+          "unused-javascript": 1075184,
+          "network-requests": 46,
+          "long-tasks": 10
+        }
+      },
+      "runs": [
+        {
+          "score": 77,
+          "audits": {
+            "first-contentful-paint": 2661.911,
+            "largest-contentful-paint": 2745.297,
+            "total-blocking-time": 424.1919999999991,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5773,
+            "interactive": 11593.567,
+            "max-potential-fid": 180.177,
+            "server-response-time": 563,
+            "bootup-time": 1407.2839999999924,
+            "mainthread-work-breakdown": 2493.021999999947,
+            "total-byte-weight": 1032447,
+            "unused-javascript": 1075184,
+            "network-requests": 46,
+            "long-tasks": 10
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 14,
+            "cpuBusyPctMax": 22,
+            "freeMemGbMin": 9.6
+          }
+        },
+        {
+          "score": 76,
+          "audits": {
+            "first-contentful-paint": 2636.909,
+            "largest-contentful-paint": 2720.338,
+            "total-blocking-time": 448.10699999999997,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5827,
+            "interactive": 11771.933,
+            "max-potential-fid": 176.604,
+            "server-response-time": 563,
+            "bootup-time": 1472.8349999999891,
+            "mainthread-work-breakdown": 2526.4789999999475,
+            "total-byte-weight": 1032340,
+            "unused-javascript": 1075184,
+            "network-requests": 46,
+            "long-tasks": 11
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 14,
+            "cpuBusyPctMax": 18,
+            "freeMemGbMin": 10
+          }
+        },
+        {
+          "score": 76,
+          "audits": {
+            "first-contentful-paint": 2665.118,
+            "largest-contentful-paint": 2748.533,
+            "total-blocking-time": 435.8860000000004,
+            "cumulative-layout-shift": 0,
+            "speed-index": 5824,
+            "interactive": 11768.294,
+            "max-potential-fid": 172.093,
+            "server-response-time": 563,
+            "bootup-time": 1399.729999999991,
+            "mainthread-work-breakdown": 2475.723999999943,
+            "total-byte-weight": 1032447,
+            "unused-javascript": 1075184,
+            "network-requests": 46,
+            "long-tasks": 10
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 11,
+            "cpuBusyPctMedian": 14,
+            "cpuBusyPctMax": 31,
+            "freeMemGbMin": 10
+          }
+        }
+      ]
+    },
+    "board-mobile": {
+      "median": {
+        "runsOk": 3,
+        "runsFailed": 0,
+        "score": 65,
+        "audits": {
+          "first-contentful-paint": 2615.798,
+          "largest-contentful-paint": 2615.798,
+          "total-blocking-time": 1128.0909999999994,
+          "cumulative-layout-shift": 0,
+          "speed-index": 6075,
+          "interactive": 11138.62,
+          "max-potential-fid": 536.04,
+          "server-response-time": 563,
+          "bootup-time": 3342.6859999999533,
+          "mainthread-work-breakdown": 6083.856999999885,
+          "total-byte-weight": 2432127,
+          "unused-javascript": 539087,
+          "network-requests": 53,
+          "long-tasks": 11
+        }
+      },
+      "runs": [
+        {
+          "score": 64,
+          "audits": {
+            "first-contentful-paint": 2602.645,
+            "largest-contentful-paint": 2602.645,
+            "total-blocking-time": 1128.0909999999994,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6135,
+            "interactive": 11138.62,
+            "max-potential-fid": 536.04,
+            "server-response-time": 563,
+            "bootup-time": 3342.6859999999533,
+            "mainthread-work-breakdown": 6083.856999999885,
+            "total-byte-weight": 2432127,
+            "unused-javascript": 539087,
+            "network-requests": 53,
+            "long-tasks": 11
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 16,
+            "cpuBusyPctMax": 27,
+            "freeMemGbMin": 9.4
+          }
+        },
+        {
+          "score": 65,
+          "audits": {
+            "first-contentful-paint": 2615.798,
+            "largest-contentful-paint": 2615.798,
+            "total-blocking-time": 1058.6750000000002,
+            "cumulative-layout-shift": 0,
+            "speed-index": 6075,
+            "interactive": 11004.872,
+            "max-potential-fid": 519.681,
+            "server-response-time": 563,
+            "bootup-time": 3293.7499999999645,
+            "mainthread-work-breakdown": 6055.295999999852,
+            "total-byte-weight": 2432127,
+            "unused-javascript": 539087,
+            "network-requests": 53,
+            "long-tasks": 9
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 22,
+            "freeMemGbMin": 10.1
+          }
+        },
+        {
+          "score": 66,
+          "audits": {
+            "first-contentful-paint": 2632.903,
+            "largest-contentful-paint": 2632.903,
+            "total-blocking-time": 1687.002999999997,
+            "cumulative-layout-shift": 0,
+            "speed-index": 1903,
+            "interactive": 12513.76,
+            "max-potential-fid": 572.551,
+            "server-response-time": 563,
+            "bootup-time": 4044.9089999999446,
+            "mainthread-work-breakdown": 7139.753000000026,
+            "total-byte-weight": 2432127,
+            "unused-javascript": 539087,
+            "network-requests": 53,
+            "long-tasks": 14
+          },
+          "runtimeError": null,
+          "warnings": ["The page loaded too slowly to finish within the time limit. Results may be incomplete."],
+          "lighthouseVersion": "13.6.0",
+          "machineLoad": {
+            "samples": 12,
+            "cpuBusyPctMedian": 13,
+            "cpuBusyPctMax": 56,
+            "freeMemGbMin": 9.9
+          }
+        }
+      ]
+    }
+  },
+  "machineLoad": {
+    "samples": 148,
+    "cpuBusyPctMedian": 11,
+    "cpuBusyPctMax": 67,
+    "freeMemGbMin": 9.3
+  },
+  "durationMs": 751166
+}
