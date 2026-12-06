@@ -47,10 +47,15 @@ export async function measureBundle() {
     })
     .sort((a, b) => b.gzip - a.gzip)
 
-  // Initial load = assets referenced directly by index.html (entry script, modulepreloads, CSS).
+  // Initial load = assets index.html loads up front (entry script, modulepreload links, CSS). Files
+  // named only inside an inline script (the editor chunk hints: idle prefetch on most pages, a
+  // low-priority modulepreload on board URLs) are reported apart as `hinted`.
   const html = fs.readFileSync(resolve(outDir, 'index.html'), 'utf8')
-  const initialFiles = new Set([...html.matchAll(/assets\/([^"']+\.(?:js|css))/g)].map((m) => m[1]))
+  const assetRefs = (text) => new Set([...text.matchAll(/assets\/([^"']+\.(?:js|css))/g)].map((m) => m[1]))
+  const initialFiles = assetRefs(html.replace(/<script>[\s\S]*?<\/script>/g, ''))
+  const hintedFiles = new Set([...assetRefs(html)].filter((file) => !initialFiles.has(file)))
   const initial = chunks.filter((c) => initialFiles.has(c.file))
+  const hinted = chunks.filter((c) => hintedFiles.has(c.file))
   const sum = (list, key) => list.reduce((t, c) => t + c[key], 0)
   const otherAssets = fs.readdirSync(assetsDir).filter((f) => !/\.(js|css)$/.test(f))
 
@@ -80,6 +85,7 @@ export async function measureBundle() {
         ),
       },
       initialLoad: { files: initial.length, bytes: sum(initial, 'bytes'), gzip: sum(initial, 'gzip') },
+      hinted: { files: hinted.length, bytes: sum(hinted, 'bytes'), gzip: sum(hinted, 'gzip') },
       otherAssets: {
         files: otherAssets.length,
         bytes: otherAssets.reduce((t, f) => t + fs.statSync(resolve(assetsDir, f)).size, 0),

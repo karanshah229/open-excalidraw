@@ -53,6 +53,12 @@ export const SCENE_CONTENT_TYPE = 'application/gzip'
 export const DELTA_FORMAT_VERSION = 1 as const
 /** Upper bound for one delta's gzip body; larger saves are full writes. Rules enforce the same limit. */
 export const MAX_DELTA_BODY_BYTES = 256 * 1024
+/**
+ * A delta body at least this large that is also at least half the base object's size is written
+ * as a full base instead (a big paste into a small board): every reader would otherwise download a
+ * base and a delta as large as it until the next compaction.
+ */
+export const LARGE_DELTA_BODY_BYTES = 32 * 1024
 
 /** `migrate` and `compact` are written only by functions. */
 export const SCENE_WRITE_REASONS = ['edit', 'restore', 'import', 'named', 'migrate', 'compact'] as const

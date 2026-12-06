@@ -32,6 +32,7 @@ const names = [
   'Playfair Display',
   'Fira Code',
 ]
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let productionDir = null
 let server = await createServer({ root, mode: 'e2e', server: { host: '127.0.0.1', port, strictPort: true } })
 await server.listen()
@@ -139,11 +140,26 @@ async function selectText() {
     api.updateScene({ appState: { selectedElementIds: { [text.id]: true } } })
   })
 }
+// The background preload waits 15 s after the editor's first paint (font-loading.ts), then for idle
+// time. Other code uses idle callbacks too: keep releasing them until the font queue has started.
+const PRELOAD_DELAY_MS = 15_000
+async function releaseIdleUntilFontQueue() {
+  await page.waitForFunction(
+    () => {
+      window.__releaseFontIdle()
+      return [...document.fonts].some(
+        (font) => ['Roboto', 'Open Sans'].includes(font.family.replace(/^"|"$/g, '')) && font.status !== 'unloaded',
+      )
+    },
+    { timeout: 30_000, polling: 250 },
+  )
+}
 async function verifyLazyFontLoading() {
   assert.deepEqual(fontRequests, [], 'A fresh board does not request additional fonts before opening the picker')
-  await page.waitForFunction(() => window.__fontIdleCallbacks.size > 0)
+  await sleep(PRELOAD_DELAY_MS + 1_000)
+  assert.deepEqual(fontRequests, [], 'No font is requested during the preload delay')
   fontPhase = 'background'
-  await page.evaluate(() => window.__releaseFontIdle())
+  await releaseIdleUntilFontQueue()
   await page.waitForFunction(
     () =>
       [...document.fonts].filter(
@@ -233,11 +249,11 @@ async function checkFailureRecovery(emptyBoardId, offline) {
   await page.goto(`${base}/boards/${emptyBoardId}`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.excalidraw canvas', { visible: true })
   await waitForSave()
-  await page.waitForFunction(() => window.__fontIdleCallbacks.size > 0)
+  await sleep(PRELOAD_DELAY_MS + 1_000)
   assert.deepEqual(fontRequests, [], 'No additional fonts requested during initial board load')
   if (offline) await page.setOfflineMode(true)
   fontPhase = 'background'
-  await page.evaluate(() => window.__releaseFontIdle())
+  await releaseIdleUntilFontQueue()
   await page.waitForFunction(
     () =>
       [...document.fonts].filter(

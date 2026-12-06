@@ -93,7 +93,29 @@ export function retryFailedFonts() {
   )
 }
 
-// Wait for the editor's first paint, then use idle time; never gate rendering on fonts.
+/**
+ * The background preload starts this long after the editor's first paint, so a board's own load
+ * gets the network and the main thread first: the ten files are 1.28 MB, and each one that arrives
+ * redraws the scene (Lighthouse 2026-12-06: they pushed a phone's interactive board out by seconds).
+ * Fonts a board's text uses load with the scene (Excalidraw), and opening the font picker loads the
+ * rest at once (`loadAllWhiteboardFonts`).
+ */
+const BACKGROUND_PRELOAD_DELAY_MS = 15_000
+
+/** Data saver or a 2G connection: no background preload (the picker still loads fonts on demand). */
+function constrainedConnection() {
+  const connection = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  return Boolean(connection?.saveData) || /(^|-)2g$/.test(connection?.effectiveType ?? '')
+}
+
+/** The font picker shows every font in its own face: load them all now (no-op once queued). */
+export function loadAllWhiteboardFonts() {
+  if (backgroundStarted) return
+  backgroundStarted = true
+  void loadQueue(bundled.map((font) => font.id))
+}
+
+// After the editor's first paint and a delay, use idle time; never gate rendering on fonts.
 export function scheduleWhiteboardFontPreload() {
   if (backgroundStarted) return () => {}
   let cancelled = false
@@ -101,14 +123,16 @@ export function scheduleWhiteboardFontPreload() {
   let idle: number | undefined
   let timer: number | undefined
   const start = () => {
-    if (cancelled || backgroundStarted) return
-    backgroundStarted = true
-    void loadQueue(bundled.map((font) => font.id))
+    if (cancelled) return
+    loadAllWhiteboardFonts()
   }
   frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(() => {
-      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(start, { timeout: 3000 })
-      else timer = window.setTimeout(start, 1000)
+      timer = window.setTimeout(() => {
+        if (cancelled || constrainedConnection()) return
+        if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(start, { timeout: 3000 })
+        else timer = window.setTimeout(start, 1000)
+      }, BACKGROUND_PRELOAD_DELAY_MS)
     })
   })
   return () => {

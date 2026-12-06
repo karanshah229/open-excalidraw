@@ -28,7 +28,8 @@
  * Delta writes (`deltaSaves`, on unless VITE_DELTA_SAVES=false; design §2.2, §4.2-4.7): a plain
  * edit on a board with a head writes one delta document with this tab's changed elements instead of
  * a base object and a head move. Restore, import, named versions, forced and whole-scene writes, a
- * new board's first save and a delta whose gzip body exceeds MAX_DELTA_BODY_BYTES stay full writes.
+ * new board's first save, a delta whose gzip body exceeds MAX_DELTA_BODY_BYTES and a large delta
+ * that is at least half the base's size (`LARGE_DELTA_BODY_BYTES`) stay full writes.
  */
 import type { BoardScene, SceneFile } from './board-session'
 import type { CloudBackend, CommitOutcome, DeltaChanges, HeadWrite, SceneDeltaRecord } from './cloud-backend'
@@ -53,6 +54,7 @@ import {
 } from './cloud-object'
 import {
   HEAD_WRITE_FORMAT_VERSION,
+  LARGE_DELTA_BODY_BYTES,
   MAX_DELTA_BODY_BYTES,
   SAVE_DEBOUNCE_MS,
   SCENE_CONTENT_TYPE,
@@ -784,7 +786,8 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
   /**
    * One delta document with this tab's changes against the persisted scene, after the images it
    * references are in Storage (design §4.7). No CAS: concurrent deltas merge by LWW (§4.2). False
-   * when the gzip body exceeds MAX_DELTA_BODY_BYTES: the caller writes a full base instead.
+   * when the gzip body exceeds MAX_DELTA_BODY_BYTES, or is large and at least half the base's size
+   * (`fullWriteSmaller`): the caller writes a full base instead.
    */
   private async deltaAttempt(snapshot: PendingSave<E>): Promise<boolean> {
     await this.settleInDoubt()
@@ -804,12 +807,17 @@ export class CloudSceneStore<E extends SceneElement = SceneElement> {
       },
     )
     const bytes = await encodeDeltaBody(body)
-    if (bytes.byteLength > MAX_DELTA_BODY_BYTES) return false
+    if (bytes.byteLength > MAX_DELTA_BODY_BYTES || this.fullWriteSmaller(bytes.byteLength)) return false
     this.checkContext()
     const id = `${this.sessionId}-${++this.deltaSeq}`
     await this.writeDelta({ id, baseRevision: this.head!.revision, body, bytes })
     this.acknowledge(snapshot, null)
     return true
+  }
+
+  /** A large delta on a small base: one full base is less for every reader than base + delta. */
+  private fullWriteSmaller(deltaBytes: number): boolean {
+    return deltaBytes >= LARGE_DELTA_BODY_BYTES && deltaBytes * 2 >= (this.head?.sizeBytes ?? 0)
   }
 
   /** This tab's edit newer than the persisted scene (content, not transport fields; B35). */

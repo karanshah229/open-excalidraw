@@ -1,6 +1,14 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check'
-import { getAuth, GoogleAuthProvider, connectAuthEmulator, type Auth } from 'firebase/auth'
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  connectAuthEmulator,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth'
 import {
   getFirestore,
   initializeFirestore,
@@ -123,7 +131,13 @@ function setupEmulators(_currentApp: FirebaseApp) {
 export function getFirebaseAuth() {
   const currentApp = getFirebaseApp()
   if (!currentApp) return undefined
-  auth ??= getAuth(currentApp)
+  // getAuth's persistence without its popup/redirect resolver: on a mobile browser that resolver
+  // loads Google's gapi iframe script (apis.google.com) before the signed-in user is known, which
+  // delayed every board open by 0.4-1.6 s in Lighthouse runs (2026-12-06). The app signs in with a
+  // popup only, and passes the resolver to that call (auth-context.tsx).
+  auth ??= initializeAuth(currentApp, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+  })
   if (env.VITE_USE_FIREBASE_EMULATOR === 'true') {
     setupEmulators(currentApp)
   }

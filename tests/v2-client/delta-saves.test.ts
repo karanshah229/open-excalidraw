@@ -6,6 +6,7 @@ import test from 'node:test'
 import type { BoardScene, BoardSession } from '../../apps/whiteboard/src/features/board-core/board-session'
 import { CloudSceneStore } from '../../apps/whiteboard/src/features/board-core/cloud-scene-store'
 import {
+  LARGE_DELTA_BODY_BYTES,
   MAX_DELTA_BODY_BYTES,
   decodeSceneObject,
   fileObjectPath,
@@ -173,6 +174,31 @@ void test('a body over 256 KiB falls back to a full write (upload + head CAS)', 
   assert.equal(object.elements.length, 41)
   assert.equal(MAX_DELTA_BODY_BYTES, 256 * 1024)
   s.dispose()
+})
+
+void test('a large delta on a small board is a full write; the same delta on a big board stays a delta', async () => {
+  // About 60 KB gzip of barely compressible text: over LARGE_DELTA_BODY_BYTES, under the 256 KiB cap.
+  const paste = () => Array.from({ length: 5 }, (_, i) => el(`paste-${i}`, 1, 1, { text: randomBytes(9_000).toString('base64') }))
+  const small = new MemoryCloudBackend()
+  const smallBoard = await seeded(small, [el('a', 1, 1)])
+  const s = store(small, smallBoard)
+  await s.load()
+  await s.enqueue(scene([el('a', 1, 1), ...paste()]), { immediate: true })
+  assert.equal(deltaCount(small, smallBoard), 0, 'small base: no delta document')
+  assert.equal(small.heads.get(smallBoard)!.revision, 2, 'small base: the head moved')
+  s.dispose()
+
+  const big = new MemoryCloudBackend()
+  const filler = Array.from({ length: 30 }, (_, i) => el(`fill-${i}`, 1, 1, { text: randomBytes(9_000).toString('base64') }))
+  const bigBoard = await seeded(big, [el('a', 1, 1), ...filler])
+  assert.ok(big.heads.get(bigBoard)!.sizeBytes > 2 * 60_000, 'the big base is more than twice the paste')
+  const b = store(big, bigBoard)
+  await b.load()
+  await b.enqueue(scene([el('a', 1, 1), ...filler, ...paste()]), { immediate: true })
+  assert.equal(deltaCount(big, bigBoard), 1, 'big base: one delta')
+  assert.equal(big.heads.get(bigBoard)!.revision, 1, 'big base: the head did not move')
+  assert.equal(LARGE_DELTA_BODY_BYTES, 32 * 1024)
+  b.dispose()
 })
 
 void test('first save of a new board (no head yet) is a full write; the next edit is a delta', async () => {

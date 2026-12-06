@@ -159,8 +159,11 @@ function paintBeforeScriptsPlugin(): Plugin {
 
 /**
  * The editor route chunk and its imports are not part of the app shell. A board URL starts
- * fetching them once the first contentful paint happened (`modulepreload`, so they never hold up first paint); any other page prefetches them at idle priority
- * after it loaded, so opening a board later only has to evaluate them.
+ * fetching them at once as low-priority `modulepreload`s: fetching does not run them, so first paint
+ * does not wait, and the stylesheet first paint needs goes first. (Waiting for first paint put that
+ * wait on the critical path to an interactive board: Lighthouse mobile time to interactive 14.6 s
+ * vs the old core's 12.2 s on 2026-12-06.) Any other page prefetches them at idle priority after
+ * it loaded, so opening a board later only has to evaluate them.
  */
 function editorChunkHintsPlugin(): Plugin {
   return {
@@ -186,7 +189,7 @@ function editorChunkHintsPlugin(): Plugin {
         const needed = new Set<string>()
         collect(editor.fileName, needed)
         const files = [...needed].filter((file) => !shell.has(file)).map((file) => `/${file}`)
-        const script = `;(function(){function afterPaint(cb){var done=0;function run(){if(!done){done=1;cb()}}if(document.visibilityState==='hidden')return run();try{new PerformanceObserver(function(l,o){if(l.getEntriesByName('first-contentful-paint').length){o.disconnect();setTimeout(run)}}).observe({type:'paint',buffered:true})}catch(e){}setTimeout(run,1500)}var f=${JSON.stringify(files)};function add(rel){f.forEach(function(h){var l=document.createElement('link');l.rel=rel;l.href=h;l.crossOrigin='';document.head.appendChild(l)})}if(location.pathname.indexOf('/boards/')===0)afterPaint(function(){add('modulepreload')});else addEventListener('load',function(){(window.requestIdleCallback||setTimeout)(function(){add('prefetch')})})})()`
+        const script = `;(function(){var f=${JSON.stringify(files)};function add(rel,low){f.forEach(function(h){var l=document.createElement('link');l.rel=rel;l.href=h;l.crossOrigin='';if(low)l.fetchPriority='low';document.head.appendChild(l)})}if(location.pathname.indexOf('/boards/')===0)add('modulepreload',true);else addEventListener('load',function(){(window.requestIdleCallback||setTimeout)(function(){add('prefetch')})})})()`
         return html.replace('</head>', `  <script>${script}</script>\n  </head>`)
       },
     },

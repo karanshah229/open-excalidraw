@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { browserPopupRedirectResolver, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { getFirebaseAuth, googleProvider, isFirebaseConfigured } from './firebase'
 
 // Firebase normally delivers the initial auth state immediately. A deep link must
@@ -67,7 +67,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setError(null)
     try {
-      await signInWithPopup(auth, googleProvider)
+      // The resolver is not part of Auth's set-up (firebase.ts): only this popup needs it.
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver)
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Google sign-in could not be completed.'
       setError(message)

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { getFontLoadSnapshot, retryFailedFonts, subscribeToFontLoading } from './font-loading'
+import { getFontLoadSnapshot, loadAllWhiteboardFonts, retryFailedFonts, subscribeToFontLoading } from './font-loading'
 import { WHITEBOARD_FONTS } from './whiteboard-fonts'
 
 export function FontLoadingFeedback() {
@@ -16,6 +16,11 @@ export function FontLoadingFeedback() {
     findPicker()
     return () => observer.disconnect()
   }, [])
+
+  // The picker is open: load every font it previews now, not when the background preload runs.
+  useEffect(() => {
+    if (container) loadAllWhiteboardFonts()
+  }, [container])
 
   useEffect(() => {
     if (!container) return
