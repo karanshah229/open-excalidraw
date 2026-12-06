@@ -12,8 +12,10 @@ function harness(writeMs: number) {
   const written: { revision: number | null; at: number }[] = []
   const local = {
     writeCloudScene: async (_scene: BoardScene<El>, revision: number | null) => {
+      // When the write starts: the interval is between starts (a busy machine delays completions).
+      const at = Date.now()
       await sleep(writeMs)
-      written.push({ revision, at: Date.now() })
+      written.push({ revision, at })
       return { pending: false }
     },
   } as unknown as LocalSceneStore<El>

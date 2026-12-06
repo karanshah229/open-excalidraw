@@ -493,6 +493,109 @@ void test('history: deltas create no versions; a compaction does, and the sessio
   session.dispose()
 })
 
+/** Two collaborating tabs on one board (room fake), B with the given cloud options. */
+async function pair(backend: MemoryCloudBackend, boardId: string, bCloud: Partial<typeof fast> & Record<string, unknown> = {}) {
+  const server = new FakeRoomServer()
+  const a = open(backend, boardId, { room: new FakeRoomTransport(server, 'user-a') })
+  const b = open(backend, boardId, {
+    room: new FakeRoomTransport(server, 'user-b'),
+    identity: { uid: 'user-b', name: 'B', color: '#0f0' },
+    ownerUid: 'user-b',
+    cloudOptions: { ...fast, deltaSaves: true, ...bCloud },
+  })
+  await a.session.load()
+  await b.session.load()
+  await waitFor(() => a.session.room.mode$.get() === 'collab' && b.session.room.mode$.get() === 'collab')
+  return { a, b, server }
+}
+/** Polls the saved board (base + deltas) until `id` has the stamp and x given (waitFor is synchronous). */
+async function savedStampIs(backend: MemoryCloudBackend, boardId: string, id: string, want: unknown[], timeoutMs = 4000) {
+  const start = Date.now()
+  let got: unknown
+  for (;;) {
+    got = stampOf((await readHeadScene<El>(backend, boardId))!.scene.elements, id)
+    if (JSON.stringify(got) === JSON.stringify(want)) return
+    if (Date.now() - start > timeoutMs) assert.fail(`saved ${id} is ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+    await sleep(10)
+  }
+}
+const stampOf = (elements: readonly El[], id: string) => {
+  const e = elements.find((x) => x.id === id)
+  return e && [e.version, e.versionNonce, e.x]
+}
+
+void test('tie at one version, different content: every tab and the saved board end on the winner (lower nonce)', async () => {
+  const backend = new MemoryCloudBackend()
+  const boardId = await seeded(backend, [el('a', 1, 1)])
+  const { a, b } = await pair(backend, boardId)
+  // Both bump 'a' to version 2 at once; B's copy has the lower nonce, so it wins the tie everywhere.
+  a.session.saveLocal(scene([el('a', 2, 900, { x: 5 })]))
+  b.session.saveLocal(scene([el('a', 2, 100, { x: 7 })]))
+  await waitFor(() => clean(a.session) && clean(b.session), 4000, 'both synced')
+  await savedStampIs(backend, boardId, 'a', [2, 100, 7])
+  assert.deepEqual(stampOf(view(a.session).elements, 'a'), [2, 100, 7])
+  assert.deepEqual(stampOf(view(b.session).elements, 'a'), [2, 100, 7])
+  a.session.dispose()
+  b.session.dispose()
+})
+
+void test('tie at one version, different content: if the winner’s author never saves, the peer fallback saves it', async () => {
+  const backend = new MemoryCloudBackend()
+  const boardId = await seeded(backend, [el('a', 1, 1)])
+  // B's own save waits a minute: its winning live copy reaches A through the room only.
+  const { a, b } = await pair(backend, boardId, { debounceMs: 60_000, maxWaitMs: 60_000 })
+  a.session.saveLocal(scene([el('a', 2, 900, { x: 5 })]))
+  await waitFor(() => deltaCount(backend, boardId) === 1, 2000, 'A saved its losing copy')
+  b.session.saveLocal(scene([el('a', 2, 100, { x: 7 })]))
+  await waitFor(() => JSON.stringify(stampOf(view(a.session).elements, 'a')) === JSON.stringify([2, 100, 7]), 2000, 'A shows the winner')
+  // B vanishes without saving; A's peer fallback (60 ms + jitter in tests) must persist the winner.
+  b.session.dispose()
+  await savedStampIs(backend, boardId, 'a', [2, 100, 7])
+  await waitFor(() => clean(a.session), 4000, 'A synced')
+  a.session.dispose()
+})
+
+void test('tie at one version, same content: the winner’s stamp is saved once and nothing is saved again', async () => {
+  const backend = new MemoryCloudBackend()
+  const boardId = await seeded(backend, [el('a', 1, 1)])
+  const { a, b } = await pair(backend, boardId)
+  a.session.saveLocal(scene([el('a', 2, 900, { x: 5 })]))
+  b.session.saveLocal(scene([el('a', 2, 100, { x: 5 })]))
+  await waitFor(() => clean(a.session) && clean(b.session), 4000, 'both synced')
+  // The saved board holds the stamp every tab shows: the tie winner (lower nonce), not just the same content.
+  await savedStampIs(backend, boardId, 'a', [2, 100, 5])
+  assert.deepEqual(stampOf(view(a.session).elements, 'a'), [2, 100, 5])
+  assert.deepEqual(stampOf(view(b.session).elements, 'a'), [2, 100, 5])
+  await waitFor(() => clean(a.session) && clean(b.session), 4000, 'both synced after the winner’s stamp is saved')
+  const deltasNow = deltaCount(backend, boardId)
+  assert.ok(deltasNow <= 3, `one delta per tab, plus at most one for the winner's stamp (${deltasNow})`)
+  await sleep(300)
+  assert.equal(deltaCount(backend, boardId), deltasNow, 'no tab keeps re-saving a stamp-only difference')
+  assert.ok(clean(a.session) && clean(b.session), 'both stay clean')
+  a.session.dispose()
+  b.session.dispose()
+})
+
+void test('tie at one version, same content, the winner learns of the saved copy before its own save runs: its stamp is still saved', async () => {
+  const backend = new MemoryCloudBackend()
+  const boardId = await seeded(backend, [el('a', 1, 1)])
+  // B's save waits: B edits first, then A's same-version copy is saved and reaches B before B saves.
+  const { a, b } = await pair(backend, boardId, { debounceMs: 60_000, maxWaitMs: 60_000 })
+  b.session.saveLocal(scene([el('a', 2, 100, { x: 5 })]))
+  a.session.saveLocal(scene([el('a', 2, 900, { x: 5 })]))
+  await waitFor(() => deltaCount(backend, boardId) >= 1, 2000, 'A saved its (losing) copy')
+  await waitFor(
+    () => (b.session as unknown as { cloud: CloudSceneStore<El> }).cloud.baseElements.some((e) => e.id === 'a' && e.versionNonce === 900),
+    2000,
+    'B holds the saved copy as persisted',
+  )
+  await b.session.flush()
+  await savedStampIs(backend, boardId, 'a', [2, 100, 5])
+  await waitFor(() => clean(a.session) && clean(b.session), 4000, 'both synced')
+  a.session.dispose()
+  b.session.dispose()
+})
+
 void test('two tabs editing concurrently converge through deltas with no head writes', async () => {
   const backend = new MemoryCloudBackend()
   const boardId = await seeded(backend, [el('a', 1, 1)])

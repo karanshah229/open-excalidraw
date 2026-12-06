@@ -40,6 +40,11 @@ export class SceneContentTracker {
     const persisted = this.index(base).get(element.id)
     if (!persisted) return !element.isDeleted // a never-persisted tombstone has nothing to persist
     if (!winsOver(element, persisted)) return false // the head is newer: not our edit
+    // Same version, other nonce, and this copy wins the tie: save it even when the content is the
+    // same, so the saved board holds the copy every tab shows (stress 2026-12-06: two concurrent
+    // edits to one version left the losing stamp saved). A version bump with the same content
+    // (a re-index on open) has a higher version and stays clean below.
+    if (Number(element.version ?? 0) === Number(persisted.version ?? 0)) return true
     return !surelySameContent(element, persisted) && this.signature(element) !== this.signature(persisted)
   }
 
