@@ -78,7 +78,7 @@ export async function compactionDue(boardId: string, nowMs: number): Promise<{ d
 }
 
 /** Takes the lease unless another compactor holds an unexpired one. Real clock: leases are about now. */
-async function takeLease(boardId: string, holder: string): Promise<boolean> {
+function takeLease(boardId: string, holder: string): Promise<boolean> {
   const ref = compactionLeaseRef(boardId)
   return getFirestore().runTransaction(async (tx) => {
     const current = await tx.get(ref)

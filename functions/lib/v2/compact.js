@@ -49,7 +49,7 @@ export async function compactionDue(boardId, nowMs) {
     return { due: Number.isFinite(createdAtMs) && nowMs - createdAtMs >= COMPACT_OLDEST_AGE_MS, pending };
 }
 /** Takes the lease unless another compactor holds an unexpired one. Real clock: leases are about now. */
-async function takeLease(boardId, holder) {
+function takeLease(boardId, holder) {
     const ref = compactionLeaseRef(boardId);
     return getFirestore().runTransaction(async (tx) => {
         const current = await tx.get(ref);

@@ -389,7 +389,18 @@ async function issues(key) {
   const severe = await api(
     `/api/issues/search?components=${key}&resolved=false&impactSeverities=BLOCKER,HIGH&ps=100`,
   ).catch(() => api(`/api/issues/search?components=${key}&resolved=false&severities=BLOCKER,CRITICAL&ps=100`))
+  // Every open issue with its place, when there are few (app scopes; the tests scope has hundreds).
+  const total = summary.paging?.total ?? summary.total
+  const all = total <= 100 ? await api(`/api/issues/search?components=${key}&resolved=false&ps=100`) : null
   return {
+    ...(all && {
+      listed: all.issues.map((i) => ({
+        rule: i.rule,
+        file: i.component.split(':').slice(1).join(':'),
+        line: i.line,
+        message: i.message.slice(0, 200),
+      })),
+    }),
     total: summary.paging?.total ?? summary.total,
     facets: facetMap,
     cognitiveHotspots: { count: hot.length, functions: hot.slice(0, 40) },

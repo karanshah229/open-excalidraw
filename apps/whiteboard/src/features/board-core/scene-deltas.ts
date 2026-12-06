@@ -78,20 +78,46 @@ export function foldDeltas<E extends SceneElement>(
   deltas: Iterable<SceneDelta<E>>,
 ): SceneObject<E> {
   const ordered = [...deltas].sort(byCreatedThenId)
-  if (!ordered.length)
-    return inFractionalIndexOrder(base.elements) ? base : { ...base, elements: orderByFractionalIndex(base.elements) }
-  const merged = new Map<string, E>()
-  for (const element of base.elements)
-    if (element?.id && winsOver(element, merged.get(element.id))) merged.set(element.id, element)
-  for (const { body } of ordered) {
-    // A later delta wins identical stamps (and any delta wins them over the base), as in the server fold.
-    for (const element of body.elements) {
-      if (!element?.id) continue
-      const current = merged.get(element.id)
-      if (!current || !winsOver(current, element)) merged.set(element.id, element)
-    }
-  }
+  if (!ordered.length) return inIndexOrder(base)
+  const merged = baseWinners(base.elements)
+  for (const { body } of ordered) for (const element of body.elements) applyDeltaElement(merged, element)
   return withMetadata(base, ordered, orderByFractionalIndex([...merged.values()]), base.formatVersion)
+}
+
+/** The base itself, re-ordered only when it is out of index order (a base an older compactor wrote). */
+function inIndexOrder<E extends SceneElement>(base: SceneObject<E>): SceneObject<E> {
+  return inFractionalIndexOrder(base.elements) ? base : { ...base, elements: orderByFractionalIndex(base.elements) }
+}
+
+/** The base's elements by id; a repeated id keeps the copy that wins. */
+function baseWinners<E extends SceneElement>(elements: readonly E[]): Map<string, E> {
+  const winners = new Map<string, E>()
+  for (const element of elements)
+    if (element?.id && winsOver(element, winners.get(element.id))) winners.set(element.id, element)
+  return winners
+}
+
+/** A delta element wins identical stamps over what is held (a later delta, or the base), as in the server fold. */
+function applyDeltaElement<E extends SceneElement>(winners: Map<string, E>, element: E | null | undefined): void {
+  if (!element?.id) return
+  const current = winners.get(element.id)
+  if (!current || !winsOver(current, element)) winners.set(element.id, element)
+}
+
+/** One delta as mergeElements seeds it: a repeated id keeps its last copy. */
+function lastCopies<E extends SceneElement>(elements: readonly E[]): E[] {
+  const copies = new Map<string, E>()
+  for (const element of elements) if (element?.id) copies.set(element.id, element)
+  return [...copies.values()]
+}
+
+/** The server fold's merge order: the newest delta's ids first, then older deltas', then the base's. */
+function compactionOrder<E extends SceneElement>(base: SceneObject<E>, ordered: readonly SceneDelta<E>[]): Set<string> {
+  const order = new Set<string>()
+  for (let index = ordered.length - 1; index >= 0; index--)
+    for (const element of ordered[index].body.elements) if (element?.id) order.add(element.id)
+  for (const element of base.elements) if (element?.id) order.add(element.id)
+  return order
 }
 
 /**
@@ -107,22 +133,9 @@ export function compactDeltas<E extends SceneElement>(
   deltas: readonly SceneDelta<E>[],
 ): SceneObject<E> {
   const ordered = [...deltas].sort(byCreatedThenId)
-  const winners = new Map<string, E>()
-  for (const element of base.elements)
-    if (element?.id && winsOver(element, winners.get(element.id))) winners.set(element.id, element)
-  for (const { body } of ordered) {
-    // One delta as mergeElements seeds it: a repeated id keeps its last copy.
-    const copies = new Map<string, E>()
-    for (const element of body.elements) if (element?.id) copies.set(element.id, element)
-    for (const [id, element] of copies) {
-      const current = winners.get(id)
-      winners.set(id, current && winsOver(current, element) ? current : element)
-    }
-  }
-  const order = new Set<string>()
-  for (let index = ordered.length - 1; index >= 0; index--)
-    for (const element of ordered[index].body.elements) if (element?.id) order.add(element.id)
-  for (const element of base.elements) if (element?.id) order.add(element.id)
+  const winners = baseWinners(base.elements)
+  for (const { body } of ordered) for (const element of lastCopies(body.elements)) applyDeltaElement(winners, element)
+  const order = compactionOrder(base, ordered)
   return withMetadata(
     base,
     ordered,
