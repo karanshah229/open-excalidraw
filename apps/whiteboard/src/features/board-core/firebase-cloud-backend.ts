@@ -13,9 +13,11 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  startAfter,
   where,
   type DocumentSnapshot,
   type Firestore,
+  type QuerySnapshot,
 } from 'firebase/firestore'
 import { deleteObject, getBytes, getMetadata, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage'
 import type { CloudBackend, CommitOutcome, HeadWrite, SceneDeltaRecord } from './cloud-backend'
@@ -30,6 +32,9 @@ import {
   type SceneHead,
   type SceneVersion,
 } from './format'
+
+/** Delta documents per query page (compaction normally keeps a board under 64 pending). */
+const DELTA_PAGE_SIZE = 500
 
 /** A delta document as the port hands it out (bytes from Firestore `Bytes`, `createdAt` in ms). */
 function deltaRecord(snapshot: DocumentSnapshot): SceneDeltaRecord {
@@ -62,11 +67,6 @@ class NotSignedInError extends Error {
 
 export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): CloudBackend {
   const { firestore, storage } = deps
-  /**
-   * A board's pending deltas, oldest first. No limit: a listener with one would miss the newest
-   * deltas whenever compaction falls behind (it normally keeps a board under 64).
-   */
-  const deltasQuery = (boardId: string) => query(collection(firestore, sceneDeltasPath(boardId)), orderBy('createdAt'))
   const readHead = async (boardId: string, source: 'server' | 'default' | 'fresh'): Promise<SceneHead | null> => {
     const reference = doc(firestore, sceneHeadPath(boardId))
     if (source === 'fresh')
@@ -90,19 +90,30 @@ export function createFirebaseCloudBackend(deps: FirebaseCloudBackendDeps): Clou
     },
 
     /**
-     * From the server, like the head reads of a load or a recovery. The same query as watchDeltas
-     * (`deltasQuery`): the listener that follows then resumes from this read's token instead of
-     * downloading every delta body again (dev and emulator 2026-12-06: two different queries sent
-     * a board's deltas twice on every open).
+     * From the server, like the head reads of a load or a recovery; paged on `createdAt` and the
+     * document id. Keep this query different from watchDeltas': with the same query, a server read
+     * made while the listener runs joins the listener's target and returns its current view, which
+     * can lag a delta just committed (dev E2E 2026-12-06: a head read right after "synced" missed
+     * the last edit). The price is that a load and the listener that follows each download the
+     * pending deltas once.
      */
     async listDeltas(boardId) {
-      const snapshot = await getDocsFromServer(deltasQuery(boardId))
-      return snapshot.docs.map(deltaRecord)
+      const deltas = collection(firestore, sceneDeltasPath(boardId))
+      const records: SceneDeltaRecord[] = []
+      let last: DocumentSnapshot | null = null
+      for (;;) {
+        const page: QuerySnapshot = await getDocsFromServer(
+          query(deltas, orderBy('createdAt'), ...(last ? [startAfter(last)] : []), limitTo(DELTA_PAGE_SIZE)),
+        )
+        for (const entry of page.docs) records.push(deltaRecord(entry))
+        if (page.docs.length < DELTA_PAGE_SIZE) return records
+        last = page.docs[page.docs.length - 1]
+      }
     },
 
     watchDeltas(boardId, onChanges, onError) {
       return onSnapshot(
-        deltasQuery(boardId),
+        collection(firestore, sceneDeltasPath(boardId)),
         (snapshot) => {
           const added: SceneDeltaRecord[] = []
           const removed: string[] = []
