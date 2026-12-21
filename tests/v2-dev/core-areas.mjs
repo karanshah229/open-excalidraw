@@ -706,6 +706,7 @@ async function concurrencyOne(ctx, n, secs, plan = {}) {
   if (closed.size) res.closedTabs = [...closed]
   res.editPhaseS = Math.round((Date.now() - tEdit) / 1000)
   res.ops = runs.reduce((t, r) => t + r.ops, 0)
+  res.watchOnlyS = Object.fromEntries(runs.filter((r) => r.watchOnlyMs).map((r) => [r.me, Math.round(r.watchOnlyMs / 1000)]))
   const tStop = Date.now()
   const syncedAt = await Promise.all(pages.map((p) => L.waitForSynced(p, 240_000).then(() => Math.round((Date.now() - tStop) / 1000), () => null)))
   res.syncedAfterS = syncedAt
@@ -830,7 +831,7 @@ export async function chaosArea(ctx) {
       try {
         out.push({ round, ...(await concurrencyOne(ctx, plan.n, plan.secs, { name, ...plan })) })
       } catch (error) {
-        out.push({ round, scenario: name, error: String(error?.stack ?? error).slice(0, 600) })
+        out.push({ round, scenario: name, error: String(error?.stack ?? error).slice(0, 3000) })
       }
       const r = out.at(-1)
       ctx.log('chaos', JSON.stringify({ round, scenario: name, convergedAfterS: r.convergedAfterS, correctness: r.correctness, commitErrors: r.commitErrors, stampOnly: Boolean(r.stampOnlyDifferences), error: r.error }).slice(0, 600))
@@ -880,7 +881,15 @@ async function reloadingEdits(page, i, secs, sharedDeletes) {
     runs.push(await page.evaluate(editLoop, `u${i}s${seg}`, ms, false, sharedDeletes))
     if (Date.now() < end - 5000) {
       await page.reload({ waitUntil: 'domcontentloaded' })
-      await L.waitForCanvas(page)
+      try {
+        await L.waitForCanvas(page)
+      } catch (error) {
+        // A board that does not finish loading after a reload is a finding, not a harness hiccup.
+        const state = await page
+          .evaluate(() => ({ url: location.pathname, status: window.__boardCoreV2?.status, loading: window.__excalidrawAPI?.getAppState().isLoading, hasApi: Boolean(window.__excalidrawAPI), text: document.body.innerText.slice(0, 300) }))
+          .catch((e) => String(e))
+        throw new Error(`tab u${i} did not finish loading after reload ${seg + 1}: ${JSON.stringify(state)}`, { cause: error })
+      }
     }
   }
   return runs
@@ -929,7 +938,14 @@ async function editLoop(me, ms, movesOnly = false, sharedDeletes = false) {
     await new Promise((res) => setTimeout(res, 8000))
   }
   const end = Date.now() + ms
+  let watchOnlyMs = 0
   while (Date.now() < end) {
+    // A spectator (beyond the live editor cap) or a read-only view cannot edit in the real UI: wait.
+    if (window.__boardCoreV2?.spectator || api.getAppState().viewModeEnabled) {
+      watchOnlyMs += 500
+      await new Promise((res) => setTimeout(res, 500))
+      continue
+    }
     const els = api.getSceneElementsIncludingDeleted()
     const mine = els.filter((e) => e.id.startsWith(`${me}-`) && !e.isDeleted)
     const shapes = els.filter((e) => e.id.startsWith('shared-') && !e.isDeleted && e.type !== 'text')
@@ -969,7 +985,7 @@ async function editLoop(me, ms, movesOnly = false, sharedDeletes = false) {
   }
   const own = {}
   for (const e of api.getSceneElementsIncludingDeleted()) if (e.id.startsWith(`${me}-`)) own[e.id] = { x: e.x, y: e.y, d: Boolean(e.isDeleted) }
-  return { me, ops, created, deleted, sharedDeleted, own }
+  return { me, ops, created, deleted, sharedDeleted, own, watchOnlyMs }
 }
 
 // ---------------------------------------------------------------- rapid editing in the real app
