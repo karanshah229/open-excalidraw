@@ -71,7 +71,7 @@ void test('spectator rank counts editing sessions only: early viewer sessions ne
   assert.equal(isSpectatorSession(sessions, 'editor', 1), true, 'editing sessions still respect the cap')
 })
 
-void test('live editor cap: the session over the cap watches only (no edits, writes or presence) until a slot frees', async () => {
+void test('live editor cap: the session over the cap watches only (no room writes or presence) until a slot frees', async () => {
   const cloud = new MemoryCloudBackend()
   const server = new FakeRoomServer()
   const boardId = newBoard()
@@ -98,11 +98,19 @@ void test('live editor cap: the session over the cap watches only (no edits, wri
   assert.equal(a.room.spectator$.get(), false)
   assert.equal(b.room.spectator$.get(), false)
   await waitFor(() => a.room.mode$.get() === 'collab' && c.room.mode$.get() === 'collab')
-  assert.equal(c.saveLocal(scene([el('c-shape')])).accepted, false, 'a spectator cannot edit')
+  // The editor is in view mode for a spectator; an edit racing the switch is still saved, never broadcast.
+  assert.equal(c.saveLocal(scene([el('c-race')])).accepted, true, 'an edit racing the switch to spectator is kept')
+  let saved = false
+  for (let tries = 0; tries < 100 && !saved; tries++) {
+    saved = Boolean((await readHeadScene<El>(cloud, boardId))?.scene.elements.some((element) => element.id === 'c-race'))
+    if (!saved) await sleep(50)
+  }
+  assert.ok(saved, 'the racing edit is saved')
   c.room.setCursor({ x: 1, y: 1 })
   await sleep(60)
   assert.equal(transports[2].presenceWrites.length, 0, 'a spectator publishes no presence')
   assert.ok(!transports[2].writes.length, 'a spectator writes no element records')
+  assert.ok(!server.elements.has('c-race'), 'the racing edit is not broadcast')
   await waitFor(() => a.room.peers$.get().length === 1, 2000, 'A sees B only')
   assert.ok(!a.room.peers$.get().some((peer) => peer.sessionId === transports[2].sessionId))
   // Spectators still watch live edits.

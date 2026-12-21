@@ -744,10 +744,47 @@ async function concurrencyOne(ctx, n, secs, plan = {}) {
       break
     }
     divergence = diffs.map((d, i) => ({ who: `u${i}`, differing: d.length, examples: d.slice(0, 3) }))
+    // Who lagged and how, every 10 s while not converged (a slow but eventual convergence is still a
+    // finding: a tab showing stale content while it says "synced").
+    if (!res.lagTimeline || Date.now() - res.lagTimeline.at(-1).t * 1000 - tSettle >= 10_000)
+      (res.lagTimeline ??= []).push({
+        t: Math.round((Date.now() - tSettle) / 1000),
+        lagging: divergence.filter((d) => d.differing),
+        status: await Promise.all(pages.map((p) => p.evaluate(() => window.__boardCoreV2?.status?.kind).catch(() => '?'))),
+      })
     await sleep(2000)
   }
   res.convergedAfterS = converged ? Math.round((Date.now() - tSettle) / 1000) : null
-  if (!converged) res.divergence = divergence
+  if (!converged) {
+    res.divergence = divergence
+    const ids = [...new Set(divergence.flatMap((d) => d.examples.map((line) => line.slice(0, line.indexOf(':')))))].slice(0, 5)
+    res.stuck = await Promise.all(
+      pages.map((p) =>
+        p
+          .evaluate((stuckIds) => {
+            const core = window.__boardCoreV2
+            const session = core?.session
+            const stamp = (e) => (e ? `${e.version}:${e.versionNonce}:${e.isDeleted ? 'D' : 'L'}` : null)
+            return {
+              spectator: core?.spectator,
+              status: core?.status,
+              byId: Object.fromEntries(
+                stuckIds.map((id) => [
+                  id,
+                  {
+                    canvas: stamp(window.__excalidrawAPI?.getSceneElementsIncludingDeleted().find((e) => e.id === id)),
+                    view: stamp(session?.view?.get?.(id)),
+                    persisted: stamp(session?.cloud?.baseElements?.find?.((e) => e.id === id)),
+                    peerCopy: session?.peerCopies?.has?.(id) ?? null,
+                  },
+                ]),
+              ),
+            }
+          }, ids)
+          .catch((e) => String(e).slice(0, 120)),
+      ),
+    )
+  }
   const hs = await L.adminScene(boardId)
   const byId = new Map(hs.object.elements.map((e) => [e.id, e]))
   const lost = []

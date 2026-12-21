@@ -614,13 +614,17 @@ void test('local writes are coalesced while editing; the latest edit is on the d
   })
   await session.load()
   const before = writes
+  const started = Date.now()
   for (let i = 1; i <= 40; i++) {
     session.saveLocal(scene([el('s', i, i, { x: i })]))
     await sleep(5)
   }
+  // At most one write per 120 ms minimum interval of the time the edits really took (Windows
+  // timers stretch the 40 x 5 ms loop), plus the leading and the trailing write.
+  const most = Math.ceil((Date.now() - started) / 120) + 2
   await sleep(250)
   const during = writes - before
-  assert.ok(during >= 1 && during <= 6, `${during} local writes for 40 edits`)
+  assert.ok(during >= 1 && during <= Math.min(most, 20), `${during} local writes for 40 edits (at most ${most})`)
   const record = await local.get<LocalSceneRecord<El>>('scenes', `user-a:${boardId}`)
   assert.equal(record!.scene.elements[0].version, 40, 'the latest edit is on the device')
   assert.equal(record!.pending, true)

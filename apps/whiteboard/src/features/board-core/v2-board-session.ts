@@ -475,9 +475,11 @@ class V2BoardSession<E extends SceneElement> implements BoardSession<E> {
   // ---- local edits ----
 
   saveLocal(scene: BoardScene<E>, options: { reason?: SaveReason } = {}): SaveLocalResult<E> {
-    // Spectators (room at the live editor cap) watch only; their pending edits still save.
-    if (this.disposed || !this.loaded || !this.canWrite() || this.room.spectator$.get())
-      return { accepted: false, bumped: [] }
+    // A spectator (beyond the live editor cap) cannot edit: the editor is in view mode. An edit that
+    // races the switch to spectator still reaches here; it is saved (never broadcast: the room
+    // writes nothing for a spectator). Refusing it left it on the canvas, unsaved, with the status
+    // "synced" (chaos stress, 15 editors, 2026-12-22).
+    if (this.disposed || !this.loaded || !this.canWrite()) return { accepted: false, bumped: [] }
     const applied = this.view.applyLocal(scene, this.clock.now())
     if (!applied) return { accepted: false, bumped: [] } // echo / no-op (B34)
     const { previous, changed, bumped } = applied
