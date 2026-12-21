@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { assertDevProject, devAdmin, devWebConfig, repoRoot, TEST_PREFIX, DEV_PROJECT, DEV_BUCKET } from './dev-env.mjs'
+import { appCheckOn, appCheckToken, assertDevProject, devAdmin, devWebConfig, repoRoot, TEST_PREFIX, DEV_PROJECT, DEV_BUCKET } from './dev-env.mjs'
 
 assertDevProject()
 
@@ -23,6 +23,7 @@ export const fbFs = appRequire('firebase/firestore')
 export const fbSt = appRequire('firebase/storage')
 export const fbDb = appRequire('firebase/database')
 export const fbFn = appRequire('firebase/functions')
+export const fbAc = appRequire('firebase/app-check')
 fbFs.setLogLevel('silent')
 export const format = await import(new URL('../../functions/lib/v2/format.js', import.meta.url))
 
@@ -46,6 +47,12 @@ const anonymousUids = []
 export async function signInActor(label, user) {
   const app = fbApp.initializeApp(devWebConfig(), `${label}-${uuid().slice(0, 8)}`)
   apps.push(app)
+  // Every client sends an App Check token, as the real app does (callables may enforce App Check).
+  if (appCheckOn)
+    fbAc.initializeAppCheck(app, {
+      provider: new fbAc.CustomProvider({ getToken: () => appCheckToken() }),
+      isTokenAutoRefreshEnabled: false,
+    })
   const auth = fbAuth.initializeAuth(app, { persistence: fbAuth.inMemoryPersistence })
   const credential = user
     ? await fbAuth.signInWithCustomToken(auth, await user.token())

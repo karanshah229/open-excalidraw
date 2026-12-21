@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
-import { createTestUser, devAdmin, repoRoot, DEV_PROJECT, DEV_BUCKET, DEV_RTDB } from './dev-env.mjs'
+import { appCheckOn, appCheckToken, createTestUser, devAdmin, repoRoot, DEV_PROJECT, DEV_BUCKET, DEV_RTDB } from './dev-env.mjs'
 import { packLegacyScene, rectangle } from '../v2-wire/legacy-fixture.mjs'
 import {
   adminGet,
@@ -151,10 +151,15 @@ async function call(section, actorLabel, actor, name, data, expected, op = name)
   hygiene(section, `${actorLabel} ${op}`, { result: row.actual, message: row.message })
   return row
 }
-async function raw(name, data, token) {
+/** A raw callable request, with a valid App Check token when V2_DEV_APP_CHECK=1 (or `appCheck`). */
+async function raw(name, data, token, appCheck = appCheckOn) {
   const response = await fetch(`https://${REGION}-${DEV_PROJECT}.cloudfunctions.net/${name}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(appCheck ? { 'X-Firebase-AppCheck': (await appCheckToken()).token } : {}),
+    },
     body: typeof data === 'string' ? data : JSON.stringify({ data }),
   })
   return { status: response.status, body: await response.text() }

@@ -74,6 +74,22 @@ export function devAdmin() {
   return admin
 }
 
+let appCheckCache = null
+/**
+ * An App Check token for the dev web app, minted with the Admin SDK (no reCAPTCHA key or debug
+ * token needed), so Node clients pass callables that enforce App Check. Cached until 5 min before
+ * it expires. Only with V2_DEV_APP_CHECK=1 (needs the App Check API enabled on dev).
+ */
+export const appCheckOn = process.env.V2_DEV_APP_CHECK === '1'
+
+export async function appCheckToken() {
+  if (appCheckCache && appCheckCache.expireTimeMillis - Date.now() > 5 * 60_000) return appCheckCache
+  const { app } = devAdmin()
+  const { token, ttlMillis } = await require('firebase-admin/app-check').getAppCheck(app).createToken(devWebConfig().appId)
+  appCheckCache = { token, expireTimeMillis: Date.now() + ttlMillis }
+  return appCheckCache
+}
+
 /** A fresh test user with a verified email; `token()` mints a custom sign-in token. */
 export async function createTestUser(label) {
   const { auth } = devAdmin()
