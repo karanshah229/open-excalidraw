@@ -655,8 +655,15 @@ export async function concurrencyArea(ctx) {
   return out
 }
 
-async function concurrencyOne(ctx, n, secs) {
-  const res = { sessions: n }
+/**
+ * One collaboration run. `plan` (chaos scenarios) replaces parts of the default run:
+ * - offline(pages, secs): the network schedule (default: tab 1 offline for 20 s, a third of the way in)
+ * - edit(page, i, secs): this tab's edits, resolving to an array of edit-loop results (default: one
+ *   loop for `secs`); a tab that ends closed resolves `{ closed: true, runs }`
+ * - sharedDeletes: the edit loop also deletes shared shapes while others move them
+ */
+async function concurrencyOne(ctx, n, secs, plan = {}) {
+  const res = { sessions: n, ...(plan.name && { scenario: plan.name }) }
   const owner = await ctx.userPage(`conc${n}-0`)
   const { boardId } = await L.createBoard(owner.page, `Concurrency ${n}`)
   res.boardId = boardId
@@ -675,18 +682,28 @@ async function concurrencyOne(ctx, n, secs) {
   const objects0 = (await L.adminObjects(boardId)).length
   const versions0 = (await L.adminVersions(boardId)).length
   const c0 = await Promise.all(pages.map(L.counters))
-  const offlineTask = (async () => {
-    if (n < 2) return
-    await sleep(Math.min(20, secs / 3) * 1000)
-    await L.setOffline(pages[1], true)
-    await sleep(20_000)
-    await L.setOffline(pages[1], false)
-  })()
+  const c0ByPage = new Map(pages.map((p, i) => [p, c0[i]]))
+  const offlineTask = plan.offline
+    ? plan.offline(pages, secs)
+    : (async () => {
+        if (n < 2) return
+        await sleep(Math.min(20, secs / 3) * 1000)
+        await L.setOffline(pages[1], true)
+        await sleep(20_000)
+        await L.setOffline(pages[1], false)
+      })()
   const tEdit = Date.now()
   const movesOnly = ctx.args['conc-ops'] === 'moves'
   res.ops_mode = movesOnly ? 'moves and text edits only (own elements pre-created)' : 'mixed'
-  const runs = await Promise.all(pages.map((p, i) => p.evaluate(editLoop, `u${i}`, secs * 1000, movesOnly)))
+  const sharedDeletes = Boolean(plan.sharedDeletes)
+  const edit = plan.edit ?? ((p, i) => p.evaluate(editLoop, `u${i}`, secs * 1000, movesOnly, sharedDeletes).then((r) => [r]))
+  const outcomes = await Promise.all(pages.map((p, i) => edit(p, i, secs, sharedDeletes)))
   await offlineTask
+  // A tab that ended closed (its author vanished) is no longer compared; its edits still count.
+  const closed = new Set(outcomes.map((o, i) => (o?.closed ? i : -1)).filter((i) => i >= 0))
+  const runs = outcomes.flatMap((o) => (o?.closed ? o.runs : o))
+  pages.splice(0, pages.length, ...pages.filter((_, i) => !closed.has(i)))
+  if (closed.size) res.closedTabs = [...closed]
   res.editPhaseS = Math.round((Date.now() - tEdit) / 1000)
   res.ops = runs.reduce((t, r) => t + r.ops, 0)
   const tStop = Date.now()
@@ -758,7 +775,7 @@ async function concurrencyOne(ctx, n, secs) {
     sharedDeleted: hs.object.elements.filter((e) => e.id.startsWith('shared-') && e.isDeleted).length,
   }
   const c1 = await Promise.all(pages.map(L.counters))
-  res.counters = L.sumCounters(c1.map((c, i) => L.diffCounters(c, c0[i])))
+  res.counters = L.sumCounters(c1.map((c, i) => L.diffCounters(c, c0ByPage.get(pages[i]))))
   // Head CAS round trip of the commits that won (CloudBackend.commitHead call to its reply).
   const commitMs = (await Promise.all(pages.map((p) => L.events(p)))).flat().filter((e) => e.k === 'commit').map((e) => e.t1 - e.t0)
   res.commitMs = { p50: Math.round(L.percentile(commitMs, 50)), p95: Math.round(L.percentile(commitMs, 95)), n: commitMs.length }
@@ -784,6 +801,99 @@ async function concurrencyOne(ctx, n, secs) {
   return res
 }
 
+// ---------------------------------------------------------------- chaos (harder sync scenarios)
+// --chaos=long,flaky,many,reload (default: all), --chaos-repeat=<n> (default 1). Each scenario is a
+// collaboration run (concurrencyOne) with the same checks: no element lost, resurrected or left in
+// the wrong place, and every tab equal to the saved board (content and stamps).
+const CHAOS = {
+  // A tab offline for 6 of 7 minutes: compaction (oldest delta 5 min) folds what it missed while it is
+  // away; a second tab is offline for a minute.
+  long: { n: 4, secs: 420, offline: offlineWindows([[1, 30, 360], [2, 90, 60]]) },
+  // Two tabs lose and regain the network every 2-10 s for the whole run.
+  flaky: { n: 5, secs: 150, offline: flakyNetwork([1, 2]) },
+  // Fifteen editors, the standard 20 s offline tab.
+  many: { n: 15, secs: 90 },
+  // A tab reloads every 30 s mid-edit, another makes a last burst and closes at once (no flush), and
+  // shared shapes are deleted while others move them.
+  reload: { n: 5, secs: 120, sharedDeletes: true, edit: (p, i, secs, sd) => (i === 1 ? reloadingEdits(p, i, secs, sd) : i === 2 ? closeAfterBurst(p, i, secs, sd) : p.evaluate(editLoop, `u${i}`, secs * 1000, false, sd).then((r) => [r])) },
+}
+
+export async function chaosArea(ctx) {
+  const names = (ctx.args.chaos ?? Object.keys(CHAOS).join(',')).split(',')
+  const repeat = Number(ctx.args['chaos-repeat'] ?? 1)
+  const out = []
+  for (let round = 1; round <= repeat; round++)
+    for (const name of names) {
+      const plan = CHAOS[name]
+      if (!plan) throw new Error(`unknown chaos scenario ${name}`)
+      ctx.log(`chaos ${name} round ${round}`)
+      try {
+        out.push({ round, ...(await concurrencyOne(ctx, plan.n, plan.secs, { name, ...plan })) })
+      } catch (error) {
+        out.push({ round, scenario: name, error: String(error?.stack ?? error).slice(0, 600) })
+      }
+      const r = out.at(-1)
+      ctx.log('chaos', JSON.stringify({ round, scenario: name, convergedAfterS: r.convergedAfterS, correctness: r.correctness, commitErrors: r.commitErrors, stampOnly: Boolean(r.stampOnlyDifferences), error: r.error }).slice(0, 600))
+    }
+  return out
+}
+
+/** Each [tab, startS, forS]: that tab's network is off for forS seconds from startS. */
+function offlineWindows(windows) {
+  return (pages) =>
+    Promise.all(
+      windows.map(async ([tab, startS, forS]) => {
+        if (!pages[tab]) return
+        await sleep(startS * 1000)
+        await L.setOffline(pages[tab], true)
+        await sleep(forS * 1000)
+        await L.setOffline(pages[tab], false)
+      }),
+    )
+}
+
+/** These tabs flip offline/online every 2-10 s until 15 s before the edits end; they end online. */
+function flakyNetwork(tabs) {
+  return (pages, secs) =>
+    Promise.all(
+      tabs.map(async (tab) => {
+        const page = pages[tab]
+        if (!page) return
+        const end = Date.now() + (secs - 15) * 1000
+        let offline = false
+        while (Date.now() < end) {
+          await sleep(2000 + Math.random() * 8000)
+          offline = !offline
+          await L.setOffline(page, offline).catch(() => {})
+        }
+        if (offline) await L.setOffline(page, false).catch(() => {})
+      }),
+    )
+}
+
+/** Edits in 30 s segments with a reload right after each (saves may still be pending). */
+async function reloadingEdits(page, i, secs, sharedDeletes) {
+  const runs = []
+  const end = Date.now() + secs * 1000
+  for (let seg = 0; Date.now() < end; seg++) {
+    const ms = Math.min(30_000, end - Date.now())
+    runs.push(await page.evaluate(editLoop, `u${i}s${seg}`, ms, false, sharedDeletes))
+    if (Date.now() < end - 5000) {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await L.waitForCanvas(page)
+    }
+  }
+  return runs
+}
+
+/** Edits, then a 3 s burst and the tab closes at once: its peers' fallback must save the burst. */
+async function closeAfterBurst(page, i, secs, sharedDeletes) {
+  const first = await page.evaluate(editLoop, `u${i}`, Math.max(0, secs - 3) * 1000, false, sharedDeletes)
+  const burst = await page.evaluate(editLoop, `u${i}x`, 3000, false, sharedDeletes)
+  await page.browserContext().close()
+  return { closed: true, runs: [first, burst] }
+}
+
 /** Stamp differences; a missing element equals a tombstone (never-persisted deletions are not saved). */
 function diffStamps(a, b) {
   const out = []
@@ -793,7 +903,7 @@ function diffStamps(a, b) {
   return out
 }
 
-async function editLoop(me, ms, movesOnly = false) {
+async function editLoop(me, ms, movesOnly = false, sharedDeletes = false) {
   /** Uniform in [0, 1), like Math.random. */
   const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
   /** A version nonce in [0, 2^31). */
@@ -804,6 +914,7 @@ async function editLoop(me, ms, movesOnly = false) {
   window.__setUserInteracted()
   const created = []
   const deleted = []
+  const sharedDeleted = []
   let k = 0
   let ops = 0
   const bump = (e, patch) => ({ ...e, ...patch, version: e.version + 1, versionNonce: nonce(), updated: Date.now() })
@@ -839,6 +950,11 @@ async function editLoop(me, ms, movesOnly = false) {
       const t = mine[Math.floor(random() * mine.length)]
       deleted.push(t.id)
       next = els.map((e) => (e.id === t.id ? bump(e, { isDeleted: true }) : e))
+    } else if (sharedDeletes && r < 0.68 && shapes.length > 10) {
+      // Delete a shared shape that others may be moving at the same moment (delete vs edit, LWW).
+      const t = shapes[Math.floor(random() * shapes.length)]
+      sharedDeleted.push(t.id)
+      next = els.map((e) => (e.id === t.id ? bump(e, { isDeleted: true }) : e))
     } else if (r < 0.85 && shapes.length) {
       const t = shapes[Math.floor(random() * shapes.length)]
       next = els.map((e) => (e.id === t.id ? bump(e, { x: e.x + 5 }) : e))
@@ -853,7 +969,7 @@ async function editLoop(me, ms, movesOnly = false) {
   }
   const own = {}
   for (const e of api.getSceneElementsIncludingDeleted()) if (e.id.startsWith(`${me}-`)) own[e.id] = { x: e.x, y: e.y, d: Boolean(e.isDeleted) }
-  return { me, ops, created, deleted, own }
+  return { me, ops, created, deleted, sharedDeleted, own }
 }
 
 // ---------------------------------------------------------------- rapid editing in the real app

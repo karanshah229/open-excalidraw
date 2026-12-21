@@ -2,6 +2,7 @@
 //
 //   node tests/v2-dev/core-stress.mjs --only=size,images,concurrency,versions,live,rapid
 //   options: --sizes=1000,5000  --conc=2,5,10  --conc-secs=60  --rapid-secs=60  --out=<dir>
+//   chaos:   --only=chaos --chaos=long,flaky,many,reload --chaos-repeat=3 (harder sync scenarios)
 //
 // Needs the shared Vite dev server (V2_DEV_BASE, default http://localhost:5173) against dev,
 // gcloud ADC with access to dev, and Chrome. Only `coretest-` users and their boards are
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { createTestUser, devAdmin, assertDevProject } from './dev-env.mjs'
 import * as L from './core-lib.mjs'
 import { addMixedElements, addImages, verifyImages, benchPack } from './core-scene-gen.mjs'
-import { preflightArea, versionsArea, liveArea, rapidArea, rapidRealArea, restoreArea, sizeLocalArea, concurrencyArea } from './core-areas.mjs'
+import { preflightArea, versionsArea, liveArea, rapidArea, rapidRealArea, restoreArea, sizeLocalArea, concurrencyArea, chaosArea } from './core-areas.mjs'
 
 const { sleep } = L
 const args = Object.fromEntries(
@@ -283,6 +284,7 @@ const areas = {
   'size-local': sizeLocalArea,
   images: imagesArea,
   concurrency: concurrencyArea,
+  chaos: chaosArea,
   versions: versionsArea,
   live: liveArea,
   rapid: rapidArea,
