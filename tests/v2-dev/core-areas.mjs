@@ -816,7 +816,9 @@ const CHAOS = {
   many: { n: 15, secs: 90 },
   // A tab reloads every 30 s mid-edit, another makes a last burst and closes at once (no flush), and
   // shared shapes are deleted while others move them.
-  reload: { n: 5, secs: 120, sharedDeletes: true, edit: (p, i, secs, sd) => (i === 1 ? reloadingEdits(p, i, secs, sd) : i === 2 ? closeAfterBurst(p, i, secs, sd) : p.evaluate(editLoop, `u${i}`, secs * 1000, false, sd).then((r) => [r])) },
+  // (Tab 3 goes offline for 20 s, not the reloading tab: a reload with no network shows the browser's
+  // offline page, as for any website.)
+  reload: { n: 5, secs: 120, sharedDeletes: true, offline: offlineWindows([[3, 40, 20]]), edit: (p, i, secs, sd) => (i === 1 ? reloadingEdits(p, i, secs, sd) : i === 2 ? closeAfterBurst(p, i, secs, sd) : p.evaluate(editLoop, `u${i}`, secs * 1000, false, sd).then((r) => [r])) },
 }
 
 export async function chaosArea(ctx) {
