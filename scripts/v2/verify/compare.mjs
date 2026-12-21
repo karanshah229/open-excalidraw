@@ -49,6 +49,7 @@ export const NORMALIZATIONS = [
   'appState: viewBackgroundColor (|| "transparent" in both clients), gridModeEnabled, objectsSnapModeEnabled (false when absent); theme ignored (both clients use the user theme); other v1 keys dropped by pickPersistedAppState',
   'images: bytes (sha256) and mimeType of images used by shown elements; dataURL/storagePath metadata stripped by toFileMetadata; unused file records not compared',
   'v1 non-scene fields (deletionLedger, extras) dropped by the migration (droppedFields)',
+  'fractional index keys: compared as stacking order (compareOrder), not as raw keys; v1 Excalidraw repaired out-of-order or duplicate keys on open (restore keeps list order), and the migration re-keys such lists in list order (indicesInListOrder)',
 ]
 
 const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -85,6 +86,7 @@ export function shownElements(elements) {
 export function changedFields(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)])
   for (const field of TRANSPORT_FIELDS) keys.delete(field)
+  keys.delete('index') // compared as stacking order (compareOrder)
   return [...keys].filter((key) => canonical(a[key]) !== canonical(b[key])).sort(byCodeUnit)
 }
 
