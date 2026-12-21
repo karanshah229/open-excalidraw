@@ -116,6 +116,9 @@ importers:
       firebase-functions:
         specifier: ^6.0.0
         version: 6.6.0(firebase-admin@13.10.0(@firebase/app-compat@0.5.18)(@firebase/app@0.16.2))
+      fractional-indexing:
+        specifier: ^3.2.0
+        version: 3.2.0
     devDependencies:
       typescript:
         specifier: ^5.8.3

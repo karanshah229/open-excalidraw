@@ -4,7 +4,9 @@
  * the callable, with authorization skipped (trusted operator).
  *
  * Boards are discovered from legacy chunked heads (`boardScenes`) and, optionally, from private
- * board documents (`users/{uid}/projects/{pid}/boards/{boardId}`) that still embed a scene.
+ * board documents (`users/{uid}/projects/{pid}/boards/{boardId}`) and shares (`boardShares`) that
+ * still embed a scene. A board can exist only as a share with a scene (no private document, no
+ * chunked head: verify-boards on dev, 2026-12-22); v1 opened it from the share.
  */
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import { ownerBoardOf, pagedQuery } from './iterate.js';
@@ -59,6 +61,16 @@ async function migrateEmbeddedBoards(batch) {
             return;
     }
 }
+async function migrateSharedEmbeddedBoards(batch) {
+    const shares = getFirestore().collection('boardShares').orderBy(FieldPath.documentId());
+    for await (const doc of pagedQuery(shares, 100)) {
+        const ownerId = doc.get('ownerId');
+        if (typeof ownerId === 'string' && hasEmbeddedScene(doc))
+            await batch.migrate(doc.id, ownerId, doc.get('projectId') ?? null);
+        if (batch.full)
+            return;
+    }
+}
 export async function migrateAllBoardsToV2(options = {}) {
     const batch = new MigrationBatch(options);
     const legacyHeads = getFirestore().collection('boardScenes').orderBy(FieldPath.documentId());
@@ -69,7 +81,10 @@ export async function migrateAllBoardsToV2(options = {}) {
         if (batch.full)
             return { entries: batch.entries, nextCursor: doc.id };
     }
-    if (options.includeEmbeddedBoards)
+    if (options.includeEmbeddedBoards) {
         await migrateEmbeddedBoards(batch);
+        if (!batch.full)
+            await migrateSharedEmbeddedBoards(batch);
+    }
     return { entries: batch.entries, nextCursor: null };
 }

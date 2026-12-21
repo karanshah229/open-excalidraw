@@ -267,6 +267,7 @@ For a large project, use batches: `--apply --limit 500`, then `--start-after <ne
 
 - **Expected:** one `migrated <board> revision=… versions=… files=… missingFiles=0` line per board, then `summary {"migrated":N,"already-v2":…}`. Exit 0, or exit 1 with only known failures (canary boards).
 - **Verify:** run the dry run again. It should report no `would-migrate`, only `already-v2` and the known failures. Investigate any `missingFiles>0` in the report (images the old store had already lost).
+- **Verify the drawings** (read-only, before hosting so nobody has edited yet): `node scripts/v2/verify-boards.mjs --project $P --i-understand-production --out verify-$STAMP`. It derives each board's old drawing from the v1 load path (ported from `fcddd8b`, not from the migration), the new one with the client's `readHeadScene`, compares elements, order, background and image bytes, and pixel-diffs both renderings (Chrome needed; `--no-render` skips that). Expected: every board `same` (or `empty`, `v2-only`, `old-unopenable` for corrupt canaries); exit 0. A `differs` board has PNGs in `verify-$STAMP/png`; a `not-migrated` board was missed by `migrate-all` (boards that exist only as a `boardShares` document with an embedded scene are not discovered by it; they migrate lazily on first open). The report is `verify-$STAMP/report.json` (ids, counts and hashes only).
 - **Rollback:** none needed. The migration only adds documents and objects; legacy data is never written. Boards missed here are migrated lazily when first opened (`migrateBoardToV2`, 1.4–2 s per board).
 
 ## 11. Hosting
@@ -331,6 +332,7 @@ Status: the switch is emulator-tested (`tests/v2-backend/purge-deleted.test.mjs`
 | Schedules exist | `gcloud scheduler jobs list --project=$P --location=asia-southeast1` | `cleanupV2Scenes` and `purgeDeletedV2Boards` ENABLED; the purge logs `v2-purge-disabled` (step 13) |
 | TTL policy | console → Firestore → TTL | `receipts.expiresAt` ACTIVE |
 | No board left unmigrated | `migrate-all` dry run (step 10) | no `would-migrate` |
+| Same drawing in both cores | `verify-boards` (step 10) | no `differs`, `not-migrated` or `error` |
 | Token revocation | step 12 re-run | `"tokens":0` (± fresh rule-checked mints) |
 | Smoke test | step 11 list, plus an anonymous link-share visitor and a project-shared editor | all work |
 | Old tabs | reload any tab opened before the window | the new app loads |

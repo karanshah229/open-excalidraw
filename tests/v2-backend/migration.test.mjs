@@ -7,6 +7,8 @@ import { describe, test } from 'node:test'
 import { MINUTE, bucket, db, element, objectExists, seedBoard, seedLegacyChunkedBoard, unique, v2 } from './helpers.mjs'
 
 const { migrateBoardToV2, migrateBoard } = await v2('migrate')
+const { migrateAllBoardsToV2 } = await v2('migrate-all-admin')
+const { indicesInListOrder } = await v2('migrate-common')
 const { processHeadWrite } = await v2('checkpoint-trigger')
 const { loadVersionNotes, notesVersionPath } = await v2('notes')
 const format = await v2('format')
@@ -174,6 +176,62 @@ void describe('migrateBoardToV2', () => {
     assert.deepEqual(scene.elements.map((item) => [item.id, item.version]), [['A', 3], ['P', 1], ['S', 1]])
     assert.equal(scene.elements[0].x, 99)
     assert.deepEqual(scene.appState, { theme: 'dark', viewBackgroundColor: '#111111' })
+  })
+
+  void test('embedded line and arrow points are unwrapped as v1 read them (verify-boards, dev)', async () => {
+    const { boardId, ownerId, projectId } = await seedBoard()
+    const wrap = (point) => ({ _agenticWhiteboardNestedArray: point })
+    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
+      scene: { elements: [element('L', { type: 'line', points: [wrap([0, 0]), wrap([10, 5])] })], appState: {}, files: {} },
+    })
+    await db.doc(`boardShares/${boardId}`).update({
+      scene: { elements: [element('R', { type: 'arrow', points: [wrap([0, 0]), wrap([3, 4])] })], appState: {}, files: {} },
+    })
+    const result = await migrateBoard(boardId, { actor: { uid: ownerId } })
+    const scene = await download(result.head.objectPath)
+    const byId = Object.fromEntries(scene.elements.map((item) => [item.id, item]))
+    assert.deepEqual(byId.L.points, [[0, 0], [10, 5]])
+    assert.deepEqual(byId.R.points, [[0, 0], [3, 4]])
+  })
+
+  void test('a v1 list out of index order keeps its drawing order (verify-boards, dev)', async () => {
+    const { boardId, ownerId, projectId } = await seedBoard()
+    const indices = ['a0', 'a2', 'a1', 'a1', 'a3', 'bad index', 'a4']
+    const ids = indices.map((_, position) => `E${position}`)
+    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).update({
+      scene: { elements: ids.map((id, position) => element(id, { index: indices[position] })), appState: {}, files: {} },
+    })
+    const result = await migrateBoard(boardId, { actor: { uid: ownerId } })
+    const scene = await download(result.head.objectPath)
+    const keys = scene.elements.map((item) => item.index)
+    assert.deepEqual(scene.elements.map((item) => item.id), ids, 'list order kept')
+    assert.ok(keys.every((key, position) => typeof key === 'string' && (position === 0 || keys[position - 1] < key)), `indices follow the list: ${keys}`)
+    assert.equal(keys[0], 'a0', 'a key already in order stays')
+    assert.equal(keys[4], 'a3', 'a key already in order stays')
+    assert.equal(keys[6], 'a4', 'a key already in order stays')
+  })
+
+  void test('indicesInListOrder leaves a list the client draws in list order untouched', () => {
+    const list = [element('A', { index: 'a0' }), element('B', { index: 'a1' }), element('C', { index: 'a2' })]
+    assert.equal(indicesInListOrder(list), list)
+    const unkeyed = [element('A', { index: 'a1' }), element('B'), element('C', { index: 'a0' })]
+    assert.equal(indicesInListOrder(unkeyed), unkeyed, 'the client keeps the list order when an element has no index')
+    const reversed = indicesInListOrder([element('A', { index: 'a2' }), element('B', { index: 'a1' }), element('C', { index: 'a0' })])
+    const keys = reversed.map((item) => item.index)
+    assert.ok(keys[0] < keys[1] && keys[1] < keys[2], keys.join())
+    assert.equal(keys.filter((key) => ['a0', 'a1', 'a2'].includes(key)).length, 1, 'only one of the old keys can stay')
+  })
+
+  void test('migrate-all finds a board that exists only as a share with a scene (verify-boards, dev)', async () => {
+    const { boardId, ownerId, projectId } = await seedBoard()
+    await db.doc(`users/${ownerId}/projects/${projectId}/boards/${boardId}`).delete()
+    await db.doc(`boardShares/${boardId}`).update({ scene: { elements: [element('S')], appState: {}, files: {} } })
+    const without = await migrateAllBoardsToV2({ dryRun: true })
+    assert.equal(without.entries.some((entry) => entry.boardId === boardId), false, 'not found without --include-embedded')
+    const found = await migrateAllBoardsToV2({ dryRun: true, includeEmbeddedBoards: true })
+    assert.deepEqual(found.entries.find((entry) => entry.boardId === boardId), { boardId, status: 'would-migrate' })
+    const result = await migrateBoard(boardId, { actor: { uid: ownerId }, skipAuthorization: true })
+    assert.deepEqual((await download(result.head.objectPath)).elements.map((item) => item.id), ['S'])
   })
 
   void test('never copies an image from another board or an arbitrary path', async () => {

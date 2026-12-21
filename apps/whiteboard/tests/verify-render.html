@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>verify-boards renderer</title>
+    <script>
+      // Excalidraw's own fonts from this dev server (the package's dist/prod/fonts), never its CDN
+      // fallback: scripts/v2/verify/render.mjs blocks every other origin.
+      window.EXCALIDRAW_ASSET_PATH = `${location.origin}/node_modules/@excalidraw/excalidraw/dist/prod/`
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import { installVerifyRenderer } from './verify-render-fixture.ts'
+      installVerifyRenderer()
+    </script>
+  </body>
+</html>

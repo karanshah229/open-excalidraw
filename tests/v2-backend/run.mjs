@@ -4,6 +4,7 @@
  *   node tests/v2-backend/run.mjs            # build, assemble rules, run all phases
  *   node tests/v2-backend/run.mjs --skip-e2e # skip the functions-emulator trigger phase
  *   node tests/v2-backend/run.mjs --only=revocation --skip-e2e  # phase A files whose name matches
+ *   node tests/v2-backend/run.mjs --only=migration,verify --skip-e2e  # several, comma-separated
  *
  * 1. Builds functions/src into a temp dir (tsc --outDir), links functions/node_modules into it
  *    and adds a tiny entry that exports every function (lib/index.js: the v2 board-core functions plus
@@ -108,7 +109,7 @@ const firebase = (only, script) =>
 
 const onlyFiles = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length)
 const testFiles = (await readdir(here))
-  .filter((name) => name.endsWith('.test.mjs') && (!onlyFiles || name.includes(onlyFiles)))
+  .filter((name) => name.endsWith('.test.mjs') && (!onlyFiles || onlyFiles.split(',').some((part) => name.includes(part))))
   .sort(byCodeUnit)
 const nodeTest = `node --test --test-concurrency=1 --test-force-exit ${testFiles.map((name) => quote(join(here, name))).join(' ')}`
 let failed = false

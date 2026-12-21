@@ -42,8 +42,29 @@ function mergeElements(...sides: unknown[][]): Record<string, unknown>[] {
   return [...merged.values()]
 }
 
+const NESTED_ARRAY_KEYS = new Set(['_agenticWhiteboardNestedArray', '__agentic_whiteboard_nested_array__'])
+
+/**
+ * A board document's value as v1 read it (v1 `workspaceValue`): Firestore cannot store an array
+ * inside an array, so v1 stored each inner array (line and arrow `points`) as a one-key map; every
+ * v1 reader turned it back into the array. Copying the map form breaks every line and arrow (and
+ * Excalidraw 0.18.1 then draws nothing: verify-boards on dev, 2026-12-22).
+ */
+export function unwrapNestedArrays(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(unwrapNestedArrays)
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value)
+    if (entries.length === 1 && NESTED_ARRAY_KEYS.has(entries[0][0]) && Array.isArray(entries[0][1]))
+      return entries[0][1].map(unwrapNestedArrays)
+    return Object.fromEntries(entries.map(([key, item]) => [key, unwrapNestedArrays(item)]))
+  }
+  return value
+}
+
 /** The private board's and the share's embedded scenes, merged as the v1 client merged them. */
-function mergeEmbedded(left: unknown, right: unknown): LegacyScene | null {
+function mergeEmbedded(rawLeft: unknown, rawRight: unknown): LegacyScene | null {
+  const left = unwrapNestedArrays(rawLeft)
+  const right = unwrapNestedArrays(rawRight)
   const a = isObject(left) ? left : null
   const b = isObject(right) ? right : null
   if (!a && !b) return null

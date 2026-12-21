@@ -1,5 +1,6 @@
 /** Types and building blocks shared by the migration paths (migrate.ts, migrate-legacy.ts). */
 import { randomUUID } from 'node:crypto'
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { Timestamp, type DocumentData } from 'firebase-admin/firestore'
 import type { SceneActor, SceneBinding } from '../scene-access.js'
 import {
@@ -87,11 +88,76 @@ const versionOr = (value: unknown, fallback: number) => (Number.isFinite(value) 
  * metadata only, and numeric version/versionNonce on every element (the v2 contract requires them;
  * Excalidraw always sets them, very old embedded scenes might not).
  */
-export function legacyToSceneObject(scene: { elements?: unknown[]; appState?: unknown; files?: unknown }): SceneObject {
-  const elements = (Array.isArray(scene.elements) ? scene.elements : []).map((element) => {
-    const value = element as Record<string, unknown>
-    return { ...value, version: versionOr(value?.version, 1), versionNonce: versionOr(value?.versionNonce, 0) }
+const isKey = (key: unknown): key is string => {
+  if (typeof key !== 'string' || key === '') return false
+  try {
+    generateKeyBetween(key, null)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Positions of the longest strictly increasing run of keys (code-unit order, as the client sorts),
+ * skipping missing ones: the keys that can stay.
+ */
+function longestIncreasing(keys: (string | null)[]): Set<number> {
+  const tails: number[] = [] // tails[k]: position ending the best run of length k + 1
+  const previous = new Map<number, number>()
+  keys.forEach((key, position) => {
+    if (key === null) return
+    let low = 0
+    let high = tails.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((keys[tails[middle]] as string) < key) low = middle + 1
+      else high = middle
+    }
+    if (low > 0) previous.set(position, tails[low - 1])
+    tails[low] = position
   })
+  const kept = new Set<number>()
+  for (let position = tails.at(-1); position !== undefined; position = previous.get(position)) kept.add(position)
+  return kept
+}
+
+/**
+ * v1 drew a board in list order (Excalidraw's restore keeps the order and repairs the indices); the
+ * new client sorts by fractional `index` when every element has one (`orderByFractionalIndex`),
+ * else keeps the list order. A v1 list whose indices are all set but out of order or duplicated
+ * (verify-boards on dev, 2026-12-22) would be restacked, so keep the longest run of valid keys
+ * already in list order and give the others keys between their neighbours. Any other list is
+ * returned unchanged (the client draws it in list order, as v1 did).
+ */
+export function indicesInListOrder<E extends Record<string, unknown>>(elements: E[]): E[] {
+  const indexed = elements.every((element) => typeof element.index === 'string')
+  const ordered = elements.every((element, position) => position === 0 || (elements[position - 1].index as string) < (element.index as string))
+  if (!indexed || ordered) return elements
+  const keys = elements.map((element) => (isKey(element.index) ? element.index : null))
+  const kept = longestIncreasing(keys)
+  const out = [...elements]
+  for (let start = 0; start < out.length; ) {
+    if (kept.has(start)) {
+      start++
+      continue
+    }
+    let end = start
+    while (end < out.length && !kept.has(end)) end++
+    const fresh = generateNKeysBetween(start > 0 ? (out[start - 1].index as string) : null, end < out.length ? (keys[end] as string) : null, end - start)
+    for (let position = start; position < end; position++) out[position] = { ...out[position], index: fresh[position - start] }
+    start = end
+  }
+  return out
+}
+
+export function legacyToSceneObject(scene: { elements?: unknown[]; appState?: unknown; files?: unknown }): SceneObject {
+  const elements = indicesInListOrder(
+    (Array.isArray(scene.elements) ? scene.elements : []).map((element) => {
+      const value = element as Record<string, unknown>
+      return { ...value, version: versionOr(value?.version, 1), versionNonce: versionOr(value?.versionNonce, 0) }
+    }),
+  )
   return createSceneObject({
     elements,
     appState: pickPersistedAppState((scene.appState as Record<string, unknown>) ?? {}),
