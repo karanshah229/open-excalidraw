@@ -82,7 +82,7 @@ Status: verified on dev (2026-11-27), except where noted.
 | Firebase CLI | `pnpm exec firebase --version` | 15.x |
 | CLI signed in as an account that can deploy to production (Owner, or Firebase Admin + Cloud Functions Admin + Service Account User) | `pnpm exec firebase projects:list` | lists `open-excalidraw-b2ab4` |
 | Application Default Credentials (operator scripts) | `gcloud auth application-default login`, then `gcloud auth application-default print-access-token >/dev/null && echo ok` | `ok` (never print the token) |
-| **App Check rehearsed on dev** (decision 3) | step 1, App Check rehearsal | `pnpm test:dev` passed with enforcement on. Not yet done. |
+| **App Check rehearsed on dev** (decision 3) | step 1, App Check rehearsal | `pnpm test:dev` passed with enforcement on. Done 2026-12-22 (below). |
 | Backup permissions (step 3): `roles/datastore.importExportAdmin` on the project, write access to the backup bucket | `gcloud projects get-iam-policy $P --flatten=bindings --filter="bindings.members:$(gcloud config get-value account)" --format="value(bindings.role)"` | includes the role, or Owner. Not yet verified. |
 | Production function params | `functions/.env.open-excalidraw-b2ab4` exists (git-ignored) and sets `FIRESTORE_FUNCTION_REGION`, `SYNC_ACCESS_FUNCTION_REGION`, `ASSET_ENFORCE_APP_CHECK`, and does **not** set `V2_PURGE_ENABLED` (decision 2) | present. It still sets `RTDB_FUNCTION_REGION` and `SCENE_TOMBSTONE_COMPACTION_ENABLED`, which nothing reads any more (harmless). |
 | Production web config | `apps/whiteboard/.env.production` exists (git-ignored) and contains `VITE_FIREBASE_PROJECT_ID=open-excalidraw-b2ab4` | present |
@@ -91,7 +91,7 @@ Status: verified on dev (2026-11-27), except where noted.
 
 ## 1. Rehearse on dev at the release commit
 
-Status: dev runs the new core, but not yet at the final commit. App Check enforcement is not yet verified anywhere.
+Status: verified 2026-12-22. Dev runs the release code (functions at `aa36bc7`, server code unchanged since; hosting at `1f87d75`) with App Check enforced on the callables: `V2_DEV_APP_CHECK=1 pnpm test:dev` passed (server 142/142, browser end-to-end 25/25, security 975/975); emulator suites all phases at `a82a757`; chaos sync stress 20 clean runs in a row (proof-report.md).
 
 Deploy the release commit to dev with exactly the commands of steps 5–11 (`--project $D`, no production flag), then:
 
@@ -109,7 +109,7 @@ Expected: every suite passes, as on 2026-11-27 ([PROGRESS.md](PROGRESS.md)).
 3. Run `pnpm test:dev`, fix whatever fails, and open and rename an old board from the hosted dev app.
 4. Only then continue with production.
 
-Not yet done. Today `pnpm test:dev` calls callables from Node without an App Check token, so the suites that call `migrateBoardToV2`, `renameBoardV2` or `slideNotes` are expected to fail under enforcement until they send one (for example an App Check debug token); that is the first thing the rehearsal has to fix.
+Done 2026-12-22, with the owner's go-ahead: the App Check and reCAPTCHA Enterprise APIs enabled on dev; a reCAPTCHA Enterprise site key (domains `localhost`, `127.0.0.1`, `open-excalidraw-dev-2.web.app`, `open-excalidraw-dev-2.firebaseapp.com`) registered as the web app's App Check provider; a debug token registered for local tests; both in `apps/whiteboard/.env.development` (`VITE_RECAPTCHA_SITE_KEY`, `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`); `ASSET_ENFORCE_APP_CHECK=true` in `functions/.env.open-excalidraw-dev-2`. Node test clients send tokens with `V2_DEV_APP_CHECK=1` (the debug token exchanged, as the web SDK does; the Admin SDK's `createToken` is refused for this app). Checked: a signed-in callable without a token answers 401, with one it reaches its own checks. Not checked: the hosted dev site's reCAPTCHA path with a signed-in user (needs the owner's Google sign-in).
 
 ## 2. Production dry runs (read-only)
 
