@@ -187,6 +187,7 @@ Status: verified on dev (16 new functions deployed, the 38 old ones deleted; lat
 
 ```sh
 pnpm --filter @agentic-whiteboard/functions build
+export FUNCTIONS_DISCOVERY_TIMEOUT=90   # on this Windows machine discovery takes over the 10 s default
 pnpm exec firebase deploy --only functions --project $P --force
 ```
 
@@ -254,7 +255,7 @@ pnpm exec firebase deploy --only firestore,database,storage --project $P --force
 
 ## 10. Migrate every board
 
-Status: verified on dev: `migrate-all --include-embedded --apply` migrated 76 boards and copied 39 images, with 0 missing. 3 failures were old `scene_maintenance_canary_*` health-check boards. The bucket default was fixed in `6728acd` (`.firebasestorage.app`).
+Status: verified on dev. 2026-12-22: `verify-boards` found three migration faults on dev, fixed in `5239df3` (line and arrow points kept in v1's Firestore nested-array encoding on boards whose scene lived on the board documents, so the board drew nothing; lists with every index set but out of order restacked; share-only boards not found by `migrate-all`); the fixed code gives the old drawing on all five affected dev boards (read-only check). Production dry run 2026-12-22: 22 boards would migrate; `verify-boards` before migrating: 51 boards, 20 with a drawing (all readable by the v1 load path), 31 empty. Earlier: `migrate-all --include-embedded --apply` migrated 76 boards and copied 39 images, with 0 missing. 3 failures were old `scene_maintenance_canary_*` health-check boards. The bucket default was fixed in `6728acd` (`.firebasestorage.app`).
 
 Old clients can no longer write the legacy store (step 5), so the migrated content is final. Uncommitted live edits that an old client still holds in the legacy RTDB room are not migrated. That is why the window message asks users to close boards once they show as saved.
 
@@ -267,7 +268,7 @@ For a large project, use batches: `--apply --limit 500`, then `--start-after <ne
 
 - **Expected:** one `migrated <board> revision=… versions=… files=… missingFiles=0` line per board, then `summary {"migrated":N,"already-v2":…}`. Exit 0, or exit 1 with only known failures (canary boards).
 - **Verify:** run the dry run again. It should report no `would-migrate`, only `already-v2` and the known failures. Investigate any `missingFiles>0` in the report (images the old store had already lost).
-- **Verify the drawings** (read-only, before hosting so nobody has edited yet): `node scripts/v2/verify-boards.mjs --project $P --i-understand-production --out verify-$STAMP`. It derives each board's old drawing from the v1 load path (ported from `fcddd8b`, not from the migration), the new one with the client's `readHeadScene`, compares elements, order, background and image bytes, and pixel-diffs both renderings (Chrome needed; `--no-render` skips that). Expected: every board `same` (or `empty`, `v2-only`, `old-unopenable` for corrupt canaries); exit 0. A `differs` board has PNGs in `verify-$STAMP/png`; a `not-migrated` board was missed by `migrate-all` (boards that exist only as a `boardShares` document with an embedded scene are not discovered by it; they migrate lazily on first open). The report is `verify-$STAMP/report.json` (ids, counts and hashes only).
+- **Verify the drawings** (read-only, before hosting so nobody has edited yet): `node scripts/v2/verify-boards.mjs --project $P --i-understand-production --database-url https://open-excalidraw-b2ab4-default-rtdb.asia-southeast1.firebasedatabase.app --out verify-$STAMP` (production's RTDB is in `asia-southeast1`; with the default URL the run hangs after a region warning). It derives each board's old drawing from the v1 load path (ported from `fcddd8b`, not from the migration), the new one with the client's `readHeadScene`, compares elements, order, background and image bytes, and pixel-diffs both renderings (Chrome needed; `--no-render` skips that). Expected: every board `same` (or `empty`, `v2-only`, `old-unopenable` for corrupt canaries); exit 0. A `differs` board has PNGs in `verify-$STAMP/png`; a `not-migrated` board was missed by `migrate-all` (since `5239df3` it also walks `boardShares` documents with an embedded scene, which it used to miss). The report is `verify-$STAMP/report.json` (ids, counts and hashes only).
 - **Rollback:** none needed. The migration only adds documents and objects; legacy data is never written. Boards missed here are migrated lazily when first opened (`migrateBoardToV2`, 1.4–2 s per board).
 
 ## 11. Hosting

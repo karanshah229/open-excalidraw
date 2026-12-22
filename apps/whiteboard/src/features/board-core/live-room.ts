@@ -128,6 +128,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
       getElements: options.getElements,
       onRemoteElements: options.onRemoteElements,
       canBroadcast: () => inCollab() && options.getRole() !== 'viewer' && !this.spectator$.get(),
+      isConnected: () => this.connected,
       stopped: () => this.stopped,
       maxRecordBytes: options.maxRecordBytes,
       writeIntervalMs: options.elementWriteIntervalMs,
@@ -297,6 +298,7 @@ export class LiveRoomController<E extends SceneElement = SceneElement> implement
     const reconnect = this.hasConnected && !this.connected
     this.hasConnected = true
     this.connected = true
+    this.elements.resume()
     if (reconnect) {
       // onDisconnect fired server-side: publish our session (and presence) again.
       void this.join()

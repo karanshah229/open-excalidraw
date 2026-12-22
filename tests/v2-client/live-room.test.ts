@@ -127,3 +127,37 @@ void test('the live record limit is the RTDB rule; larger elements are not sent 
   }
   await room.stop()
 })
+
+void test('while disconnected, live writes are held and only the newest per element is written on reconnect', async () => {
+  // The RTDB SDK queues writes made offline and replays every one on reconnect, so peers saw minutes
+  // of stale in-between states (chaos stress: a tab offline 6 min, 2026-12-22).
+  const { server, transport, clock, room } = await collabRoom()
+  transport.disconnect()
+  const before = transport.writes.length
+  let x: any = el('x', 1, 1)
+  for (let step = 2; step <= 30; step++) {
+    clock.advance(200)
+    x = { ...x, version: step, versionNonce: 100 + step, x: step }
+    room.broadcast([x])
+  }
+  room.broadcast([el('y', 1, 1)])
+  clock.advance(200)
+  room.broadcast([el('y', 2, 2, { isDeleted: true })])
+  clock.advance(5_000)
+  assert.equal(transport.writes.length, before, 'nothing is written while disconnected')
+  transport.reconnect()
+  clock.advance(ELEMENT_WRITE_INTERVAL_MS)
+  await waitFor(() => server.elements.get('x')?.version === 30, 2000, 'the newest x reaches the room')
+  const after = transport.writes.slice(before)
+  assert.deepEqual(
+    after.filter((w) => w.id === 'x').map((w) => w.record.version),
+    [30],
+    'one write of x, the newest: no in-between states replayed',
+  )
+  assert.deepEqual(
+    after.filter((w) => w.id === 'y').map((w) => w.record.version),
+    [2],
+    'y is written once, deleted',
+  )
+  await room.stop()
+})

@@ -27,6 +27,13 @@ export interface RoomElementsOptions<E extends SceneElement> {
   onRemoteElements: (elements: E[]) => void
   /** This tab may write elements now (collab, an editor, not a spectator). */
   canBroadcast: () => boolean
+  /**
+   * The room connection is up. While it is down, changes are held (the newest per element) and
+   * written once on `resume()`: the RTDB SDK would otherwise queue every write and replay them all in
+   * order on reconnect, one round trip each, so peers saw minutes of stale in-between states for
+   * about a minute (chaos stress: a tab offline 6 min, 2026-12-22). Default: always connected.
+   */
+  isConnected?: () => boolean
   stopped: () => boolean
   maxRecordBytes?: number
   /** Minimum gap between two live writes of one element (default ELEMENT_WRITE_INTERVAL_MS). */
@@ -76,12 +83,27 @@ export class RoomElements<E extends SceneElement> {
   private writeOrHold(element: E, now: number): void {
     const waiting = this.throttled.get(element.id)
     const newest = waiting && !winsOver(element, waiting) ? waiting : element
-    if (!this.due(element.id, now)) {
+    if (!this.connected() || !this.due(element.id, now)) {
       this.throttled.set(element.id, newest)
       return
     }
     this.throttled.delete(element.id)
     if (this.writeIfNewer(newest)) this.lastWriteAt.set(element.id, now)
+  }
+
+  private connected(): boolean {
+    return this.options.isConnected?.() ?? true
+  }
+
+  /** The connection is back: write what was held while it was down (the newest change per element). */
+  resume(): void {
+    if (!this.throttled.size) return
+    if (this.options.stopped() || !this.options.canBroadcast()) {
+      this.throttled.clear()
+      return
+    }
+    for (const id of this.throttled.keys()) this.lastWriteAt.delete(id)
+    this.flushThrottled()
   }
 
   /** Collab left: nothing is streamed any more. */
@@ -138,7 +160,7 @@ export class RoomElements<E extends SceneElement> {
   }
 
   private scheduleThrottled(): void {
-    if (this.throttleTimer != null || !this.throttled.size) return
+    if (this.throttleTimer != null || !this.throttled.size || !this.connected()) return
     let due = Number.POSITIVE_INFINITY
     for (const id of this.throttled.keys()) due = Math.min(due, (this.lastWriteAt.get(id) ?? 0) + this.interval)
     this.throttleTimer = this.options.clock.setTimeout(
@@ -156,6 +178,7 @@ export class RoomElements<E extends SceneElement> {
       this.throttled.clear()
       return
     }
+    if (!this.connected()) return // held until resume()
     const now = this.options.clock.now()
     for (const [id, element] of this.throttled) {
       if (now - (this.lastWriteAt.get(id) ?? 0) < this.interval) continue
