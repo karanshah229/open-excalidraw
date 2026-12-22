@@ -36,6 +36,8 @@ export function devWebConfig() {
     databaseURL: value('VITE_FIREBASE_DATABASE_URL'),
     appId: value('VITE_FIREBASE_APP_ID'),
   }
+  // Not part of the Firebase config: the App Check debug token registered for local tests.
+  Object.defineProperty(config, 'appCheckDebugToken', { value: value('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN'), enumerable: false })
   return config
 }
 
@@ -76,17 +78,25 @@ export function devAdmin() {
 
 let appCheckCache = null
 /**
- * An App Check token for the dev web app, minted with the Admin SDK (no reCAPTCHA key or debug
- * token needed), so Node clients pass callables that enforce App Check. Cached until 5 min before
- * it expires. Only with V2_DEV_APP_CHECK=1 (needs the App Check API enabled on dev).
+ * An App Check token for the dev web app, so Node clients pass callables that enforce App Check:
+ * the debug token registered for local tests (VITE_FIREBASE_APPCHECK_DEBUG_TOKEN in
+ * apps/whiteboard/.env.development) exchanged as the web SDK's debug provider does. Cached until
+ * 5 min before it expires. Only with V2_DEV_APP_CHECK=1.
  */
 export const appCheckOn = process.env.V2_DEV_APP_CHECK === '1'
 
 export async function appCheckToken() {
   if (appCheckCache && appCheckCache.expireTimeMillis - Date.now() > 5 * 60_000) return appCheckCache
-  const { app } = devAdmin()
-  const { token, ttlMillis } = await require('firebase-admin/app-check').getAppCheck(app).createToken(devWebConfig().appId)
-  appCheckCache = { token, expireTimeMillis: Date.now() + ttlMillis }
+  const config = devWebConfig()
+  if (!config.appCheckDebugToken) throw new Error('no VITE_FIREBASE_APPCHECK_DEBUG_TOKEN in apps/whiteboard/.env.development')
+  const [, projectNumber] = config.appId.split(':')
+  const response = await fetch(
+    `https://firebaseappcheck.googleapis.com/v1/projects/${projectNumber}/apps/${config.appId}:exchangeDebugToken?key=${config.apiKey}`,
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ debugToken: config.appCheckDebugToken }) },
+  )
+  if (!response.ok) throw new Error(`App Check debug token exchange failed: ${response.status}`)
+  const { token, ttl } = await response.json()
+  appCheckCache = { token, expireTimeMillis: Date.now() + Number.parseFloat(ttl) * 1000 }
   return appCheckCache
 }
 
