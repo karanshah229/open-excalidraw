@@ -1,0 +1,817 @@
+{
+  "date": "2026-12-22",
+  "project": "open-excalidraw-dev-2 (dev)",
+  "areas": "tests/v2-dev/core-areas.mjs CHAOS",
+  "scenarios": {
+    "long": "4 tabs, 7 min; tab 1 offline 30-390 s (compaction folds what it missed), tab 2 offline 90-150 s",
+    "flaky": "5 tabs, 150 s; tabs 1 and 2 flip offline/online every 2-10 s",
+    "many": "15 tabs, 90 s (10 live editors, 5 spectators); tab 1 offline 20 s",
+    "reload": "5 tabs, 120 s; tab 1 reloads every 30 s mid-edit, tab 2 closes right after a 3 s burst, shared shapes deleted while others move them; tab 3 offline 20 s"
+  },
+  "runs": [
+    {
+      "commit": "36db582",
+      "round": 1,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2924,
+      "convergedAfterS": 89,
+      "stampOnly": false,
+      "correctness": {
+        "created": 973,
+        "deleted": 293,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 6,
+        "u2": 5
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 1,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1192,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 444,
+        "deleted": 130,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 41,
+        "u2": 45
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 1,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1134,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 424,
+        "deleted": 118,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 4,
+        "u10": 23,
+        "u11": 55,
+        "u12": 58,
+        "u13": 58,
+        "u14": 56
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 1,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1036,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 375,
+        "deleted": 102,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 21
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 2
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 2,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2734,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 940,
+        "deleted": 268,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 5,
+        "u2": 10
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 2,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1186,
+      "convergedAfterS": 3,
+      "stampOnly": false,
+      "correctness": {
+        "created": 444,
+        "deleted": 110,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 41,
+        "u2": 40
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 2,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1054,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 416,
+        "deleted": 96,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [
+        "unavailable"
+      ],
+      "watchOnlyS": {
+        "u1": 10,
+        "u10": 22,
+        "u11": 52,
+        "u12": 51,
+        "u13": 53,
+        "u14": 53
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 2,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1029,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 380,
+        "deleted": 116,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 34
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 1
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 3,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2781,
+      "convergedAfterS": 75,
+      "stampOnly": false,
+      "correctness": {
+        "created": 992,
+        "deleted": 260,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 6,
+        "u2": 7
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 3,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1183,
+      "convergedAfterS": 4,
+      "stampOnly": false,
+      "correctness": {
+        "created": 437,
+        "deleted": 124,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 43,
+        "u2": 56
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 3,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1103,
+      "convergedAfterS": null,
+      "stampOnly": false,
+      "correctness": {
+        "created": 411,
+        "deleted": 94,
+        "lostCount": 1,
+        "lost": [
+          "u1-43"
+        ],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [
+        "unavailable"
+      ],
+      "watchOnlyS": {
+        "u1": 4,
+        "u10": 35,
+        "u11": 55,
+        "u12": 53,
+        "u13": 56,
+        "u14": 53
+      }
+    },
+    {
+      "commit": "36db582",
+      "round": 3,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1032,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 368,
+        "deleted": 117,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 37
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 3
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 1,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2955,
+      "convergedAfterS": 64,
+      "stampOnly": false,
+      "correctness": {
+        "created": 1020,
+        "deleted": 278,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 5,
+        "u2": 7
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 1,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1231,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 444,
+        "deleted": 126,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 34,
+        "u2": 40
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 1,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1380,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 502,
+        "deleted": 167,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [
+        "unavailable"
+      ],
+      "watchOnlyS": {
+        "u1": 25,
+        "u10": 17,
+        "u11": 69,
+        "u12": 69,
+        "u13": 70,
+        "u14": 70
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 1,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1066,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 382,
+        "deleted": 99,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 34
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 3
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 2,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2974,
+      "convergedAfterS": 69,
+      "stampOnly": false,
+      "correctness": {
+        "created": 1002,
+        "deleted": 302,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 3,
+        "u2": 6
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 2,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1192,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 427,
+        "deleted": 112,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 42,
+        "u2": 45
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 2,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1398,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 520,
+        "deleted": 130,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 24,
+        "u10": 23,
+        "u11": 71,
+        "u12": 71,
+        "u13": 71,
+        "u14": 70
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 2,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1059,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 421,
+        "deleted": 93,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 29
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 1
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 3,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2964,
+      "convergedAfterS": 3,
+      "stampOnly": false,
+      "correctness": {
+        "created": 1041,
+        "deleted": 293,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 3,
+        "u2": 6
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 3,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1198,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 403,
+        "deleted": 128,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 42,
+        "u2": 39
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 3,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1360,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 500,
+        "deleted": 132,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 24,
+        "u10": 23,
+        "u11": 71,
+        "u12": 70,
+        "u13": 70,
+        "u14": 70
+      }
+    },
+    {
+      "commit": "aa36bc7",
+      "round": 3,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1049,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 385,
+        "deleted": 103,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 25
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 3
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 1,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2973,
+      "convergedAfterS": 3,
+      "stampOnly": false,
+      "correctness": {
+        "created": 1081,
+        "deleted": 288,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 4,
+        "u2": 5
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 1,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1140,
+      "convergedAfterS": 3,
+      "stampOnly": false,
+      "correctness": {
+        "created": 421,
+        "deleted": 120,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 63,
+        "u2": 50
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 1,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1315,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 484,
+        "deleted": 142,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [
+        "unavailable"
+      ],
+      "watchOnlyS": {
+        "u1": 25,
+        "u10": 23,
+        "u11": 67,
+        "u12": 67,
+        "u13": 68,
+        "u14": 66
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 1,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1059,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 411,
+        "deleted": 107,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 28
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 2
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 2,
+      "scenario": "long",
+      "sessions": 4,
+      "ops": 2932,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 994,
+        "deleted": 302,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 4,
+        "u2": 35
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 2,
+      "scenario": "flaky",
+      "sessions": 5,
+      "ops": 1177,
+      "convergedAfterS": 3,
+      "stampOnly": false,
+      "correctness": {
+        "created": 453,
+        "deleted": 116,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u1": 49,
+        "u2": 42
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 2,
+      "scenario": "many",
+      "sessions": 15,
+      "ops": 1330,
+      "convergedAfterS": 1,
+      "stampOnly": false,
+      "correctness": {
+        "created": 491,
+        "deleted": 128,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 0
+      },
+      "commitErrors": [
+        "unavailable"
+      ],
+      "watchOnlyS": {
+        "u1": 20,
+        "u10": 19,
+        "u11": 68,
+        "u12": 66,
+        "u13": 64,
+        "u14": 66
+      }
+    },
+    {
+      "commit": "a82a757",
+      "round": 2,
+      "scenario": "reload",
+      "sessions": 5,
+      "ops": 1057,
+      "convergedAfterS": 2,
+      "stampOnly": false,
+      "correctness": {
+        "created": 402,
+        "deleted": 112,
+        "lostCount": 0,
+        "lost": [],
+        "resurrectedCount": 0,
+        "resurrected": [],
+        "wrongFinalPosition": 0,
+        "sharedDeleted": 30
+      },
+      "commitErrors": [],
+      "watchOnlyS": {
+        "u3": 3
+      }
+    }
+  ]
+}

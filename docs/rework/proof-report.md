@@ -109,6 +109,33 @@ The two bug counts measure different things and are not a rate: the old core's 9
 
 The real-dev suite results come from the run logs `.system_generated/deploy-p9/testdev.log` (end-to-end at `6ba6d34`) and `.system_generated/deploy-p8/testdev.log` (security, server and the failed end-to-end run at `bd4e211`), kept locally, not in git.
 
+### Harder sync tests on real Firebase (2026-12-22)
+
+Correctness comes before speed, so sync was pushed harder before release, on the dev project with real network and real Firebase: `node tests/v2-dev/core-stress.mjs --only=chaos` ([`core-areas.mjs`](../../tests/v2-dev/core-areas.mjs), `CHAOS`). Every run uses the stress checks of the concurrency area: no created element lost, no deleted element back, no element in the wrong place, and every tab equal to the saved board, stamps included.
+
+| Scenario | What it does |
+| --- | --- |
+| long | 4 tabs for 7 minutes; one tab offline for 6 of them while the server compacts what it missed, another offline for 1 minute |
+| flaky | 5 tabs for 150 s; two tabs lose and regain the network every 2-10 s |
+| many | 15 tabs for 90 s (10 live editors, 5 watching, as v1); one tab offline 20 s |
+| reload | 5 tabs for 120 s; one reloads every 30 s mid-edit, one closes right after a burst, shared shapes are deleted while others move them |
+
+| Commit | Runs | Clean | Lost / back / misplaced | Converged after (s) |
+| --- | --- | --- | --- | --- |
+| `36db582` (before the fixes below) | 12 | 11 | 1 / 0 / 0 | long 89, 2, 75; others 1-4; one many run never converged |
+| `aa36bc7` (spectator fix) | 12 | 12 | 0 / 0 / 0 | long 64, 69, 3; others 1-2 |
+| `a82a757` (offline replay fix) | 8 | 8 | 0 / 0 / 0 | long 3, 2; others 1-3 |
+
+51,197 edits in all. Source: [`proof-chaos-2026-12-22.json`](metrics/proof-chaos-2026-12-22.json). The only save errors were Firestore `unavailable` (transient), retried and saved.
+
+**Bugs found and fixed:**
+
+- **An edit racing the switch to spectator was stranded** (`4710544`). A tab that rejoined after 20 s offline was ranked after the others and became a watcher. The session refused local edits at once, but the editor switches to view mode only on its next render; an edit in between stayed on that tab's canvas, never saved, and its status said "synced". One element in about 3,000 operations. The session now saves such an edit (the room still writes nothing for a watcher).
+- **Stale live edits replayed after a long offline spell** (`a82a757`). Live element writes are RTDB transactions; the SDK queued them offline and replayed all of them, one round trip each, on reconnect. Peers saw a returning tab's minutes-old in-between states (shapes it had long deleted reappearing) for about a minute: 64-89 s to converge in 4 of 6 long runs. Nothing was lost. A tab now holds its live writes while disconnected and sends the newest per element once.
+- **Migration** (`5239df3`, found by the new old-vs-new board check `scripts/v2/verify-boards.mjs` on dev): boards whose scene lived only on the board documents kept v1's Firestore encoding of line and arrow points, so the board drew nothing (3 dev boards); v1 lists with every index set but out of order were restacked (2 dev boards); `migrate-all` missed boards that exist only as a share. The fixed migration gives the old drawing on all five affected dev boards.
+
+**Tests at the fixes:** on real dev Firebase, browser end-to-end 25/25 at `a82a757`, security matrix 975/975 and server 142/142 at `aa36bc7` (the later change is client-only); on this machine, client unit 178/178, wire 30/30, migration and verify-boards emulator tests 14/14.
+
 ## 2. Code quality and complexity (SonarQube)
 
 SonarQube Community Build 26.11 (official zip, run locally) analysed the old core, round 1 and `6ba6d34` with identical settings. Two scopes are reported, defined once in [`scripts/proof/scopes.mjs`](../../scripts/proof/scopes.mjs) and applied to every commit:
