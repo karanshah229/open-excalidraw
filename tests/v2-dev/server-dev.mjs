@@ -524,6 +524,15 @@ async function headObject(boardId) {
   return { head, scene: format.decodeSceneObject(new Uint8Array((await bucket.file(head.objectPath).download())[0])) }
 }
 const canonical = (element) => format.canonicalStringify(element)
+/**
+ * The migrated list equals the legacy list element by element and in order, except `index`: the
+ * fixture gives every element 'a0' (as some v1 boards had), and the migration re-keys such a list in
+ * list order (indicesInListOrder) so the new client, which sorts by index, draws it as v1 did.
+ */
+const sameDrawing = (migrated, legacy) =>
+  migrated.length === legacy.length &&
+  migrated.every((element, position) => canonical({ ...element, index: null }) === canonical({ ...legacy[position], index: null })) &&
+  migrated.every((element, position) => typeof element.index === 'string' && (position === 0 || migrated[position - 1].index < element.index))
 
 if (only.has('migration')) {
   console.log('\n== legacy migration')
@@ -604,7 +613,7 @@ if (only.has('migration')) {
   const { head, scene } = await headObject(LG1)
   const legacyHead = revisions.at(-1).scene
   L.assert(S, 'head: reason migrate, owner/project binding, revision K+1', head.reason === 'migrate' && head.ownerId === owner.uid && head.projectId === LP && head.revision === 6, { reason: head.reason, revision: head.revision })
-  L.assert(S, `head: ${legacyHead.elements.length} elements, byte-equal to the legacy head`, scene.elements.length === legacyHead.elements.length && scene.elements.every((element, index) => canonical(element) === canonical(legacyHead.elements[index])))
+  L.assert(S, `head: ${legacyHead.elements.length} elements, equal to the legacy head in list order`, sameDrawing(scene.elements, legacyHead.elements))
   L.assert(S, 'head: persisted appState subset only', format.canonicalStringify(scene.appState) === format.canonicalStringify({ viewBackgroundColor: '#fafafa', theme: 'light' }), scene.appState)
   L.assert(S, 'head: file metadata without storagePath/dataURL, all three file ids', imageIds.every((id) => scene.files[id] && !scene.files[id].dataURL && !scene.files[id].storagePath) && imageIds.every((id) => scene.fileIds.includes(id)))
   for (const id of imageIds) {
@@ -621,7 +630,7 @@ if (only.has('migration')) {
   for (const [revision, version] of Object.entries(versions)) {
     const legacy = revisions[Number(revision) - 1]
     const object = format.decodeSceneObject(new Uint8Array((await bucket.file(version.objectPath).download())[0]))
-    const okElements = object.elements.length === legacy.scene.elements.length && object.elements.every((element, index) => canonical(element) === canonical(legacy.scene.elements[index]))
+    const okElements = sameDrawing(object.elements, legacy.scene.elements)
     const expiryOk = version.reason === 'named' ? version.expiresAt === null : ms(version.expiresAt) === legacy.createdAt.getTime() + 30 * DAY
     L.assert(S, `version ${revision}: content equals legacy revision, createdAt and expiry kept`, okElements && ms(version.createdAt) === legacy.createdAt.getTime() && expiryOk, { elements: object.elements.length })
   }
@@ -643,7 +652,7 @@ if (only.has('migration')) {
   const embedded = await A.viewer.call('migrateBoardToV2', { boardId: EMB, projectId: LP })
   L.assert(S, 'viewer migrates an embedded (never-chunked) board', embedded.migrated && embedded.source === 'embedded', { ms: Date.now() - t, source: embedded.source, files: embedded.files })
   const emb = await headObject(EMB)
-  L.assert(S, 'embedded: elements equal, data-URL image copied', emb.scene.elements.length === embScene.elements.length && emb.scene.elements.every((element, index) => canonical(element) === canonical(embScene.elements[index])) && (await exists(`boards/${EMB}/files/embimg`)))
+  L.assert(S, 'embedded: elements equal, data-URL image copied', sameDrawing(emb.scene.elements, embScene.elements) && (await exists(`boards/${EMB}/files/embimg`)))
   await L.check(S, 'editor', 'CAS edit on the migrated embedded board', 'allow', async () => {
     const current = await adminGet(`sceneHeads/${EMB}`)
     const write = await adminObject(EMB, current.revision + 1, [rect('after-migrate')])
