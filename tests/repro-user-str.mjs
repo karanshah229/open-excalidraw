@@ -116,12 +116,18 @@ async function runUserSTRVerification() {
       if (await page1.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
       if (attempt >= 4) throw new Error('The general access menu did not open')
     }
+    // The menu opens while the sharing settings still load; its items are disabled until then.
+    await page1.waitForSelector('.google-share-dropdown-item:last-child:not([data-disabled])')
     await page1.click('.google-share-dropdown-item:last-child')
+    await page1.waitForSelector('[aria-label="General access role"]', { visible: true })
     await page1.waitForFunction(() => !document.querySelector('.google-share-done-btn').disabled)
     await page1.click('[aria-label="General access role"]')
-    await page1.evaluate(() =>
-      [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Editor').click(),
+    const editorOption = await page1.waitForFunction(() =>
+      [...document.querySelectorAll('[role="menuitem"]:not([data-disabled])')].find(
+        (item) => item.textContent.trim() === 'Editor',
+      ),
     )
+    await editorOption.evaluate((item) => item.click())
     await page1.waitForFunction(() => !document.querySelector('.google-share-done-btn').disabled)
     // Policy mutation temporarily blocks reads; wait for the dialog to recover.
     await page1.waitForFunction(() => {

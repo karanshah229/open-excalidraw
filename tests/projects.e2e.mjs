@@ -151,11 +151,12 @@ async function page(role, path = '') {
   }
   return page
 }
+// A disabled menu item is a div with data-disabled (never `:disabled`); clicking it does nothing.
 async function clickText(page, text, selector = 'button,[role="menuitem"]') {
   await page.waitForFunction(
     (text, selector) =>
       [...document.querySelectorAll(selector)].some(
-        (node) => node.textContent.trim() === text && !node.matches(':disabled'),
+        (node) => node.textContent.trim() === text && !node.matches(':disabled,[data-disabled]'),
       ),
     {},
     text,
@@ -164,7 +165,7 @@ async function clickText(page, text, selector = 'button,[role="menuitem"]') {
   await page.evaluate(
     (text, selector) =>
       [...document.querySelectorAll(selector)]
-        .find((node) => node.textContent.trim() === text && !node.matches(':disabled'))
+        .find((node) => node.textContent.trim() === text && !node.matches(':disabled,[data-disabled]'))
         .click(),
     text,
     selector,

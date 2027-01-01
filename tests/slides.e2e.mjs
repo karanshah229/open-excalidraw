@@ -835,7 +835,16 @@ try {
       message: document.querySelector('.presentation-message')?.textContent,
       stage: !!document.querySelector('.fullscreen-slides'),
       focus: document.hasFocus(),
+      previews: [...document.querySelectorAll('.slide-card')].map(
+        (card) => card.querySelector('img')?.src ?? card.textContent,
+      ),
+      previewExports: window.__previewExports,
+      previewHeld: !!window.__deliverPreview,
+      numberedSlideChildren: (window.__excalidrawAPI?.getSceneElements() ?? [])
+        .filter((element) => element.frameId === window.__numberedSlide)
+        .map((element) => [element.type, element.version, element.strokeColor].join(':')),
     })),
+    errors,
   )
   await page.screenshot({ path: `${out}/presentation-launch-failure.png` })
   throw error

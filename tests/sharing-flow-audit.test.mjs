@@ -173,8 +173,13 @@ try {
   })
   const menuChoice = async (label, choice) => {
     await owner.click(`[aria-label="${label}"]`)
-    const option = await owner.evaluateHandle(
-      (text) => [...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent.trim() === text),
+    // The items stay disabled while the sharing settings load.
+    const option = await owner.waitForFunction(
+      (text) =>
+        [...document.querySelectorAll('[role="menuitem"]:not([data-disabled])')].find(
+          (n) => n.textContent.trim() === text,
+        ),
+      {},
       choice,
     )
     await option.asElement().click()

@@ -34,17 +34,18 @@ async function open(context, path = '') {
   await page.goto(new URL(path, base).href)
   return page
 }
+// A disabled menu item is a div with data-disabled (no `disabled` property); clicking it does nothing.
 async function clickText(page, text, selector = 'button,[role="menuitem"]') {
   await page.waitForFunction(
     (text, selector) =>
-      [...document.querySelectorAll(selector)].some((n) => n.textContent.trim() === text && !n.disabled),
+      [...document.querySelectorAll(selector)].some((n) => n.textContent.trim() === text && !n.matches(':disabled,[data-disabled]')),
     {},
     text,
     selector,
   )
   await page.evaluate(
     (text, selector) =>
-      [...document.querySelectorAll(selector)].find((n) => n.textContent.trim() === text && !n.disabled).click(),
+      [...document.querySelectorAll(selector)].find((n) => n.textContent.trim() === text && !n.matches(':disabled,[data-disabled]')).click(),
     text,
     selector,
   )
@@ -124,7 +125,7 @@ async function chooseMenu(page, trigger, text) {
     await page.click(trigger)
     const opened = await page
       .waitForFunction(
-        (text) => [...document.querySelectorAll('[role="menuitem"]')].some((n) => n.textContent.trim() === text && !n.disabled),
+        (text) => [...document.querySelectorAll('[role="menuitem"]')].some((n) => n.textContent.trim() === text && !n.matches(':disabled,[data-disabled]')),
         { timeout: 3000 },
         text,
       )

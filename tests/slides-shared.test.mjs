@@ -352,8 +352,11 @@ try {
     }).observe(document.body, { childList: true, subtree: true })
   })
   await owner.click('[aria-label="General access role"]')
-  const presentationOption = await owner.evaluateHandle(() =>
-    [...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent.trim() === 'Present'),
+  // The items stay disabled while the sharing settings load.
+  const presentationOption = await owner.waitForFunction(() =>
+    [...document.querySelectorAll('[role="menuitem"]:not([data-disabled])')].find(
+      (n) => n.textContent.trim() === 'Present',
+    ),
   )
   await presentationOption.asElement().click()
   await owner.waitForFunction(() => !document.querySelector('.google-share-copy-btn').disabled)
