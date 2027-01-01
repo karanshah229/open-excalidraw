@@ -132,6 +132,13 @@ const emptyScene = (): BoardScene =>
 
 const single = (scene: BoardScene, localEdits = false): Capture => ({ scenes: [{ scene, variant: '' }], localEdits })
 
+/**
+ * The user's own board that the cloud does not list yet (created here, metadata still syncing). The
+ * server refuses to migrate it, as it does a board without access, but nothing was revoked.
+ */
+const onlyOnThisDevice = (board: ExportBoard) =>
+  !board.cloudStored && [getFirebaseAuth()?.currentUser?.uid, 'local-user'].includes(board.project.ownerId)
+
 /** Reads the committed head, migrating a board never opened on v2 like the editor's first open. */
 async function readCloud(
   board: ExportBoard,
@@ -147,7 +154,7 @@ async function readCloud(
     // empty head for a board without content.
     const outcome = await ensureV2Head(board.id, board.projectId)
     // The reason is the callable's own code: `functions/permission-denied`.
-    if (outcome.status === 'skipped' && outcome.reason.endsWith('permission-denied'))
+    if (outcome.status === 'skipped' && outcome.reason.endsWith('permission-denied') && !onlyOnThisDevice(board))
       throw new Error('Board access was revoked or the board was deleted.')
     if (outcome.status !== 'skipped') {
       cloud = await sceneReader.load(board.id, knownFiles)
