@@ -187,6 +187,7 @@ Deleting a board (`manageBoardAccess` `delete`) or a project (`manageProject` `d
 | `v2/purge-board.ts` | `purgeBoard()`, `purgeBoardSafely()` and `purgeProject()`: re-read the authoritative documents, delete the content, then write the tombstone after a liveness re-check in the same transaction |
 | `v2/purge-decision.ts` | Pure liveness rules (`evaluateBoardDeletion`, `evaluateProjectDeletion`, `resolveBinding`). Every deletion marker present must agree, so a partial restore already keeps the content |
 | `scripts/v2/purge-deleted.mjs` | Operator script over `functions/lib/v2/purge-deleted.js`. Dry run by default; `--apply` deletes. It does not depend on `V2_PURGE_ENABLED` |
+| `scripts/v2/purge-legacy.mjs` | Operator script that deletes the v1 data (Firestore, Storage, RTDB) of every board with a readable v2 head, and keeps the rest. Dry run by default; `--apply` deletes ([rollout.md](../rework/rollout.md), step 14) |
 
 What is deleted: Storage `boards/{id}/`, `sceneHeads/{id}` with its versions, `slideNotes/{id}` (notes, receipts, version notes), RTDB `rooms/{id}` and `boardAccess/{id}`, `storageAccess/{id}`, and `boardShareViews/{id}` with its member records.
 

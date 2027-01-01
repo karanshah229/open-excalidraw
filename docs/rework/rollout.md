@@ -339,7 +339,13 @@ Status: the switch is emulator-tested (`tests/v2-backend/purge-deleted.test.mjs`
 | Old tabs | reload any tab opened before the window | the new app loads |
 | Dev clean-up | dev only | remove the personal `roles/iam.serviceAccountTokenCreator` grant on dev's `firebase-adminsdk-fbsvc` once CI runs `pnpm test:dev` with a service-account key (below) |
 
-**Later (separate change):** purge the v1 data (`boardScenes/**`, `*/assets/*`, RTDB `boards/`, `presence/`, `activeSessions/`, `system/`), then delete the migration code and `v2NoLegacyContent` ([v2-backend.md](v2-backend.md#phase-3-server-v1-backend-deleted)). Do this only after the step 3 backup has aged past any rollback horizon.
+**Later, only on the owner's word: delete the v1 data.** This cannot be undone and ends the rollback to v1.
+
+1. Take a fresh backup (step 3) and confirm that the Firestore export is SUCCESSFUL.
+2. Run `verify-boards` (step 10): no `differs`, `not-migrated` or `error`. It needs the v1 data, so this is its last possible run.
+3. Dry run: `node scripts/v2/purge-legacy.mjs --project $P --i-understand-production --database-url <RTDB URL> --report legacy-dry-<date>.json`. The summary must say `"kept":0`. It covers `boardScenes/**`, the embedded `scene` fields, `boardShares/*/history`, `*/assets/*`, `boardAssetLocations`, `system/boardHistory*` and the RTDB roots `boards`, `presence`, `activeSessions` and `system`.
+4. The same command with `--apply`, then the dry run again: it must report `"boards":0`.
+5. In a separate change, delete the migration code and `v2NoLegacyContent` ([v2-backend.md](v2-backend.md#phase-3-server-v1-backend-deleted)).
 
 ## While old clients are still open
 
@@ -443,3 +449,5 @@ Every suite refuses any project but `open-excalidraw-dev-2`. Even so, give this 
 | 2026-12-22 | Production: every board opened in the deployed app as the owner | 18 draw and are editable, 2 with only deleted content are blank (as the old data), 2 deleted boards refuse access (correct); no console errors. An owner's rename is a Firestore write, not `renameBoardV2` (editors only) |
 | 2026-12-22 | Production App Check from the app | the app's callable requests verify `"app":"VALID","auth":"VALID"` in the function logs (production key, enforced functions use the same check); a board renamed and renamed back; a test board created (opens with no errors) and deleted (inactive, kept while the purge is off) |
 | 2026-12-23 | Production: first runs of the daily jobs (03:07 UTC) | both schedules ran with no error code; `cleanupV2Scenes` ran cleanly; `purgeDeletedV2Boards` logged `v2-purge-disabled` and purged nothing; `system/v2DeletedPurge` absent; `verify-boards`: 22 `same`, 30 `empty` (the deleted App Check test board is the extra empty one) |
+| 2027-01-01 | Production, read-only, before deleting anything: fresh backup `predelete-20270101` (Firestore export SUCCESSFUL, Storage 3,306,385 bytes on both sides, RTDB JSON); `verify-boards`; dry runs of `purge-deleted` and `purge-legacy` | 22 `same`, 30 `empty`, 0 differs; 2 deleted boards past the 30 days; v1 data on 51 boards (13 document trees, 52 embedded scenes, 12 images), 0 kept |
+| 2027-01-01 | Dev: hosting deployed from `5eb581c`; `V2_DEV_APP_CHECK=1` server and security suites | server 142/142, security 975/975 |

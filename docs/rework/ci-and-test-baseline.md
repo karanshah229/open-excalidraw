@@ -26,7 +26,7 @@ Sections 1–4 below are the **historical Phase 0d baseline** of the v1 core (`d
 | `emulator-backend` | functions build, `tests/v2-backend/run.mjs`, `tests/v2-client/run-emulator-tests.mjs`, `tests/security-fixes/run.mjs` |
 | `browser-e2e` matrix | `v2-wire`, `regression`, `projects`, `slides`, `local-and-images` (`history-local`, `images-local-persistence`, `images-local-formats`, `images-production-bundle-formats`, `images-cloud`), `security-probes` |
 
-The workflow has still not run on GitHub.
+The workflow has run on GitHub since 2026-12-22.
 
 ### Results recorded during Phase 3
 
@@ -143,7 +143,7 @@ Notes:
 - **Java 21, not 17**, for the reason above.
 - Chrome comes from `browser-actions/setup-chrome@v1`; its path is passed as `CHROME_PATH`. Ubuntu 24.04 runners block Chrome's user-namespace sandbox, so the jobs set `kernel.apparmor_restrict_unprivileged_userns=0` instead of changing the tests' launch flags.
 - Excalidraw picks Ctrl or Cmd from `navigator.platform`, so on Linux the undo tests now press `Control`, as on Windows.
-- The workflow has not run on GitHub yet (nothing is pushed). Expect the known baseline failures below to make CI red until they are fixed or explicitly quarantined.
+- Written before the workflow first ran on GitHub (2026-12-22). Expect the known baseline failures below to make CI red until they are fixed or explicitly quarantined.
 
 ## 4. Baseline results
 

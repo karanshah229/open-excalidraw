@@ -157,7 +157,7 @@ The ported suites read v2 observables (`window.__boardCoreV2`, `rooms/{id}/sessi
 | `emulator-backend` | Java 21; functions build; `tests/v2-backend/run.mjs`, `tests/v2-client/run-emulator-tests.mjs`, `tests/security-fixes/run.mjs` |
 | `browser-e2e` (matrix) | `v2-wire` (`tests/v2-wire/run-e2e.mjs`), `regression`, `projects`, `slides` (`test:slides && test:slides:prod`), `local-and-images` (`E2E_TEST_STAGES=history-local,images-local-persistence,images-local-formats,images-production-bundle-formats,images-cloud`), `security-probes` |
 
-Every job uploads `.system_generated/**` on failure. The workflow runs on push, pull request and manual dispatch. It has not run on GitHub yet (the branch is local).
+Every job uploads `.system_generated/**` on failure. The workflow runs on push, pull request and manual dispatch. It has run on GitHub since 2026-12-22.
 
 ## 9. Workspace, agent and git tooling
 

@@ -98,7 +98,7 @@ Also fixed after `4e903c4`: a local-only board's status is `pending` while a dev
 
 | ID | Risk | Status | Source |
 |---|---|---|---|
-| P1 | No CI, and `pnpm test` could not run on Windows | Fixed: Windows-safe runners (`f810f5d`) and `.github/workflows/ci.yml` (v2 suites added in `d698374`); CI has not run on GitHub yet | [testing-and-tooling](testing-and-tooling.md), [ci-and-test-baseline](../rework/ci-and-test-baseline.md) |
+| P1 | No CI, and `pnpm test` could not run on Windows | Fixed: Windows-safe runners (`f810f5d`) and `.github/workflows/ci.yml` (v2 suites added in `d698374`); it has run on GitHub since 2026-12-22 | [testing-and-tooling](testing-and-tooling.md), [ci-and-test-baseline](../rework/ci-and-test-baseline.md) |
 | P2 | `image-persistence.test.mjs --live=production` uploads to production | Guarded: needs `ALLOW_PRODUCTION_WRITES=I_UNDERSTAND`. `tests/image-token-migration.py --apply` (v1 asset paths) still exists and is not guarded | [testing-and-tooling](testing-and-tooling.md) |
 | P3 | `.worktreeinclude` copies production env files into every new worktree | Open | `.worktreeinclude` |
 | P4 | Vite loads the committed `vite.config.js`, not `vite.config.ts` | Open | [app-shell-and-ui §7](app-shell-and-ui.md) |
