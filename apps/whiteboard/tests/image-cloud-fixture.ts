@@ -242,16 +242,18 @@ export async function exerciseAssetLifecycle(boardId: string, dataURL: string) {
   const storage = getFirebaseStorage()!
   const path = fileObjectPath(boardId, 'asset')
   const ownerRead = () => outcome(getBytes(ref(storage, path)))
-  // Reads after a restore: triggers mirror the lifecycle flags asynchronously, so poll briefly.
-  const ownerReadEventually = async () => {
+  // After a lifecycle flag changes: triggers mirror it asynchronously (slowly on a busy machine), so poll.
+  const ownerReadUntil = async (wanted: (result: string) => boolean) => {
     let last = ''
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 120; attempt++) {
       last = await ownerRead()
-      if (last === 'ok') return 'ok'
+      if (wanted(last)) break
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
     return last
   }
+  const ownerReadEventually = () => ownerReadUntil((result) => result === 'ok')
+  const ownerDeniedEventually = async () => (await ownerReadUntil((result) => result !== 'ok')) !== 'ok'
   const privateRef = `users/${uid}/projects/${projectId}/boards/${boardId}`
   const projectRef = `users/${uid}/projects/${projectId}`
   const shareRef = `boardShares/${boardId}`
@@ -291,7 +293,7 @@ export async function exerciseAssetLifecycle(boardId: string, dataURL: string) {
     const revokedVisitorCannotRead = (await guest.read(path)) !== 'ok'
     try {
       await patchEmulatorDocument(privateRef, { active: false })
-      const boardDeleteDenies = (await ownerRead()) !== 'ok'
+      const boardDeleteDenies = await ownerDeniedEventually()
       await patchEmulatorDocument(privateRef, { active: true })
       // The board-deletion trigger tombstones the share; a restore republishes it (like v1's fixture).
       await patchEmulatorDocument(shareRef, { deletedAt: null })
@@ -309,13 +311,13 @@ export async function exerciseAssetLifecycle(boardId: string, dataURL: string) {
         )
       }
       await patchEmulatorDocument(projectRef, { deletedAt: '2026-10-03T08:28:00.000Z' })
-      const projectDeleteDenies = (await ownerRead()) !== 'ok'
+      const projectDeleteDenies = await ownerDeniedEventually()
       await patchEmulatorDocument(projectRef, { deletedAt: null })
       await patchEmulatorDocument(shareRef, { deletedAt: null })
       const projectRestoreRead = await ownerReadEventually()
       const projectRestoreReads = projectRestoreRead === 'ok'
       await patchEmulatorDocument(shareRef, { deletedAt: 'deleted' })
-      const sharedDeleteDenies = (await ownerRead()) !== 'ok'
+      const sharedDeleteDenies = await ownerDeniedEventually()
       await patchEmulatorDocument(shareRef, { deletedAt: null })
       return {
         imageTombstoneRetainsBytes,

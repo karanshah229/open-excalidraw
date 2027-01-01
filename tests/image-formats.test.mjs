@@ -82,6 +82,15 @@ async function rendered(page) {
     { timeout: 20000 },
   )
 }
+// Clears the board's cached image bytes from the home page: an open editor still holds them and writes
+// them back when the page is left.
+async function clearCacheAway(page, boardId) {
+  await page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' })
+  await page.evaluate(async (boardId) => {
+    const { removeFormatCache } = await import('/tests/image-formats-fixture.ts')
+    await removeFormatCache(boardId)
+  }, boardId)
+}
 // The committed v2 head references the image (fileIds + metadata, no inline bytes) at the
 // expected position; the bytes themselves live at Storage boards/{id}/files/{fileId}.
 async function cloudSaved(page, boardId, fileId, expectedPosition) {
@@ -234,13 +243,10 @@ try {
       if (cloud) {
         await cloudSaved(page, boardId, uploaded.fileId)
         await page.waitForFunction(() => window.__boardCoreV2?.status?.kind === 'synced' && !window.__boardCoreV2.status.pending)
-        await page.evaluate(async (boardId) => {
-          const { removeFormatCache } = await import('/tests/image-formats-fixture.ts')
-          await removeFormatCache(boardId)
-        }, boardId)
+        await clearCacheAway(page, boardId)
       }
       const beforeReload = calls.length
-      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.goto(`${baseURL}/boards/${boardId}`, { waitUntil: 'domcontentloaded' })
       await page.waitForFunction((id) => Boolean(window.__excalidrawAPI?.getFiles()[id]?.dataURL), {}, uploaded.fileId)
       assert.equal(
         await page.evaluate((id) => window.__excalidrawAPI.getFiles()[id].dataURL, uploaded.fileId),
@@ -260,6 +266,8 @@ try {
           if (await page.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
           if (attempt >= 4) throw new Error('The general access menu did not open')
         }
+        // The menu opens while the sharing settings still load; its items are disabled until then.
+        await page.waitForSelector('.google-share-dropdown-item:last-child:not([data-disabled])')
         await page.click('.google-share-dropdown-item:last-child')
         await page.waitForFunction(() => !document.querySelector('button.google-share-done-btn')?.disabled)
 
@@ -268,12 +276,9 @@ try {
         assert.ok(!result.sharingError, result.sharingError)
         await cloudSaved(page, boardId, uploaded.fileId)
         result.checks.push('shared board keeps referencing the image without inline bytes')
-        await page.evaluate(async (boardId) => {
-          const { removeFormatCache } = await import('/tests/image-formats-fixture.ts')
-          await removeFormatCache(boardId)
-        }, boardId)
+        await clearCacheAway(page, boardId)
         const beforeSharedReload = calls.length
-        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.goto(`${baseURL}/boards/${boardId}`, { waitUntil: 'domcontentloaded' })
         await page.waitForFunction(
           (id) => Boolean(window.__excalidrawAPI?.getFiles()[id]?.dataURL),
           {},

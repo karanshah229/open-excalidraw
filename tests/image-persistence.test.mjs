@@ -169,6 +169,8 @@ try {
       if (await page.waitForSelector('.google-share-dropdown-item', { timeout: 3000 }).then(() => true, () => false)) break
       if (attempt >= 4) throw new Error('The general access menu did not open')
     }
+    // The menu opens while the sharing settings still load; its items are disabled until then.
+    await page.waitForSelector('.google-share-dropdown-item:last-child:not([data-disabled])')
     await page.click('.google-share-dropdown-item:last-child')
     await page.waitForFunction(() => !document.querySelector('button.google-share-done-btn')?.disabled)
 

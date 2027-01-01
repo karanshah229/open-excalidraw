@@ -345,6 +345,9 @@ async function checkFailureRecovery(emptyBoardId, offline) {
 async function waitForSave() {
   // The header shows the status as an info button; the label is its data-sync-status.
   await page.waitForSelector('[data-testid="board-info-open"][data-sync-status="Synced locally"]')
+  // The label still shows the previous save for a moment after an edit; leaving then opens a browser
+  // dialog that blocks the page.
+  await page.waitForFunction(() => !window.__hasUnsavedChanges?.())
 }
 
 try {

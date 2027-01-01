@@ -62,6 +62,8 @@ export async function readLocalFormatScene(boardId: string) {
 
 // Remove cached bytes to make the following reload prove Storage restoration.
 export async function removeFormatCache(boardId: string) {
+  // The record's key holds the user id, which a page that just loaded does not know yet.
+  await getFirebaseAuth()?.authStateReady()
   const updated = await localKeyValueBackend().update<any>('scenes', localKey(boardId), (current) =>
     current
       ? {
