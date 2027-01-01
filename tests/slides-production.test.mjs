@@ -1,3 +1,4 @@
+import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import { chromePath, modifierKey, importFile } from './helpers/platform.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -199,7 +200,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('.fullscreen-slides'))
   assert(speakerPage.isClosed(), 'Escape from speaker notes closes both presentation windows')
   await page.waitForSelector('[data-testid="board-info-open"][data-sync-status="Synced locally"]')
-  await page.reload()
+  await reloadAllowingPendingChanges(page)
   await page.waitForSelector('.slides-panel, .slides-toggle')
   if (!(await page.$('.slides-panel'))) await page.click('.slides-toggle')
   await page.waitForFunction(() => document.querySelectorAll('.slide-card').length === 2)
@@ -232,7 +233,7 @@ try {
     (response) =>
       /\/assets\/board-editor-[^/]+\.js/.test(response.url()) && response.status() === 404 && documentLoads === 2,
   )
-  await page.reload()
+  await reloadAllowingPendingChanges(page)
   // The first error screen can render briefly before automatic recovery. The
   // second response belongs to the reloaded document, where the loop stops.
   await secondChunkFailure

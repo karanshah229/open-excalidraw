@@ -130,7 +130,8 @@ async function chooseMenu(page, trigger, text) {
       )
       .then(() => true, () => false)
     if (opened) return clickText(page, text, '[role="menuitem"]')
-    await page.keyboard.press('Escape')
+    // Only a menu without the item: with no menu open, Escape would close the Share dialog.
+    if (await page.$('[role="menu"]')) await page.keyboard.press('Escape')
   }
   throw new Error(`Menu item "${text}" did not appear after clicking ${trigger}`)
 }

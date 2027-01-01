@@ -1,3 +1,4 @@
+import { reloadAllowingPendingChanges } from './browser-navigation.mjs'
 import { chromePath } from './helpers/platform.mjs'
 import { collabState, isLiveRoomPath } from './helpers/collab-state.mjs'
 import puppeteer from 'puppeteer-core'
@@ -198,7 +199,7 @@ async function runSoloCollabBannerTest() {
     // -------------------------------------------------------------
     console.log('▶ Test 2: Reload solo board and verify no cached banner...')
     bannerEverAppeared = false
-    await page1.reload({ waitUntil: 'domcontentloaded' })
+    await reloadAllowingPendingChanges(page1, { waitUntil: 'domcontentloaded' })
     await page1.waitForFunction(() => Boolean(window.__excalidrawAPI))
     await sleep(2000)
 
@@ -259,7 +260,7 @@ async function runSoloCollabBannerTest() {
     assert.equal(p1Downgraded, true, 'FAIL: Window 1 should downgrade to solo mode')
 
     bannerEverAppeared = false
-    await page1.reload({ waitUntil: 'domcontentloaded' })
+    await reloadAllowingPendingChanges(page1, { waitUntil: 'domcontentloaded' })
     await page1.waitForFunction(() => Boolean(window.__excalidrawAPI))
     await sleep(2000)
 
