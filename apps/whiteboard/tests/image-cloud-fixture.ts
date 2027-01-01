@@ -16,6 +16,7 @@ import { sharingService } from '../src/features/sharing/sharing-service'
 import { boardCoreServices, commitV2Scene, ensureV2Head } from '../src/features/scenes/scene-reader-v2'
 import { sceneReader } from '../src/features/scenes/scene-reader'
 import { decodeSceneObject, fileObjectPath } from '../src/features/board-core/format'
+import { decodeDeltas, foldDeltas } from '../src/features/board-core/scene-deltas'
 import { localKeyValueBackend } from '../src/features/board-core/services'
 import { patchEmulatorDocument } from './emulator-document-fixture'
 
@@ -68,13 +69,16 @@ async function createImageBoard(projectId: string, name: string, dataURL: string
   return board.id
 }
 
-/** The head's scene object as stored (no hydration): file metadata only. */
+/** The committed scene as stored, pending deltas included (no hydration): file metadata only. */
 export async function rawHeadObject(boardId: string) {
   requireDemoEmulators()
   const cloud = boardCoreServices()!.cloud
   const head = await cloud.readHead(boardId, 'server')
   if (!head) return null
-  const object = await decodeSceneObject(await cloud.getObject(head.objectPath))
+  const object = foldDeltas(
+    await decodeSceneObject(await cloud.getObject(head.objectPath)),
+    await decodeDeltas(await cloud.listDeltas(boardId)),
+  )
   return { revision: head.revision, fileIds: object.fileIds, files: object.files as Record<string, any>, elements: object.elements as any[] }
 }
 

@@ -162,7 +162,7 @@ async function runVisualE2ESuite() {
       await page1.evaluate(async () => {
         window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
-        const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+        const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
         const elements = convertToExcalidrawElements(
           [
             {
@@ -349,7 +349,7 @@ async function runVisualE2ESuite() {
         window.__setUserInteracted?.()
         const api = window.__excalidrawAPI
         const prev = api.getSceneElements()
-        const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+        const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
 
         const [converted] = convertToExcalidrawElements(
           [
@@ -387,7 +387,7 @@ async function runVisualE2ESuite() {
         const api = window.__excalidrawAPI
         const prev = api.getSceneElements()
 
-        const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+        const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
 
         const [converted] = convertToExcalidrawElements(
           [

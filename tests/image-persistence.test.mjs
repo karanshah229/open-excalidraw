@@ -243,7 +243,7 @@ try {
     assert.equal(restored, uploadedDataURL, 'Uploaded image bytes must be restored after reload')
     // Excalidraw can deliver file bytes after the element itself was saved.
     await page.evaluate(async () => {
-      const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+      const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
       const api = window.__excalidrawAPI
       window.__setUserInteracted()
       api.updateScene({

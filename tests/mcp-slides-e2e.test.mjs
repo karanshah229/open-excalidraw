@@ -332,7 +332,9 @@ try {
   await recipient.close()
   await owner.bringToFront()
   await owner.evaluate(() => window.dispatchEvent(new Event('focus')))
-  // Reconnect editor snapshot after the audience adapter closes.
+  // Reconnect editor snapshot after the audience adapter closes. On focus the board re-reads the
+  // cloud and is read-only until it has (B13, B18).
+  await owner.waitForFunction(() => window.__boardCoreV2?.status?.kind === 'synced' && !window.__boardCoreV2.status.readOnly)
   await call('update_elements', { patches: [{ id: 'content', changes: { strokeColor: '#6741d9' } }] })
   const current = await call('get_share_info')
   await call('share_board', {

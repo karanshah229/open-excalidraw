@@ -260,8 +260,10 @@ try {
     'PASS production bundle: Slide toolbar/creation, numbering, thumbnails, private local notes, windowed Presenter view, Escape exit, persisted reload, missing-chunk recovery, loop prevention and active-editor protection',
   )
 } catch (error) {
-  await page.screenshot({ path: '.system_generated/slides/production-failure.png' })
-  console.error(await page.evaluate(() => document.body.innerText))
+  // First, so a page that no longer answers cannot hide it.
+  console.error(error)
+  await page.screenshot({ path: '.system_generated/slides/production-failure.png' }).catch(console.error)
+  console.error(await page.evaluate(() => document.body.innerText).catch(String))
   throw error
 } finally {
   await browser.close()

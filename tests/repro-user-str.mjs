@@ -193,7 +193,7 @@ async function runUserSTRVerification() {
       window.__setUserInteracted?.()
       const api = window.__excalidrawAPI
       const prev = api.getSceneElements()
-      const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+      const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
 
       const [converted] = convertToExcalidrawElements(
         [

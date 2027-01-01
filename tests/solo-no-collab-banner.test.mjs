@@ -124,7 +124,7 @@ async function runSoloCollabBannerTest() {
     const cdp1 = await page1.createCDPSession()
     await cdp1.send('Network.enable')
     const p1Sockets = new Map()
-    const collabSubscriptions = []
+    const collabListeners = new Set()
 
     cdp1.on('Network.webSocketCreated', (e) => {
       if (isRtdbWsUrl(e.url)) {
@@ -136,7 +136,8 @@ async function runSoloCollabBannerTest() {
       try {
         const message = JSON.parse(e.response.payloadData)?.d
         if (['q', 'n'].includes(message?.a) && isLiveRoomPath(message?.b?.p)) {
-          collabSubscriptions.push(message.b.p)
+          if (message.a === 'q') collabListeners.add(message.b.p)
+          else collabListeners.delete(message.b.p)
         }
       } catch {
         // RTDB also sends transport control frames.
@@ -183,7 +184,11 @@ async function runSoloCollabBannerTest() {
     const openSockets = Array.from(p1Sockets.values()).filter((s) => s.open)
     assert.equal(openSockets.length, 1, 'Solo shared board must retain its active-session connection')
     assert.equal(lazyState.sessions, 1, 'Only the solo session may be registered in rooms/{id}/sessions')
-    assert.deepEqual(collabSubscriptions, [], 'Solo board must not subscribe to live presence or element channels')
+    // Opening a board prefetches the room's element records through a short listener, released soon
+    // after the load (room-prefetch.ts). None may outlive it, and presence is never listened to.
+    assert.ok(![...collabListeners].some((path) => path.includes('/presence')), 'A solo board must not listen to presence')
+    for (let i = 0; i < 20 && collabListeners.size; i++) await sleep(500)
+    assert.deepEqual([...collabListeners], [], 'Solo board must not stay subscribed to live presence or element channels')
     console.log(
       '   ✅ Test 1 Passed: Solo user never sees transition banner or opens live collaboration subscriptions!\n',
     )

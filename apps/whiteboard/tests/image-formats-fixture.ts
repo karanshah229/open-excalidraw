@@ -3,6 +3,7 @@ import { getFirebaseAuth } from '../src/lib/firebase'
 import { workspaceApi } from '../src/features/workspace/workspace-api'
 import { boardCoreServices, ensureV2Head } from '../src/features/scenes/scene-reader-v2'
 import { decodeSceneObject } from '../src/features/board-core/format'
+import { decodeDeltas, foldDeltas } from '../src/features/board-core/scene-deltas'
 import { localKeyValueBackend } from '../src/features/board-core/services'
 
 export { workspaceApi }
@@ -35,14 +36,17 @@ export async function createFormatBoard(format: string, cloud: boolean, live: bo
 }
 
 /**
- * The committed head's scene object as stored (no hydration): image `files` carry metadata only,
+ * The committed scene as stored, pending deltas included (no hydration): image `files` carry metadata only,
  * `fileIds` lists every referenced file. Private and link-shared boards read the same head.
  */
 export async function readFormatScene(boardId: string) {
   const cloud = boardCoreServices()!.cloud
   const head = await cloud.readHead(boardId, 'server')
   if (!head) return null
-  const object = await decodeSceneObject(await cloud.getObject(head.objectPath))
+  const object = foldDeltas(
+    await decodeSceneObject(await cloud.getObject(head.objectPath)),
+    await decodeDeltas(await cloud.listDeltas(boardId)),
+  )
   return { revision: head.revision, elements: object.elements as any[], files: object.files as Record<string, any>, fileIds: object.fileIds }
 }
 

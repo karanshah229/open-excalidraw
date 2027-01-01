@@ -373,6 +373,8 @@ try {
     })
   await page.goto(`${base}/boards/${boardId}`, { waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => !!window.__excalidrawAPI)
+  // The canvas mounts before the board has loaded; text typed before that is replaced by the load.
+  await waitForSave()
   assert.equal(await page.evaluate(() => window.__excalidrawAPI.getAppState().currentItemFontFamily), 5)
   // Enter text through the real editor to check the untouched handwritten default.
   await page.keyboard.press('t')
@@ -490,6 +492,8 @@ try {
     'Fonts: default, 20 searchable families, selection, reload, JSON restore, SVG/PNG exports, and production passed.',
   )
 } catch (error) {
+  // First, so a page that no longer answers cannot hide it.
+  console.error(error)
   console.log(
     'Failed UI state:',
     await page.evaluate(() => ({
@@ -498,9 +502,9 @@ try {
       elements: window.__excalidrawAPI
         ?.getSceneElements()
         .map(({ type, text, fontFamily }) => ({ type, text, fontFamily })),
-    })),
+    })).catch(String),
   )
-  await page.screenshot({ path: tempPath('whiteboard-font-failure.png') })
+  await page.screenshot({ path: tempPath('whiteboard-font-failure.png') }).catch(console.error)
   throw error
 } finally {
   await browser.close()

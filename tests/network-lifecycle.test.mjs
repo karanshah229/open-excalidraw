@@ -211,7 +211,7 @@ async function runNetworkLifecycleTest() {
     })
 
     // Wait for debounced save and REST API call
-    // The v2 save: a new scene object in Storage, then the head transaction (REST commit).
+    // The v2 save: one REST commit (a delta document, or the head after a new scene object).
     let restCallMade = false
     for (let i = 0; i < 12; i++) {
       await sleep(500)
@@ -224,7 +224,14 @@ async function runNetworkLifecycleTest() {
     console.log(`   P1 board writes: ${p1BoardWrites.map((call) => call.endpoint).join(', ')}`)
     console.log(`   P1 RTDB WS frames sent: ${p1WsFramesSent.length}`)
     assert.ok(restCallMade, 'Step 2 Failed: Expected an API call updating board state (head commit)')
-    assert.ok(p1BoardWrites.some((call) => call.endpoint === 'scene-object'), 'Step 2 Failed: Expected a scene object upload')
+    // A small edit is saved as a delta document (sceneHeads/{id}/deltas/{deltaId}); a large one as a
+    // new scene object plus the head. Either way this board's own scene path is written.
+    const savedScene = () =>
+      p1BoardWrites.some(
+        (call) =>
+          call.endpoint === 'scene-object' || String(call.postData ?? '').includes(`/sceneHeads/${boardId}/deltas/`),
+      )
+    assert.ok(savedScene(), 'Step 2 Failed: Expected a scene delta or a scene object upload')
     assert.equal((await collabState(page1)).roomMode, 'solo')
     console.log('   ✓ Step 2 Passed: solo edit persisted without enabling scene collaboration')
 
@@ -289,7 +296,7 @@ async function runNetworkLifecycleTest() {
       window.__setUserInteracted?.()
       const api = window.__excalidrawAPI
       const prev = api.getSceneElements()
-      const { convertToExcalidrawElements } = await import('/node_modules/.vite/deps/@excalidraw_excalidraw.js')
+      const { convertToExcalidrawElements } = await import('/tests/frame-reload-fixture.ts')
       const [converted] = convertToExcalidrawElements(
         [
           {
@@ -411,10 +418,9 @@ async function runNetworkLifecycleTest() {
     console.log(`   P1 board persistence calls made: ${p1BoardWrites.length}`)
     assert.ok(step6RestCalled, 'Step 6 Failed: Expected a board persistence callable after returning to solo mode')
     for (let i = 0; i < 10 && !p1BoardWrites.some((call) => call.endpoint === 'head-commit'); i++) await sleep(500)
-    assert.ok(p1BoardWrites.some((call) => call.endpoint === 'scene-object'),
-      'Step 6 Failed: the solo edit must upload a new scene object to Storage')
     assert.ok(p1BoardWrites.some((call) => call.endpoint === 'head-commit'),
-      'Step 6 Failed: the solo edit must commit the scene head (sceneHeads/{id} transaction)')
+      'Step 6 Failed: the solo edit must be committed to Firestore (a delta or the scene head)')
+    assert.ok(savedScene(), 'Step 6 Failed: the solo edit must be saved as a scene delta or a scene object')
     assert.equal((await collabState(page1)).roomMode, 'solo')
     console.log('   ✓ Step 6 Passed: solo changes persist while live scene collaboration stays disabled')
 

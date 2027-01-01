@@ -255,6 +255,8 @@ try {
         .filter((e) => !e.isDeleted)
         .map((e) => e.id),
     )
+    // A local-only board warns while its last device write is in flight, and only then.
+    await page.waitForFunction(() => !window.__hasUnsavedChanges())
     await closeTab(page)
     const reopened = await open(context, url)
     await reopened.waitForFunction(() => Boolean(window.__excalidrawAPI))
