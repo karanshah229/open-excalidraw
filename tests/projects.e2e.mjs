@@ -1721,6 +1721,32 @@ try {
     },
   )
   await record(
+    'Export reports a board never opened on v2 whose migration the server refuses',
+    async () => {
+      const { fixtureId, parent, scene } = globalThis.exportFixture
+      const refused = `refused-${fixtureId}`
+      const now = new Date().toISOString()
+      await parent
+        .collection('boards')
+        .doc(refused)
+        .set({ id: refused, projectId: fixtureId, name: 'Refused board', active: true, scene, formatVersion: 1, createdAt: now, updatedAt: now, revision: 1 })
+      const message = await outsider.evaluate(
+        async ({ refused, fixtureId, ownerId }) => {
+          const { captureBoard } = await import('/src/features/workspace/export-board-source.ts')
+          const project = { id: fixtureId, name: 'Refused', ownerId }
+          return captureBoard({ id: refused, name: 'Refused board', projectId: fixtureId, project }).then(
+            (capture) => `exported ${capture.scenes[0].scene.elements.length} elements`,
+            (error) => error.message,
+          )
+        },
+        { refused, fixtureId, ownerId: identities.owner.uid },
+      )
+      assert.equal(message, 'Board access was revoked or the board was deleted.')
+      assert.equal((await db.doc(`sceneHeads/${refused}`).get()).exists, false, 'the refused export wrote nothing')
+      await parent.collection('boards').doc(refused).delete()
+    },
+  )
+  await record(
     'Multipart exports make valid numbered ZIPs, release file buffers, and stop on cancellation',
     async () => {
       const { fixtureId, id, inheritedId } = globalThis.exportFixture

@@ -146,7 +146,8 @@ async function readCloud(
     // Never opened on v2 (no head, no local record). Any reader may migrate; the server writes an
     // empty head for a board without content.
     const outcome = await ensureV2Head(board.id, board.projectId)
-    if (outcome.status === 'skipped' && outcome.reason === 'permission-denied')
+    // The reason is the callable's own code: `functions/permission-denied`.
+    if (outcome.status === 'skipped' && outcome.reason.endsWith('permission-denied'))
       throw new Error('Board access was revoked or the board was deleted.')
     if (outcome.status !== 'skipped') {
       cloud = await sceneReader.load(board.id, knownFiles)
