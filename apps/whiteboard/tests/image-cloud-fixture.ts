@@ -212,6 +212,9 @@ export async function outsiderCanReadImage(boardId: string) {
 export async function persistMetadataOnlyLocalScene(boardId: string) {
   requireDemoEmulators()
   const key = `${getFirebaseAuth()!.currentUser!.uid}:${boardId}`
+  // The editor writes its record shortly after the board opens.
+  for (let attempt = 0; attempt < 60 && !(await localKeyValueBackend().get<any>('scenes', key)); attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 250))
   const updated = await localKeyValueBackend().update<any>('scenes', key, (current) =>
     current
       ? {
