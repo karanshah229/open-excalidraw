@@ -105,7 +105,7 @@ Also fixed after `4e903c4`: a local-only board's status is `pending` while a dev
 | P5 | `functions/lib` is committed and there is no predeploy build | Open | [backend-functions §1](backend-functions.md#build-and-packaging) |
 | P6 | Unauthenticated dev endpoints `/api/mcp/start` and `/stop` accept cross-site POSTs (dev server only) | Open | [app-shell-and-ui §9](app-shell-and-ui.md) |
 | P7 | Older design docs describe superseded designs | Marked historical in Phase 3 | [existing-docs-index](existing-docs-index.md) |
-| P8 | Migration code and `v2NoLegacyContent` must stay until every environment has run `migrate-all --apply` and purged legacy data | Open (deploy) | [phase3-plan.md](../rework/phase3-plan.md) |
+| P8 | Migration code and `v2NoLegacyContent` must stay until every environment has run `migrate-all --apply` and purged legacy data. Production is done (2027-01-01); dev is not | Open (dev only) | [phase3-plan.md](../rework/phase3-plan.md) |
 
 ## Suggested order to tackle
 

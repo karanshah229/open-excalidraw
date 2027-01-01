@@ -63,7 +63,7 @@ flowchart TD
 | # | Decision | Effect on this runbook |
 |---|---|---|
 | 1 | **Maintenance window**: not needed in practice. The owner is the only production user, so the switch happens whenever the owner chooses. No user notice. | Steps 3–11 run back to back at a time the owner picks; the user messages are dropped (step 2, [While old clients are still open](#while-old-clients-are-still-open)). |
-| 2 | **Purge**: off on production for now. | `purgeDeletedV2Boards` is deployed but does nothing unless `V2_PURGE_ENABLED=true` is in `functions/.env.open-excalidraw-b2ab4`, which it is not. Step 13: enable later only on the owner's word, after reviewing the step 2 dry-run list. |
+| 2 | **Purge**: off on production (confirmed 2027-01-01: the owner keeps deleted boards, perhaps for later analysis; they cost almost nothing to store). On for dev since 2027-01-01. | `purgeDeletedV2Boards` is deployed but does nothing unless `V2_PURGE_ENABLED=true` is in `functions/.env.open-excalidraw-b2ab4`, which it is not. Step 13: enable later only on the owner's word, after reviewing the step 2 dry-run list. |
 | 3 | **App Check**: rehearse on dev first. | A precondition (step 0): the owner registers a reCAPTCHA key for dev in the console, dev is deployed with enforcement on, `pnpm test:dev` passes (after fixing anything it finds), then production. |
 | 4 | **Regions**: keep production's (`asia-south1` Firestore triggers, `asia-southeast1` callables and schedules). | No multi-region test on dev; regions are verified only during the switch (step 5). The client's `VITE_FIREBASE_SYNC_ACCESS_FUNCTION_REGION` (`asia-southeast1`) matches `SYNC_ACCESS_FUNCTION_REGION`. |
 | 5 | **Backup bucket**: a new bucket in the same location as production Firestore, named `<project>-backups`. | Step 3 has the commands. |
@@ -339,7 +339,7 @@ Status: the switch is emulator-tested (`tests/v2-backend/purge-deleted.test.mjs`
 | Old tabs | reload any tab opened before the window | the new app loads |
 | Dev clean-up | dev only | remove the personal `roles/iam.serviceAccountTokenCreator` grant on dev's `firebase-adminsdk-fbsvc` once CI runs `pnpm test:dev` with a service-account key (below) |
 
-**Later, only on the owner's word: delete the v1 data.** This cannot be undone and ends the rollback to v1.
+**Done on production 2027-01-01, on the owner's word: delete the v1 data.** This cannot be undone and ends the rollback to v1. Dev still has its v1 data, and some dev boards have no v2 head, so the last step below waits for dev.
 
 1. Take a fresh backup (step 3) and confirm that the Firestore export is SUCCESSFUL.
 2. Run `verify-boards` (step 10): no `differs`, `not-migrated` or `error`. It needs the v1 data, so this is its last possible run.
@@ -451,3 +451,7 @@ Every suite refuses any project but `open-excalidraw-dev-2`. Even so, give this 
 | 2026-12-23 | Production: first runs of the daily jobs (03:07 UTC) | both schedules ran with no error code; `cleanupV2Scenes` ran cleanly; `purgeDeletedV2Boards` logged `v2-purge-disabled` and purged nothing; `system/v2DeletedPurge` absent; `verify-boards`: 22 `same`, 30 `empty` (the deleted App Check test board is the extra empty one) |
 | 2027-01-01 | Production, read-only, before deleting anything: fresh backup `predelete-20270101` (Firestore export SUCCESSFUL, Storage 3,306,385 bytes on both sides, RTDB JSON); `verify-boards`; dry runs of `purge-deleted` and `purge-legacy` | 22 `same`, 30 `empty`, 0 differs; 2 deleted boards past the 30 days; v1 data on 51 boards (13 document trees, 52 embedded scenes, 12 images), 0 kept |
 | 2027-01-01 | Dev: hosting deployed from `5eb581c`; `V2_DEV_APP_CHECK=1` server and security suites | server 142/142, security 975/975 |
+| 2027-01-01 | CI: all 8 jobs green on `main` at `3ae8270` | first fully green run. One slides failure (a preview not refreshed, run 53079308442) was not reproduced in 72 local repeats; `slides.e2e.mjs` now prints the preview state when it fails |
+| 2027-01-01 | Production: hosting deployed from `3ae8270` | `index-6A_uM0TC.js` served as built; signed out, a local board keeps a drawn shape after a reload; App Check token issued in Chrome; the signed-in flow was not tested |
+| 2027-01-01 | Production: **v1 data deleted** (`purge-legacy --apply`) after a fresh `verify-boards` (22 `same`, 30 `empty`) and a check that all 12 v1 images exist byte for byte in v2 | 51 boards purged, 0 kept, 0 failed; the next dry run reports `"boards":0`. All 23 v2 scenes match their `sha256`. Backup: `predelete-20270101` |
+| 2027-01-01 | Dev: `V2_PURGE_ENABLED=true`, `purgeDeletedV2Boards` deployed and run once | 6 boards and 2 projects purged, 0 failures; nothing left to purge |
