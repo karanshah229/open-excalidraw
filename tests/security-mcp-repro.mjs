@@ -66,7 +66,12 @@ try {
 
   trusted.close()
   await once(trusted, 'close')
-  const offline = await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } })
+  // The bridge sees the disconnect just after this side does.
+  let offline
+  for (let attempt = 0; attempt < 50 && !offline?.isError; attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 100))
+    offline = await client.callTool({ name: 'get_canvas', arguments: { detail: 'full' } })
+  }
   assert.equal(offline.isError, true)
   console.log('FIXED: the cached canvas is cleared after the active adapter disconnects')
 } finally {
