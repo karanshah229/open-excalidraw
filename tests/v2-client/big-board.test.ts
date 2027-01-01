@@ -70,11 +70,11 @@ void test('surelySameContent: true only when content signatures are certainly eq
   assert.equal(surelySameContent(base, structuredClone(base)), true, 'deep copy')
   assert.equal(surelySameContent(base, { ...base, version: 9, versionNonce: 5, updated: 1 }), true, 'stamp only')
   assert.equal(surelySameContent(base, { ...base, extra: undefined } as any), true, 'undefined equals missing')
-  assert.equal(surelySameContent(base, { ...base, points: [[0, 0], [1, 3]] }), false, 'nested change')
+  assert.equal(surelySameContent(base, { ...base, points: [[0, 0], [1, 3]] } as any), false, 'nested change')
   assert.equal(surelySameContent(base, { ...base, isDeleted: true }), false, 'deletion')
-  assert.equal(surelySameContent(base, { ...base, link: 'x' }), false)
-  const { link: _link, ...withoutLink } = base
-  assert.equal(surelySameContent(base, withoutLink as any), false, 'missing key with a null value')
+  assert.equal(surelySameContent(base, { ...base, link: 'x' } as any), false)
+  const { link: _link, ...withoutLink } = base as any
+  assert.equal(surelySameContent(base, withoutLink), false, 'missing key with a null value')
   // Whenever it says true, the signatures agree.
   const random = prng(7)
   for (let i = 0; i < 300; i++) {
@@ -147,7 +147,7 @@ void test('saveLocal on a big board builds no whole-scene maps per frame; the vi
 
   const session = createV2BoardSession<El>({ ...options, local: new MemoryKeyValueBackend() })
   const loaded = await session.load()
-  const canvas: El[] = loaded.scene.elements
+  const canvas: readonly El[] = loaded.scene.elements
   const scene = (elements: El[]): BoardScene<El> => ({ elements, appState: {}, files: {} })
   session.saveLocal(scene([...canvas, el('stroke', 1, 1)])) // first edit
   const stroke: any = el('stroke', 1, 1)

@@ -375,7 +375,8 @@ async function baseWithDeltas(count: number) {
     el(`s-${i}`, 1, 1000 + i, { index: fractionalKey(i), boundElements: null }),
   )
   await commitWholeScene(cloud, boardId, { elements, appState: {}, files: {} }, { ownerId: 'user-a', projectId: 'project-1' })
-  await cloud.putDelta(boardId, 'edit', { elements: [{ ...elements[0], x: 30, version: 2, versionNonce: 7 }] }, { createdAt: 1 })
+  const edited = { ...elements[0], x: 30, version: 2, versionNonce: 7 }
+  await cloud.putDelta(boardId, 'edit', { elements: [edited] }, { createdAt: 1 })
   await cloud.putDelta(
     boardId,
     'stroke',

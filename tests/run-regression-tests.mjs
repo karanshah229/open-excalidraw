@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { importFile, isWindows, killTree, linkDir, spawnTool } from './helpers/platform.mjs'
+import { importFile, isWindows, killTree, linkDir, printLogTail, spawnTool } from './helpers/platform.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const all = [
@@ -161,6 +161,7 @@ if (!process.argv.includes('--inside-emulators')) {
         })
       })
       await new Promise((done) => log.end(done))
+      if (result.exitCode !== 0) await printLogTail(resolve(out, name + '.log'))
       results.push({ name, ...result, durationMs: Date.now() - start })
       await writeFile(
         resolve(out, 'results.json'),

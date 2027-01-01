@@ -15,7 +15,7 @@ import { ManualConnectivity } from '../../apps/whiteboard/src/features/board-cor
 import { createV2BoardSession } from '../../apps/whiteboard/src/features/board-core/v2-board-session'
 import { decodeSceneObject } from '../../apps/whiteboard/src/features/board-core/format'
 import { MemoryCloudBackend, el, manualActivity, sleep, waitFor, type El } from './fakes'
-import type { BoardDocument, Project } from '@agentic-whiteboard/storage'
+import type { BoardDocument, Project } from '../../packages/storage/src/index'
 import { firstOpenCreate } from '../../apps/whiteboard/src/features/editor/persistence/v2/first-open'
 
 /** The default sort order (UTF-16 code units), written out. */

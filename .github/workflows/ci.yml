@@ -55,6 +55,8 @@ jobs:
             !.system_generated/**/node_modules/**
             !.system_generated/**/vite-cache/**
           if-no-files-found: ignore
+          # .system_generated is a dot folder: without this, no stage log is uploaded.
+          include-hidden-files: true
 
   emulator-backend:
     name: Emulator backend suites
@@ -97,6 +99,8 @@ jobs:
             !.system_generated/**/node_modules/**
             !.system_generated/**/vite-cache/**
           if-no-files-found: ignore
+          # .system_generated is a dot folder: without this, no stage log is uploaded.
+          include-hidden-files: true
 
   browser-e2e:
     name: Browser E2E (${{ matrix.suite }})
@@ -169,3 +173,5 @@ jobs:
             !.system_generated/**/node_modules/**
             !.system_generated/**/vite-cache/**
           if-no-files-found: ignore
+          # .system_generated is a dot folder: without this, no stage log is uploaded.
+          include-hidden-files: true

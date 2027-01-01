@@ -126,7 +126,7 @@ void test('appState is carried only when a persisted key changed, and only that 
   const s = store(backend, boardId)
   await s.load()
   // Non-persisted keys (zoom, selection) are not a change.
-  await s.enqueue(scene([el('a', 1, 1)], { appState: { viewBackgroundColor: '#fff', zoom: { value: 2 } } }), {
+  await s.enqueue(scene([el('a', 1, 1)], { appState: { viewBackgroundColor: '#fff', zoom: { value: 2 } } as any }), {
     immediate: true,
   })
   assert.equal(deltaCount(backend, boardId), 0, 'nothing persisted changed: no delta')

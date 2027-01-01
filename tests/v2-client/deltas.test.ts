@@ -352,7 +352,7 @@ void test('the presentation feed (watchHeadScene) fires for new heads and deltas
   await backend.putDelta(boardId, 'w-2', { elements: [el('c', 1, 1)] })
   await sleep(30)
   assert.equal(changes, 3, 'stopped')
-  assert.deepEqual(errors, [])
+  assert.deepEqual([...errors], []) // a copy: the assertion would narrow `errors` to never[]
 
   // A board without a head (not migrated yet): no delta listener, so no denial that reads as lost access.
   const denied = backend.deniedDeltaWatches

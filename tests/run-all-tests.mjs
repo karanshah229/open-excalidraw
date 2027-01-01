@@ -3,7 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { linkDir, spawnTool } from './helpers/platform.mjs'
+import { linkDir, printLogTail, spawnTool } from './helpers/platform.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = resolve(root, '.system_generated/all-tests')
@@ -38,6 +38,7 @@ async function run(name, command, args, env = process.env) {
     JSON.stringify({ startedBy: 'npm test', results }, null, 2) + '\n',
   )
   console.log(`${exitCode === 0 ? 'PASS' : 'FAIL'} ${name}`)
+  if (exitCode !== 0) await printLogTail(logPath)
   return exitCode === 0
 }
 

@@ -222,7 +222,7 @@ async function v1Originals() {
   }
   const dir = mkdtempSync(join(tmpdir(), 'verify-v1-'))
   test.after(() => rmSync(dir, { recursive: true, force: true }))
-  const load = async (name: keyof typeof sources) => {
+  const load = async (name: 'codec' | 'ledger' | 'reconcile' | 'workspace') => {
     const js = ts.transpileModule(sources[name], {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     }).outputText

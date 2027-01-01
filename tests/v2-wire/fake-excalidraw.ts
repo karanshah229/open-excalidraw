@@ -138,7 +138,7 @@ export function fakeExcalidraw(initial: any[] = [], options: FakeExcalidrawOptio
      * `lastCommittedPoint` it resets on linear and freedraw elements, then index normalisation with
      * its version bump.
      */
-    restore(list: any[]) {
+    restore(list: readonly any[]) {
       return syncInvalidIndices(
         list.map((element) => ({
           ...element,

@@ -3,7 +3,7 @@
 // browser tests, on macOS, Windows and Linux CI.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { symlink } from 'node:fs/promises'
+import { readFile, symlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -87,6 +87,12 @@ export function importFile(path) {
 /** Directory link that works without admin rights or Developer Mode on Windows. */
 export function linkDir(target, path) {
   return symlink(target, path, isWindows ? 'junction' : 'dir')
+}
+
+/** Prints the end of a failed suite's log file, so that CI output shows why it failed. */
+export async function printLogTail(path, lines = 80) {
+  const text = await readFile(path, 'utf8').catch((error) => `(no log: ${error.message})`)
+  console.log(`--- last ${lines} lines of ${path}\n${text.trimEnd().split('\n').slice(-lines).join('\n')}\n---`)
 }
 
 function quoteForCmd(arg) {

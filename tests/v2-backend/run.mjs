@@ -39,6 +39,8 @@ function run(command, commandArgs, options = {}) {
   })
 }
 const quote = (value) => (isWindows ? `"${value}"` : `'${value}'`)
+/** One argument of `run`: quoted only on Windows, where it passes through a shell. */
+const arg = (value) => (isWindows ? quote(value) : value)
 
 // Short runner-own TMP/TEMP (Windows AF_UNIX limit; Storage emulator blobs live under TMP).
 const emulatorTmp = await emulatorTmpDir('v2-backend')
@@ -48,7 +50,7 @@ const libDir = join(functionsDir, 'lib')
 console.log(`[v2] work dir ${work}`)
 
 // 1. Build.
-const buildCode = await run('pnpm', ['--filter', '@agentic-whiteboard/functions', 'build', '--outDir', quote(libDir)])
+const buildCode = await run('pnpm', ['--filter', '@agentic-whiteboard/functions', 'build', '--outDir', arg(libDir)])
 const v2Entries = existsSync(join(libDir, 'v2')) ? await readdir(join(libDir, 'v2')) : []
 if (!v2Entries.includes('index.js')) {
   console.error('[v2] build produced no lib/v2/index.js')
@@ -105,7 +107,7 @@ if (isWindows && process.env.V2_JAVA_SOCKET_DIR) {
   env.JAVA_TOOL_OPTIONS = `-Djdk.net.unixdomain.tmpdir=${process.env.V2_JAVA_SOCKET_DIR}`
 } else delete env.JAVA_TOOL_OPTIONS
 const firebase = (only, script) =>
-  run(quote(join(repoRoot, 'node_modules', '.bin', 'firebase')), ['emulators:exec', '--config', quote(config), '--project', PROJECT, '--only', only, quote(script)], { env, cwd: work })
+  run(arg(join(repoRoot, 'node_modules', '.bin', 'firebase')), ['emulators:exec', '--config', arg(config), '--project', PROJECT, '--only', only, arg(script)], { env, cwd: work })
 
 const onlyFiles = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length)
 const testFiles = (await readdir(here))
