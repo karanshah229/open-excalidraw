@@ -68,6 +68,8 @@ export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve
 export class MemoryCloudBackend implements CloudBackend {
   heads = new Map<string, SceneHead>()
   objects = new Map<string, Uint8Array>()
+  /** The content type each object was uploaded with. */
+  contentTypes = new Map<string, string>()
   versions = new Map<string, SceneVersion[]>()
   watchers = new Map<string, Set<(head: SceneHead | null) => void>>()
   calls = { put: 0, commit: 0, delete: 0, exists: 0, get: 0, readHead: 0, createDelta: 0, readDelta: 0 }
@@ -185,10 +187,11 @@ export class MemoryCloudBackend implements CloudBackend {
     }
     return { ok: true, head: structuredClone(head) }
   }
-  async putObject(path: string, bytes: Uint8Array) {
+  async putObject(path: string, bytes: Uint8Array, contentType = '') {
     this.calls.put++
     this.check()
     this.objects.set(path, bytes)
+    this.contentTypes.set(path, contentType)
   }
   async getObject(path: string) {
     this.calls.get++

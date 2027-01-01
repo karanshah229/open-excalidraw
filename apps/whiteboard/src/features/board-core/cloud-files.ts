@@ -8,6 +8,13 @@ import type { CloudBackend } from './cloud-backend'
 import { MAX_FILE_BYTES, ORPHAN_GRACE_MS, fileObjectPath, type SceneElement, type SceneObject } from './format'
 import { bytesToDataUrl, classifyError, dataUrlToBytes, type Clock } from './runtime'
 
+/**
+ * The type an image is stored under. Linux and macOS browsers report .ico files as
+ * `image/vnd.microsoft.icon`, which Excalidraw accepts; storage.rules allow only `image/x-icon`, and
+ * a refused upload would keep the whole board from saving.
+ */
+const storedType = (mimeType: string) => (mimeType === 'image/vnd.microsoft.icon' ? 'image/x-icon' : mimeType)
+
 export interface CloudFilesOptions {
   boardId: string
   backend: CloudBackend
@@ -117,7 +124,7 @@ export class CloudFiles {
       return
     }
     // File ids are content hashes: an existing object is the same bytes (B83).
-    await this.putOnce(fileObjectPath(this.options.boardId, id), bytes, file.mimeType || mimeType)
+    await this.putOnce(fileObjectPath(this.options.boardId, id), bytes, storedType(file.mimeType || mimeType))
     this.confirmedAt.set(id, this.options.clock.now())
     onUploaded(id, file)
   }

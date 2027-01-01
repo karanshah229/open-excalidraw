@@ -289,6 +289,18 @@ void test('image files upload once, metadata only in the object, bytes hydrated 
   knownReader.dispose()
 })
 
+void test('an .ico image uploads under the type the Storage rules accept (Linux and macOS report another one)', async () => {
+  const backend = new MemoryCloudBackend()
+  const id = newBoard()
+  const mimeType = 'image/vnd.microsoft.icon'
+  const file = { id: 'f1', mimeType, dataURL: `data:${mimeType};base64,AAEC`, created: 1 }
+  const store = new CloudSceneStore<El>({ boardId: id, backend, ...fullWrites })
+  await store.load()
+  await store.enqueue(scene([el('img', 1, 1, { fileId: 'f1' })], { files: { f1: file } }), { immediate: true })
+  assert.equal(backend.contentTypes.get(fileObjectPath(id, 'f1')), 'image/x-icon')
+  store.dispose()
+})
+
 void test('an image swept during a long offline stretch is re-uploaded before the head commit (orphan grace)', async () => {
   const backend = new MemoryCloudBackend()
   const id = newBoard()
