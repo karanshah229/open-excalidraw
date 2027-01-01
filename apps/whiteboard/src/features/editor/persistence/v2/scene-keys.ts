@@ -76,7 +76,11 @@ function keepPersistedDefaults(element: any, persisted: any): void {
   }
 }
 
-const RESTORE_KEYS = [...Object.keys(RESTORE_DEFAULTS), ...RESTORE_RESETS]
+/**
+ * Not `groupIds`: Excalidraw reads `element.groupIds.length` for every visible element, so an element
+ * saved without it must keep restore's [] or the editor crashes on open (the first edit then saves the repair).
+ */
+const RESTORE_KEYS = [...Object.keys(RESTORE_DEFAULTS).filter((key) => key !== 'groupIds'), ...RESTORE_RESETS]
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true

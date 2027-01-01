@@ -372,7 +372,7 @@ async function baseWithDeltas(count: number) {
   const cloud = new MemoryCloudBackend()
   const boardId = board()
   const elements = Array.from({ length: count }, (_, i) =>
-    el(`s-${i}`, 1, 1000 + i, { index: fractionalKey(i), boundElements: null }),
+    el(`s-${i}`, 1, 1000 + i, { index: fractionalKey(i), boundElements: null, groupIds: [] }),
   )
   await commitWholeScene(cloud, boardId, { elements, appState: {}, files: {} }, { ownerId: 'user-a', projectId: 'project-1' })
   const edited = { ...elements[0], x: 30, version: 2, versionNonce: 7 }
@@ -380,7 +380,7 @@ async function baseWithDeltas(count: number) {
   await cloud.putDelta(
     boardId,
     'stroke',
-    { elements: [el('stroke', 1, 9, { type: 'freedraw', index: fractionalKey(count), boundElements: null, lastCommittedPoint: [4, 2] })] },
+    { elements: [el('stroke', 1, 9, { type: 'freedraw', index: fractionalKey(count), boundElements: null, groupIds: [], lastCommittedPoint: [4, 2] })] },
     { createdAt: 2 },
   )
   return { cloud, boardId }
@@ -457,6 +457,20 @@ void test('the first edit after a reopen saves the edited element only (restore 
   ctx.session.dispose()
 })
 
+void test('a saved shape without groupIds keeps the ones restore gave it (Excalidraw crashes without them)', async () => {
+  const cloud = new MemoryCloudBackend()
+  const boardId = board()
+  const incomplete = el('incomplete', 1, 1000, { index: fractionalKey(0), boundElements: null })
+  delete (incomplete as any).groupIds
+  await commitWholeScene(cloud, boardId, { elements: [incomplete], appState: {}, files: {} }, { ownerId: 'user-a', projectId: 'project-1' })
+  const ctx = await coldOpen(cloud, boardId)
+  const shape = byId(ctx).get('incomplete')
+  assert.deepEqual(shape.groupIds, [], 'the canvas keeps the repaired value')
+  assert.equal(shape.boundElements, null, 'other restore defaults still give way to the persisted value')
+  assert.equal(shape.version, 1, 'opening is not an edit')
+  ctx.session.dispose()
+})
+
 void test('load normalisation of colliding keys is not saved with the first edit', async () => {
   const cloud = new MemoryCloudBackend()
   const boardId = board()
@@ -464,7 +478,7 @@ void test('load normalisation of colliding keys is not saved with the first edit
   await commitWholeScene(
     cloud,
     boardId,
-    { elements: [el('p', 1, 5, { index: 'a1' }), el('q', 1, 6, { index: 'a1' })], appState: {}, files: {} },
+    { elements: [el('p', 1, 5, { index: 'a1', groupIds: [] }), el('q', 1, 6, { index: 'a1', groupIds: [] })], appState: {}, files: {} },
     { ownerId: 'user-a', projectId: 'project-1' },
   )
   const ctx = await setup({ cloud, boardId, excalidraw: { normalizeIndices: true, nonce: () => 1 } })
